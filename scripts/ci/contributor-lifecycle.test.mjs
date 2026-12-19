@@ -337,3 +337,39 @@ test('privileged workflow pins trusted code, never fetches fork code, and verifi
   assert.doesNotMatch(writer, /pull-requests: write|contents: write|\.head\.|npm|workflow_run|github\.event\.pull_request\.body/u)
   assert.doesNotMatch(check, /issues: write|GITHUB_TOKEN:|contents: write/u)
 })
+
+test('hidden templates do not link issues or generate open/merge replies', async () => {
+  const body = '<!-- Example only\nCloses #17\nRefs #19\n-->'
+  for (const [pr, action] of [[pull({ body }), 'opened'], [mergedPull({ body }), 'closed']]) {
+    const f = fixture({ pr })
+    assert.equal(await f.pr(undefined, action), 'unlinked')
+    assert.deepEqual(f.writes, [])
+    assert.ok(!f.reads.includes(root + '/issues/17'))
+    assert.deepEqual(f.closeReads, [])
+  }
+})
+
+test('visible references survive hidden instructions without misattributing a merge', async () => {
+  const body = 'Note <!-- hidden\nCloses #19\n-->\nRefs #17'
+  const f = fixture({ pr: mergedPull({ body }) })
+  assert.equal(await f.pr(undefined, 'closed'), 'replied')
+  assert.deepEqual(f.closeReads, [])
+  assert.ok(!f.reads.includes(root + '/issues/19'))
+  assert.match(f.prPosts()[0], /Related follow-up: \[#17\]/u)
+  assert.doesNotMatch(f.prPosts()[0], /Closed issue|#19/u)
+  assert.equal(await f.pr(undefined, 'closed'), 'already-replied')
+})
+
+test('comment and code fences are separate, and an unclosed comment hides its remainder', () => {
+  const body = [
+    '<!--\n~~~\nCloses #20\n--> Closes #17',
+    '~~~text\n<!--\n~~~',
+    'Refs #21 <!-- trailing -->',
+    'An inline example: `<!--`',
+    'Refs #22',
+    '<!-- only an example --> <!--\nCloses #23'
+  ].join('\n')
+  assert.deepEqual(pullIssueRefs({ body }), [
+    { id: 17, closes: true }, { id: 21, closes: false }, { id: 22, closes: false }
+  ])
+})

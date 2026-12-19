@@ -105,20 +105,51 @@ async function replyToClaim(event, { api, note = () => {} }) {
     list => humanAnswered(list) || ownsMark(list, existingApproval))
 }
 
+// Yield only visible directive candidates. Fenced examples do not change HTML
+// state; an unclosed HTML comment hides the remainder of the description.
+function* visibleReferenceLines(body) {
+  let fence, hidden = false
+  for (const raw of body.split(/\r?\n/u)) {
+    const marker = /^ {0,3}(\x60{3,}|~{3,})/u.exec(raw)?.[1]
+    if (!hidden && marker) {
+      if (!fence) fence = marker
+      else if (marker[0] === fence[0] && marker.length >= fence.length &&
+        /^\s*$/u.test(raw.trimStart().slice(marker.length))) fence = undefined
+      continue
+    }
+    if (fence) continue
+    if (!hidden && !raw.includes('<!--')) {
+      yield raw
+      continue
+    }
+    // Paired inline backticks render their contents literally, including <!--.
+    const tokens = [...raw.matchAll(/\x60+|<!--|-->/gu)]
+    const lastTick = new Map(tokens.filter(t => t[0][0] === '\x60').map(t => [t[0], t.index]))
+    let from = 0, visible = '', code = ''
+    for (const { 0: token, index } of tokens) {
+      if (hidden) {
+        if (token === '-->') {
+          hidden = false
+          from = index + 3
+        }
+      } else if (token[0] === '\x60') {
+        if (code === token) code = ''
+        else if (!code && lastTick.get(token) > index) code = token
+      } else if (!code && token === '<!--') {
+        visible += raw.slice(from, index) + ' '
+        hidden = true
+      }
+    }
+    yield visible + (hidden ? '' : raw.slice(from))
+  }
+}
+
 // Recognize a top-level opt-in reference or our structured FLX title, not an
 // arbitrary mention, quoted example, code block, or a cross-repository URL.
 export function pullIssueRefs(pr) {
   const body = typeof pr?.body === 'string' ? pr.body : ''
   const refs = new Map()
-  let fence
-  for (const line of body.split(/\r?\n/u)) {
-    const marker = /^ {0,3}(\x60{3,}|~{3,})/u.exec(line)?.[1]
-    if (marker) {
-      if (!fence) fence = marker
-      else if (marker[0] === fence[0] && marker.length >= fence.length) fence = undefined
-      continue
-    }
-    if (fence) continue
+  for (const line of visibleReferenceLines(body)) {
     const found = /^ {0,3}(?:[-*] +)?(close[sd]?|fix(?:es|ed)?|resolve[sd]?|refs?|related(?: +to)?|partial(?:ly)?(?: +(?:for|addresses|implements|closes|fixes|resolves))?|part +of)\s+(#|hpoenixf\/fundlix#|https:\/\/github\.com\/hpoenixf\/fundlix\/issues\/)([1-9][0-9]{0,9})(?=$|[ \t.,;)](?![0-9]))/iu.exec(line)
     if (!found) continue
     const id = Number(found[3])
