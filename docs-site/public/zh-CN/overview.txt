@@ -7,15 +7,15 @@ Fundlix 是可自部署的投资与财富研究工作台。沿报告引用找到
 - 沿一条引用点回支持这句结论的原文。
 - 再打开同一份报告，不发起第二次请求。
 
-使用合成资料试用 · 不需要模型密钥
+点「核对 IVV 费用原表」即可在浏览器查一条 SEC 历史披露，不调用模型。本机试用用的是合成资料。
 自带例子用合成数据，不下单、不读线上账户、不发邮件。结果用于研究和学习，不是投资建议。
 
 Fundlix 产品矩阵
-从一条有出处的数据开始，在工作台生成研究报告，再用 Eval 复核保存的回答。开发者可以用 Suite 记录和验证各项目的改动。四个工具都能单独使用。
-Fundlix Data · 核对数值的来源、日期和单位，区分净值与成交价。
-Fundlix · 从报告里的结论回到原始证据，随时重开研究结果。
-Fundlix Eval · 给保存的回答评分，查看两次运行的差异。
-Agent Engineering Suite · 协调多个 Agent 的改动，核对发版结果，排查故障与重复投递风险。
+按手头的任务选，不用把四个都装上。Fundlix 应用默认带 Data；只想取数时，Data 也能单用。Eval 和 Suite 按需使用，不要求先安装 Fundlix。
+Fundlix Data · 用 @fundlix/data 查数值、日期、单位和出处。离线 ETF 样例会把单位净值与场内收盘价分开列。
+Fundlix · 在工作台沿报告引用核对原文，也可在终端使用 @fundlix/cli。CLI 演示不用 Key，真实模型研究用自己的凭据。
+Fundlix Eval · 把保存的回答和评分规则交给 @fundlix/eval。样例会区分通过、失败和未评分，不会重新调用模型。
+Agent Engineering Suite · 用 @fundlix/suite 核对开发记录，例如网页和后台任务是否都已升级。它不负责给投研回答打分。
 @fundlix/data · 1.3.0 已在 npm 发布
 npm install --save-exact @fundlix/data@1.3.0
 npm install --save-exact @fundlix/eval@0.4.0

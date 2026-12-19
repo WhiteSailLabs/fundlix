@@ -12,7 +12,7 @@ export const copy = {
     github: 'GitHub',
     footer: 'Product site · not investment advice',
     techSite: 'Engineering articles',
-    cta: ['Try without a key', 'See what Fundlix does'],
+    cta: ['Try the local demo without a key', 'Explore the workspace'],
     stage: ['Available', 'Pilot / optional mode', 'Planned'],
     headings: [
       [
@@ -57,7 +57,7 @@ export const copy = {
       ]
     ],
     mascot: 'Xiaoling, the Fundlix mascot',
-    demoLine: 'Synthetic materials · no model key needed for either trial',
+    demoLine: 'The IVV example opens in your browser: a dated SEC filing, not a live model answer. The local demos use fictional data.',
     homeTitle: 'Three ways to get to know Fundlix',
     homeChoices: [
       [
@@ -162,7 +162,7 @@ export const copy = {
       requirements:
         'Run from the Suite source checkout with Node.js 26 (26.11.1 or newer). The example needs no keys or npm install. It checks evidence structure; it does not judge the quality of the change.',
       distribution:
-        'Use npm run pack:preview to package Spec Flow locally. The source demo works without the tarball. The Suite has no public npm release.',
+        'For a read-only example of an engineering check, run npx @fundlix/suite@0.2.0 demo. The first run downloads the public npm package; it needs no model key or Fundlix installation. To work offline, follow the local package guide.',
       pass: 'An empty issues list means task 1.1 has a matching observation and local file. The flag structuralOnly is true. The content still needs a reviewer.',
       missing: 'What if the evidence disappears?',
       scratch: 'In a POSIX shell, copy only the change records into a fresh temporary directory. Leave check.txt in the original checkout.',
@@ -271,7 +271,7 @@ export const copy = {
     github: 'GitHub',
     footer: '产品站 · 不提供投资建议',
     techSite: '技术文章站',
-    cta: ['不用密钥，先试一次', 'Fundlix 能做什么'],
+    cta: ['本机试用，不用密钥', '了解研究工作台'],
     stage: ['现在可用', '试点 / 可选配置', '规划中'],
     headings: [
       [
@@ -316,7 +316,7 @@ export const copy = {
       ]
     ],
     mascot: 'Fundlix 吉祥物小翎',
-    demoLine: '使用合成资料试用 · 不需要模型密钥',
+    demoLine: '点「核对 IVV 费用原表」即可在浏览器查一条 SEC 历史披露，不调用模型。本机试用用的是合成资料。',
     homeTitle: '按你想做的事进入',
     homeChoices: [
       [
@@ -413,7 +413,7 @@ export const copy = {
       requirements:
         '在 Suite 源码目录用 Node.js 26（至少 26.11.1）直接跑。不用密钥，不用 npm install。它检查证据结构是否齐全，不替评审人判断改动质量。',
       distribution:
-        '想试安装，可以用 npm run pack:preview 把 Spec Flow 打成本地包。源码示例无需打包。Suite 暂未在 npm 公开发布。',
+        '只想看一次检查结果，可在终端运行 npx @fundlix/suite@0.2.0 demo。首次运行会从 npm 下载公开包，不需要模型 Key，也不必安装 Fundlix。需要离线安装时，再看本地包说明。',
       pass: 'issues 为空，说明任务 1.1 能对应到观察记录和本地文件。structuralOnly 为 true，证据的内容仍需人来判断。',
       missing: '如果证据文件缺失，会发生什么？',
       scratch: '在 POSIX 终端中，只复制变更记录到新的临时目录。原仓库里的 check.txt 保持原样。',
@@ -525,12 +525,12 @@ export const chapters = [
 export const matrix = {
   en: {
     title: 'The Fundlix ecosystem',
-    relation: 'Start with a dated observation, trace it through a report, then evaluate the saved answer. Suite helps developers document and verify changes across the projects. Each tool runs independently.',
+    relation: 'Choose the task you have now; there is no need to install all four. The Fundlix app includes Data by default. Eval and Suite are optional and also work without Fundlix.',
     roles: [
-      ['Data layer', 'Check a value against its source, date and unit.', 'Try @fundlix/data'],
-      ['Research workspace', 'Follow a claim back to its evidence and reopen the report.', 'Explore the workspace'],
-      ['Evaluation', 'Score saved answers and inspect the differences between runs.', 'Try @fundlix/eval'],
-      ['Developer toolkit', 'Coordinate coding agents, check deployed versions and investigate failures.', 'Explore four checks']
+      ['Look up a number', '@fundlix/data returns the date, unit and source. Try its offline ETF example: the unit NAV and closing price are different fields.', 'Try the Data example'],
+      ['Research a question', 'Use the workspace to follow a citation, or try @fundlix/cli in a terminal. The CLI demo needs no key; live model research uses your own credentials.', 'Explore the research tools'],
+      ['Check an answer', 'Give @fundlix/eval a saved answer and a rubric. Its sample shows which checks passed, failed or were not scored; it does not call a model.', 'Read an example score'],
+      ['Review a software change', '@fundlix/suite checks development evidence: for example, did the worker and the web app both update? It does not grade investment research.', 'Try the Suite checks']
     ],
     package: packages.data + ' on npm',
     github: 'View the source',
@@ -559,12 +559,12 @@ export const matrix = {
   },
   zh: {
     title: 'Fundlix 产品矩阵',
-    relation: '从一条有出处的数据开始，在工作台生成研究报告，再用 Eval 复核保存的回答。开发者可以用 Suite 记录和验证各项目的改动。四个工具都能单独使用。',
+    relation: '按手头的任务选，不用把四个都装上。Fundlix 应用默认带 Data；只想取数时，Data 也能单用。Eval 和 Suite 按需使用，不要求先安装 Fundlix。',
     roles: [
-      ['数据层', '核对数值的来源、日期和单位，区分净值与成交价。', '试用 @fundlix/data'],
-      ['研究工作台', '从报告里的结论回到原始证据，随时重开研究结果。', '查看工作台'],
-      ['评测工具', '给保存的回答评分，查看两次运行的差异。', '试用 @fundlix/eval'],
-      ['研发套件', '协调多个 Agent 的改动，核对发版结果，排查故障与重复投递风险。', '看四个实用场景']
+      ['我想查一个数', '用 @fundlix/data 查数值、日期、单位和出处。离线 ETF 样例会把单位净值与场内收盘价分开列。', '试数据样例'],
+      ['我想研究一个问题', '在工作台沿报告引用核对原文，也可在终端使用 @fundlix/cli。CLI 演示不用 Key，真实模型研究用自己的凭据。', '看研究入口'],
+      ['我想核对回答', '把保存的回答和评分规则交给 @fundlix/eval。样例会区分通过、失败和未评分，不会重新调用模型。', '看一份评分结果'],
+      ['我想检查工程改动', '用 @fundlix/suite 核对开发记录，例如网页和后台任务是否都已升级。它不负责给投研回答打分。', '试研发检查']
     ],
     package: packages.data + ' 已在 npm 发布',
     github: '查看独立仓库',

@@ -129,6 +129,18 @@ for (const prefix of ['', zh]) {
   for (const route of ['', 'product/']) {
     const block = docs.get(prefix + route).match(/id="ecosystem">([\s\S]*?)<\/section>/)?.[1];
     assert.ok(block);
+    // A user's task must lead to the matching guide in the same language.
+    const projectLinks = [...block.matchAll(/<a class="project" href="([^"]+)">([\s\S]*?)<\/a>/g)];
+    for (const [packageName, guide] of [
+      ['@fundlix/cli', 'product/#capabilities'],
+      ['@fundlix/data', 'data/'],
+      ['@fundlix/eval', 'eval/'],
+      ['@fundlix/suite', 'suite/']
+    ]) {
+      const cards = projectLinks.filter(([, , label]) => label.includes(packageName));
+      assert.equal(cards.length, 1, prefix + route + ' task card for ' + packageName);
+      assert.equal(new URL(cards[0][1], base + prefix + route).href, base + prefix + guide);
+    }
     for (const slug of ['data/', 'product/', 'eval/', 'suite/'])
       assert.ok(hasLink(block, prefix + route, base + prefix + slug + (slug === 'product/' ? '#capabilities' : '')), prefix + route + ' project link ' + slug);
   }
@@ -184,6 +196,7 @@ for (const prefix of ['', zh]) {
       suiteHtml.includes('href="https://github.com/hpoenixf/agent-engineering-suite/blob/main/docs/npm-preview.md"'),
     suitePage + ' runnable source demo, public repo and local package preview guide'
   );
+  assert.match(suiteHtml, /npx @fundlix\/suite@\d+\.\d+\.\d+ demo/, suitePage + ' pinned public npm demo');
   assert.ok(!/\bnpx\s+(?:-y\s+)?agent-engineering-suite\b/.test(suiteHtml), suitePage);
 }
 
