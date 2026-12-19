@@ -34,8 +34,12 @@ export async function observe(input) {
   return report;
 }
 
+export function isObservationRunId(runId) {
+  return /^[a-f0-9-]{36}$/.test(runId);
+}
+
 export async function report(runId) {
-  if (!/^[a-f0-9-]{36}$/.test(runId)) throw Error('Invalid observation Run ID');
+  if (!isObservationRunId(runId)) throw Error('Invalid observation Run ID');
   const saved = JSON.parse(await readFile(join('runs', runId, 'report.json'), 'utf8'));
   if (
     saved.schema !== 'fundlix-cli-observation@1' ||

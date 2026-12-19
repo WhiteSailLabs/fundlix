@@ -1,4 +1,5 @@
 import { checkResearch } from './check-research.mjs';
+import { checkErrors } from './check-errors.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
@@ -68,6 +69,7 @@ assert.equal(spawnSync(cli, ['data', 'missing.json']).status, 1);
 checkResearch(cli);
 const row = json('data', '--json');
 assert(row.synthetic);
+checkErrors(cli, row);
 assert.equal(row.result.observation.source.reference, 'synthetic:unit-nav');
 assert.deepEqual(json('read', row.runId), row);
 const report = 'runs/' + row.runId + '/report.json';

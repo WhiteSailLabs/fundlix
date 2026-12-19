@@ -7,18 +7,36 @@ const template = fileURLToPath(
   new URL('../../fixtures/research-cli-live-public-model.json', import.meta.url)
 );
 
-export async function research(command, args) {
-  if (command === 'runs') {
-    const { options } = parseResearchArguments(['project', 'inspect', ...args]);
-    const runIds = await listResearchRunIds({ projectDir: options.project });
-    console.log(JSON.stringify({ runIds }));
-    return 0;
+export async function research(command, args, jsonIO) {
+  const nativeArgs =
+    command === 'runs'
+      ? ['project', 'inspect', ...args]
+      : command === 'init'
+        ? ['project', 'init', ...args, ...(args.includes('--config') ? [] : ['--config', template])]
+        : ['run', command, ...args];
+  // A syntax refusal is decided by the existing parser, not by scraping an
+  // exception or diagnostic from execution. Leave normal native errors alone.
+  if (jsonIO || command === 'runs') {
+    let parsed;
+    try {
+      parsed = parseResearchArguments(nativeArgs);
+    } catch (error) {
+      if (jsonIO) return 2;
+      throw error;
+    }
+    if (command === 'runs') {
+      const runIds = await listResearchRunIds({ projectDir: parsed.options.project });
+      (jsonIO?.stdout ?? process.stdout).write(JSON.stringify({ runIds }) + '\n');
+      return 0;
+    }
+    if (
+      parsed.command === 'run ask' &&
+      parsed.options['key-stdin'] &&
+      parsed.options.question === '-'
+    )
+      return 2;
   }
-  if (command === 'init') {
-    const config = args.includes('--config') ? [] : ['--config', template];
-    return runResearchCli(['project', 'init', ...args, ...config]);
-  }
-  return runResearchCli(['run', command, ...args]);
+  return runResearchCli(nativeArgs, jsonIO);
 }
 
 // Read through the same publication boundary and redaction as "run report".

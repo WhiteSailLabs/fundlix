@@ -63,6 +63,31 @@ Run ID alongside the Eval file. Use `fundlix research --help` for advanced optio
 问题必须从文件读取。研究命令将 JSON 写到标准输出，失败时返回非零退出码。
 导出只接受已完成、已发布且摘要一致的原答。Eval 文件需另存对应的 Run ID。
 
+## JSON errors for scripts / 脚本读取 JSON 错误
+
+Add a trailing `--json` to `init`, `ask`, `runs`, `report`, `data`, `read`,
+`export` or `doctor` to opt in. Success output is unchanged. On failure, stdout
+is empty and the CLI writes one JSON line to stderr with schema
+`fundlix-cli-error@1`. Node.js can also print its own runtime warnings, so find
+the error by its schema rather than parsing all of stderr as JSON.
+`invalid_usage` exits 2 for rejected arguments; `execution_failed` exits 1
+for an operation that did not succeed, such as a missing saved report. The
+error omits raw diagnostics, local paths and credentials. For `ask`, an
+execution failure does not mean a request was never sent; read back the
+same Run before retrying. Default errors and the advanced `research` and
+`demo` commands retain their existing behavior.
+
+上述命令在末尾加 `--json` 后，成功输出不变，失败时标准输出为空，CLI 向标准错误
+写一行 JSON。Node.js 可能另外打印运行时警告，请按 schema 识别 CLI 的错误行，
+不要把整个标准错误流当作单个 JSON。参数错误为 `invalid_usage`（退出码 2），执行或读回失败为
+`execution_failed`（退出码 1）。`ask` 失败不代表没发出请求；重试前先检查
+原 Run。不加参数以及原有 `research`、`demo` 的行为不变。
+
+```sh
+fundlix read 00000000-0000-0000-0000-000000000000 --json
+# stderr: {"schema":"fundlix-cli-error@1","kind":"execution_failed","message":"Command failed. Check local inputs or the saved Run before retrying."}
+```
+
 ## Build and verify / 构建验收
 
 Build the local tarball from the Fundlix checkout. A successful local build is not proof of registry publication.

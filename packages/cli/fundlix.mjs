@@ -4,31 +4,57 @@ import { main } from '../../src/agent/command.mts';
 import { runResearchCli } from '../../src/research-project/cli.mts';
 
 import { research, original } from './research.mjs';
-import { observe, report } from './observation.mjs';
+import { isObservationRunId, observe, report } from './observation.mjs';
+
+class InvalidUsage extends Error {}
+
 const [command, ...args] = process.argv.slice(2);
+const jsonErrors =
+  args.at(-1) === '--json' &&
+  ['init', 'ask', 'runs', 'report', 'data', 'read', 'export', 'doctor'].includes(command);
 if (command !== 'research' && args.at(-1) === '--json') args.pop();
 try {
   switch (command) {
     case 'init':
     case 'ask':
     case 'runs':
-    case 'report':
-      process.exitCode = await research(command, args);
+    case 'report': {
+      if (!jsonErrors) {
+        process.exitCode = await research(command, args);
+        break;
+      }
+      // The native CLI can emit Run status before returning a failure. Only
+      // release its output after success, and never forward its failure text.
+      const stdout = [];
+      const stderr = [];
+      const status = await research(command, args, {
+        stdout: { write: (chunk) => stdout.push(chunk) },
+        stderr: { write: (chunk) => stderr.push(chunk) }
+      });
+      if (status) {
+        writeJsonError(status === 2);
+      } else {
+        for (const chunk of stdout) process.stdout.write(chunk);
+        for (const chunk of stderr) process.stderr.write(chunk);
+      }
       break;
+    }
     case 'data':
-      if (args.length > 1) throw Error('Usage: fundlix data [FILE]');
+      if (args.length > 1) throw new InvalidUsage('Usage: fundlix data [FILE]');
       console.log(JSON.stringify(await observe(args[0])));
       break;
     case 'read':
-      if (args.length !== 1) throw Error('Usage: fundlix read RUN_ID');
+      if (args.length !== 1) throw new InvalidUsage('Usage: fundlix read RUN_ID');
+      if (jsonErrors && !isObservationRunId(args[0])) throw new InvalidUsage();
       console.log(JSON.stringify(await report(args[0])));
       break;
     case 'export':
       if (args.length !== 4 && !(args.length === 6 && args[4] === '--project' && args[5]))
-        throw Error(
+        throw new InvalidUsage(
           'Usage: fundlix export RUN_ID CASE_ID CASE_VERSION RUBRIC_VERSION [--project DIR]'
         );
       const [runId, caseId, caseVersion, rubricVersion] = args;
+      if (jsonErrors && args.length === 4 && !isObservationRunId(runId)) throw new InvalidUsage();
       const answer =
         args.length === 6 ? await original(args[5], runId) : (await report(runId)).answer;
       console.log(
@@ -49,7 +75,7 @@ try {
       console.log(version);
       break;
     case 'doctor':
-      if (args.length) throw Error('Usage: fundlix doctor [--json]');
+      if (args.length) throw new InvalidUsage('Usage: fundlix doctor [--json]');
       console.log(JSON.stringify({ version, node: process.version, data: hasData() }));
       break;
     case undefined:
@@ -73,8 +99,25 @@ Use --key-stdin only with a question file. Research results are JSON by default.
       process.exitCode = 2;
   }
 } catch (error) {
-  console.error(error.message);
-  process.exitCode = 1;
+  if (jsonErrors) {
+    writeJsonError(error instanceof InvalidUsage);
+  } else {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
+}
+
+function writeJsonError(invalidUsage) {
+  process.exitCode = invalidUsage ? 2 : 1;
+  process.stderr.write(
+    JSON.stringify({
+      schema: 'fundlix-cli-error@1',
+      kind: invalidUsage ? 'invalid_usage' : 'execution_failed',
+      message: invalidUsage
+        ? 'Invalid arguments. Run fundlix --help.'
+        : 'Command failed. Check local inputs or the saved Run before retrying.'
+    }) + '\n'
+  );
 }
 
 function hasData() {
