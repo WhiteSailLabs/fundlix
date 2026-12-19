@@ -209,6 +209,7 @@ function evalFixtures(options = {}) {
 const repository = (full_name) => ({ id: repositoryId, full_name, owner: { login: owner } });
 function fixture(options = {}) {
   const posts = [];
+  const waits = [];
   const requests = [];
   const repo = options.repo ?? originalRepo;
   const branch = options.branch ?? 'main';
@@ -441,6 +442,7 @@ function fixture(options = {}) {
       case 'git/tags/' + head:
         return ok({ object: { type: 'commit', sha } });
       case 'releases?per_page=100&page=1':
+        if (deployed?.listDraft && releases[0]?.draft) return ok(deployed.listDraft(releases));
         return ok(releases);
       case 'releases/latest':
         return ok({ tag_name: options.latest ?? 'v1.1.17' });
@@ -475,6 +477,10 @@ function fixture(options = {}) {
         createHash,
         isDeepStrictEqual,
         console: { log() {} },
+        setTimeout(resolve, ms) {
+          waits.push(ms);
+          resolve();
+        },
         AbortSignal,
         Buffer,
         URL,
@@ -489,7 +495,7 @@ function fixture(options = {}) {
       if (error !== stop) throw error;
     }
   };
-  return { posts, requests, run, assets, currentRelease: () => releases[0] };
+  return { posts, waits, requests, run, assets, currentRelease: () => releases[0] };
 }
 
 test('fixed repository can publish under either approved canonical slug', async () => {
@@ -886,6 +892,79 @@ test('promote one verified Stage ZIP with byte-identical release assets', async 
   await backMerge.run();
   assert.deepEqual(backMerge.posts, []);
   assert.ok(backMerge.requests.every((url) => !url.includes('/actions/')));
+});
+
+test('a newly created draft can lag in the release list without repeating any write', async () => {
+  for (const unknown of [false, true]) {
+    let missing = 3;
+    const f = fixture({
+      ...deploymentFixture({ listDraft: (rows) => (missing-- > 0 ? [] : rows) }),
+      unknown
+    });
+    await f.run();
+    assert.deepEqual(f.waits, [1000, 2000, 4000]);
+    assert.deepEqual(f.posts, [
+      'git/refs',
+      'releases',
+      'asset:' + bundleName,
+      'asset:' + checksumsName,
+      'publish-draft'
+    ]);
+    assert.equal(f.currentRelease().draft, false);
+  }
+});
+
+test('a missing draft exhausts bounded reads and leaves the single write untouched', async () => {
+  let lists = 0;
+  const f = fixture(deploymentFixture({ listDraft: () => (++lists, []) }));
+  await assert.rejects(f.run(), /Draft not visible after creation/);
+  assert.equal(lists, 4);
+  assert.deepEqual(f.waits, [1000, 2000, 4000]);
+  assert.deepEqual(f.posts, ['git/refs', 'releases']);
+});
+
+test('a visible conflicting or ambiguous draft is never retried, repaired or published', async () => {
+  for (const [listDraft, expected] of [
+    [(rows) => [{ ...rows[0], body: 'different' }], /Existing draft differs/],
+    [(rows) => [{ ...rows[0], name: 'different' }], /Existing draft differs/],
+    [(rows) => [{ ...rows[0], id: null }], /Existing draft differs/],
+    [(rows) => [{ ...rows[0], prerelease: true }], /Existing draft differs/],
+    [(rows) => [{ ...rows[0], draft: false }], /Existing draft differs/],
+    [(rows) => [...rows, { ...rows[0], id: 72 }], /Ambiguous existing releases/]
+  ]) {
+    const f = fixture(deploymentFixture({ listDraft }));
+    await assert.rejects(f.run(), expected);
+    assert.deepEqual(f.waits, []);
+    assert.deepEqual(f.posts, ['git/refs', 'releases']);
+  }
+});
+
+test('a read error or conflict after a missing list entry stops all further retries', async () => {
+  for (const unavailable of [true, false]) {
+    let lists = 0;
+    const f = fixture(
+      deploymentFixture({
+        listDraft(rows) {
+          if (++lists === 1) return [];
+          if (unavailable) throw Error('list unavailable');
+          return [{ ...rows[0], body: 'different' }];
+        }
+      })
+    );
+    await assert.rejects(f.run(), unavailable ? /list unavailable/ : /Existing draft differs/);
+    assert.equal(lists, 2);
+    assert.deepEqual(f.waits, [1000]);
+    assert.deepEqual(f.posts, ['git/refs', 'releases']);
+  }
+});
+
+test('a draft disappearing after initial confirmation stops before any upload', async () => {
+  let lists = 0;
+  const f = fixture(deploymentFixture({ listDraft: (rows) => (++lists === 1 ? rows : []) }));
+  await assert.rejects(f.run(), /draft/i);
+  assert.equal(lists, 2);
+  assert.deepEqual(f.waits, []);
+  assert.deepEqual(f.posts, ['git/refs', 'releases']);
 });
 
 test('resume missing draft assets without overwriting conflicting assets', async () => {

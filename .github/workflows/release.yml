@@ -472,8 +472,18 @@ jobs:
             try { return await verify(); } catch (error) { throw failure ?? error; }
           }
           const createOnce = (path, data, verify) => writeOnce(() => api(path, data), verify);
-          async function requireDraft(id) {
-            const draft = await existing();
+          async function requireDraft(id, afterCreate = false) {
+            let draft = await existing();
+            // Only the first list after a single draft POST can lag. Never retry a
+            // write, an API error, an ambiguous list or a visible mismatch.
+            if (afterCreate) {
+              for (const ms of [1000, 2000, 4000]) {
+                if (draft !== undefined) break;
+                await new Promise(resolve => setTimeout(resolve, ms));
+                draft = await existing();
+              }
+              must(draft !== undefined, 'Draft not visible after creation');
+            }
             must(draft?.tag_name === tag && draft.name === tag && draft.body === notes &&
               draft.draft === true && draft.prerelease === false && validId(draft.id) &&
               (id === undefined || draft.id === id) && await checkedTag(),
@@ -497,7 +507,7 @@ jobs:
               await createOnce('releases', {
                 tag_name: tag, target_commitish: sha, name: tag, body: notes,
                 draft: true, prerelease: false, generate_release_notes: false
-              }, requireDraft);
+              }, () => requireDraft(undefined, true));
             for (const [name, bytes] of files) {
               await stillCurrent(true);
               const seen = await verifyAssets(await requireDraft(draft.id), deployment, false);
