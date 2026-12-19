@@ -213,18 +213,45 @@ function prBody(phase, pr, links, confirmed) {
     (followUp.length ? ' Related follow-up: ' + followUp.map(issueLink).join(', ') + '.' : '')
 }
 
-async function replyToPull(event, { api, lookupClose = async () => null }) {
-  const opening = event?.action === 'opened' || event?.action === 'ready_for_review'
-  const closing = event?.action === 'closed' && event?.pull_request?.merged === true
-  const payload = event?.pull_request
-  if ((!opening && !closing) || !number(payload?.number) || !number(payload?.id) ||
-      payload.number !== event.number || !isPullBase(payload) || !external(payload)) return 'ignored'
-  const id = payload.number
+// A requested run is only a wake-up. Never read its output, artifacts, title or code.
+// Match the GitHub-assigned source identity, then establish the milestone from the API.
+async function replyToPull(event, { api, lookupClose = async () => null, now }) {
+  const run = event?.workflow_run
+  if (event?.action !== 'requested' || run?.event !== 'pull_request' ||
+      run.path !== '.github/workflows/contributor-signal.yml' || run.run_attempt !== 1 ||
+      !matchRepo(run.repository) || !number(run.head_repository?.id) ||
+      typeof run.head_branch !== 'string' || !run.head_branch ||
+      typeof run.head_sha !== 'string' || !/^[0-9a-f]{40}$/u.test(run.head_sha) ||
+      !instant(run.created_at) || !Array.isArray(run.pull_requests)) return 'ignored'
+  const started = Date.parse(run.created_at)
+  if (now < started || now - started > 30 * 60_000) return 'stale'
+  const matches = pr => pr?.base?.ref === 'main' && pr.base.repo?.id === repoId &&
+    pr.head?.repo?.id === run.head_repository.id && pr.head.ref === run.head_branch &&
+    pr.head.sha === run.head_sha
+  // Fork runs can omit their PR array. Only accept a unique exact association.
+  const candidates = run.pull_requests.length ? run.pull_requests :
+    await api(apiRoot + '/commits/' + run.head_sha + '/pulls?per_page=100', { complete: true })
+  if (!Array.isArray(candidates)) return 'unknown-pull'
+  const linksToRun = candidates.filter(matches)
+  if (linksToRun.length !== 1 || !number(linksToRun[0].number) || !number(linksToRun[0].id))
+    return 'unknown-pull'
+  const [link] = linksToRun
+  const id = link.number
   const pr = await api(prPath(id))
-  if (!isPullBase(pr) || !external(pr) || !sameLogin(pr.user.login, payload.user.login) ||
-      pr.number !== id || pr.id !== payload.id || pr.locked !== false ||
-      (opening ? pr.state !== 'open' || pr.merged !== false
-        : pr.state !== 'closed' || pr.merged !== true || !instant(pr.merged_at))) return 'ignored'
+  if (!matches(pr) || !isPullBase(pr) || !external(pr) ||
+      pr.number !== id || pr.id !== link.id || pr.locked !== false) return 'ignored'
+  const recent = time => instant(time) && Date.parse(time) <= started &&
+    started - Date.parse(time) <= 120_000
+  const opening = pr.state === 'open' && pr.merged === false
+  const closing = pr.state === 'closed' && pr.merged === true && recent(pr.merged_at)
+  if (!opening && !closing) return 'ignored'
+  if (opening && !recent(pr.created_at)) {
+    if (pr.draft !== false) return 'ignored'
+    const timeline = await api(issuePath(id) + '/timeline?per_page=100', { complete: true })
+    if (!Array.isArray(timeline) ||
+        !timeline.some(row => row?.event === 'ready_for_review' && recent(row.created_at)))
+      return 'unknown-readiness'
+  }
   const phase = opening ? 'received' : 'merged'
   const path = issuePath(id)
   const marker = prMark(id, phase)
@@ -246,10 +273,10 @@ async function replyToPull(event, { api, lookupClose = async () => null }) {
   return postOnce(api, path, marker, prBody(phase, pr, links, confirmed), seen)
 }
 
-export async function runLifecycle(eventName, event, { repository, api, note, lookupClose }) {
+export async function runLifecycle(eventName, event, { repository, api, note, lookupClose, now = Date.now() }) {
   if (repository !== repo || !matchRepo(event?.repository)) return 'invalid-repository'
   if (eventName === 'issue_comment') return replyToClaim(event, { api, note })
-  if (eventName === 'pull_request_target') return replyToPull(event, { api, lookupClose })
+  if (eventName === 'workflow_run') return replyToPull(event, { api, lookupClose, now })
   return 'ignored'
 }
 

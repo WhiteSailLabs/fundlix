@@ -48,6 +48,18 @@ markers suppress duplicate events. An uncertain comment write is read back
 once and is never retried blindly. Unavailable or truncated metadata is not
 treated as evidence. This workflow does not create issues or replenish slots.
 
+The [public repository event policy](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target#default-policy-for-pull_request_target)
+stays enabled. The zero-permission Contributor pull signal runs a no-op on PR
+open, ready and close. The default branch handles only its first
+[`workflow_run.requested`](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run)
+notification. It consumes no output, artifacts, caches or PR code. Both manual
+reruns and signals over 30 minutes old are ignored. If GitHub supplies no PR
+association, the commit API must identify exactly one matching source repository,
+branch, SHA and main base. The live PR must still match. Opening, ready or merge
+must be independently confirmed within two minutes before the signal. Missing
+metadata, stale events, conflicts or pending fork approval can suppress a reply.
+Do not replay historic events to test this workflow.
+
 Run the offline cases with:
 
 ```sh

@@ -25,12 +25,22 @@ const issue = (options = {}) => ({
 })
 const pull = (options = {}) => ({
   id: 1950, node_id: pullNode, number: 50, title: 'Add a regression', body: '## Change\n\nCloses #17',
-  base: { repo: metadata, ref: 'main' }, head: { repo: { full_name: 'alice-reader/fundlix' } },
+  base: { repo: metadata, ref: 'main' }, head: { ref: 'feature', sha: 'a'.repeat(40), repo: { id: 1234, full_name: 'alice-reader/fundlix' } },
   author_association: 'CONTRIBUTOR', user: alice, state: 'open', draft: false, locked: false,
   merged: false, created_at, ...options
 })
 const mergedPull = options => pull({ state: 'closed', merged: true, merged_at, ...options })
-const event = (pr, action = 'opened') => ({ action, repository: metadata, number: 50, pull_request: pr })
+const event = (pr = pull(), action = 'opened', extra = {}) => ({
+  action: 'requested', repository: metadata,
+  workflow_run: {
+    event: 'pull_request', path: '.github/workflows/contributor-signal.yml',
+    run_attempt: 1, repository: metadata, head_repository: pr.head.repo,
+    head_branch: pr.head.ref, head_sha: pr.head.sha,
+    created_at: action === 'closed' ? merged_at : created_at,
+    pull_requests: [{ id: pr.id, number: pr.number, head: pr.head, base: pr.base }],
+    ...extra
+  }
+})
 const closeEvent = (options = {}) => ({
   __typename: 'ClosedEvent',
   createdAt: closed_at,
@@ -81,6 +91,9 @@ function fixture(options = {}) {
     if (path.startsWith(root + '/issues?')) return options.assigned ?? []
     if (path.startsWith(root + '/pulls?')) return options.otherPulls ?? []
     if (path.startsWith(root + '/labels/')) return options.markerExists === false ? null : { name: 'claim: review' }
+    if (path === root + '/commits/' + 'a'.repeat(40) + '/pulls?per_page=100')
+      return options.associations
+    if (path === root + '/issues/50/timeline?per_page=100') return options.readiness
     if (path === root + '/pulls/50') return livePull
     if (path === root + '/pulls/50/reviews?per_page=100')
       return options.reviews === null ? null : (options.reviews ?? [])
@@ -92,6 +105,7 @@ function fixture(options = {}) {
     throw Error('Unexpected API read: ' + path)
   }
   const run = (name, value) => runLifecycle(name, value, {
+    now: options.now ?? Date.parse(value.workflow_run?.created_at ?? created_at),
     repository, api, note: text => notes.push(text), lookupClose: async number => {
       closeReads.push(number)
       if (options.closureReadFails) throw Error('timeline not readable')
@@ -101,7 +115,7 @@ function fixture(options = {}) {
   return {
     reads, writes, notes, closeReads, liveIssue, livePull, run,
     claim: (value = attempt) => run('issue_comment', value),
-    pr: (value = livePull, action) => run('pull_request_target', event(value, action)),
+    pr: (value = livePull, action) => run('workflow_run', event(value, action)),
     claimPosts: () => postsOf(writes, root + '/issues/17/comments'),
     prPosts: () => postsOf(writes, root + '/issues/50/comments')
   }
@@ -324,17 +338,70 @@ test('uncertain POST is checked without a blind retry; a failed or unreadable up
   assert.equal(unknown.prPosts().length, 1)
 })
 
+test('fork metadata can only resolve one exact current PR, even when the run association is empty', async () => {
+  const signal = event(pull(), 'opened', { pull_requests: [], display_title: 'PR #999' })
+  const f = fixture({ associations: [pull()] })
+  assert.equal(await f.run('workflow_run', signal), 'replied')
+  assert.equal(f.prPosts().length, 1)
+  for (const associations of [null, [], [pull(), pull({ number: 51 })],
+    [pull({ head: { ...pull().head, sha: 'b'.repeat(40) } })]]) {
+    const invalid = fixture({ associations })
+    assert.equal(await invalid.run('workflow_run', signal), 'unknown-pull')
+    assert.deepEqual(invalid.writes, [])
+  }
+})
+
+test('unrelated, replayed, stale, changed-head and mismatched runs cannot post', async () => {
+  for (const extra of [
+    { event: 'push' }, { path: '.github/workflows/untrusted.yml' }, { run_attempt: 2 },
+    { repository: { ...metadata, id: 91 } }, { head_repository: { id: 44 } },
+    { head_branch: 'other' }, { head_sha: 'b'.repeat(40) }, { head_sha: '../other' },
+    { pull_requests: [pull({ id: 22 })] }, { pull_requests: null }
+  ]) {
+    const f = fixture()
+    await f.run('workflow_run', event(pull(), 'opened', extra))
+    assert.deepEqual(f.writes, [])
+  }
+  const stale = fixture({ now: Date.parse(merged_at) })
+  assert.equal(await stale.run('workflow_run', event()), 'stale')
+  const changed = fixture({ pr: { head: { ...pull().head, sha: 'b'.repeat(40) } } })
+  assert.equal(await changed.run('workflow_run', event()), 'ignored')
+  const late = fixture({ pr: mergedPull() })
+  assert.equal(await late.run('workflow_run', event()), 'ignored')
+  for (const f of [stale, changed, late]) assert.deepEqual(f.writes, [])
+})
+
+test('an older PR needs a recent ready-for-review event or a recent confirmed merge', async () => {
+  const signal = event(pull(), 'opened', { created_at: merged_at })
+  const ready = { event: 'ready_for_review', created_at: merged_at }
+  for (const readiness of [null, [], [{ ...ready, created_at }], [{ ...ready, event: 'reopened' }]]) {
+    const f = fixture({ readiness })
+    assert.equal(await f.run('workflow_run', signal), 'unknown-readiness')
+    assert.deepEqual(f.writes, [])
+  }
+  const f = fixture({ readiness: [ready] })
+  assert.equal(await f.run('workflow_run', signal), 'replied')
+  const old = fixture({ pr: mergedPull({ merged_at: created_at }) })
+  assert.equal(await old.run('workflow_run', signal), 'ignored')
+  assert.deepEqual(old.writes, [])
+})
+
 test('privileged workflow pins trusted code, never fetches fork code, and verifies synthetic tests read-only', () => {
   const yaml = readFileSync(new URL('../../.github/workflows/claim-intake.yml', import.meta.url), 'utf8')
+  const signal = readFileSync(new URL('../../.github/workflows/contributor-signal.yml', import.meta.url), 'utf8')
   const writer = yaml.split('  acknowledge_pull:\n')[1]
   const check = yaml.split('  verify:\n')[1].split('  intake:\n')[0]
-  assert.match(yaml, /pull_request_target:\n    types: \[opened, ready_for_review, closed\]/u)
-  assert.match(writer, /github\.event\.pull_request\.base\.ref == 'main'/u)
+  assert.doesNotMatch(yaml + signal, /pull_request_target|download-artifact|secrets\./u)
+  assert.match(signal, /permissions: \{\}/u)
+  assert.match(signal, /types: \[opened, ready_for_review, closed\]/u)
+  assert.doesNotMatch(signal, /uses:|checkout|GITHUB_TOKEN|\$\{\{/u)
+  assert.match(yaml, /workflow_run:\n    workflows: \[Contributor pull signal\]\n    types: \[requested\]/u)
+  assert.match(writer, /github\.run_attempt == '1'/u)
+  assert.match(writer, /workflow_run\.path == '\.github\/workflows\/contributor-signal\.yml'/u)
   assert.match(writer, /ref: \$\{\{ github\.sha \}\}/u)
   assert.match(writer, /persist-credentials: false/u)
-  assert.match(writer, /user\.type == 'User'/u)
   assert.match(writer, /issues: write/u)
-  assert.doesNotMatch(writer, /pull-requests: write|contents: write|\.head\.|npm|workflow_run|github\.event\.pull_request\.body/u)
+  assert.doesNotMatch(writer, /pull-requests: write|contents: write|\.head\.|npm|head_sha|github\.event\.pull_request\.body/u)
   assert.doesNotMatch(check, /issues: write|GITHUB_TOKEN:|contents: write/u)
 })
 

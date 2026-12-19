@@ -1,0 +1,15 @@
+name: Contributor pull signal
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, ready_for_review, closed]
+
+permissions: {}
+
+jobs:
+  signal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - run: 'true'

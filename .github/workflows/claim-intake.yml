@@ -6,12 +6,14 @@ on:
   pull_request:
     paths:
       - .github/workflows/claim-intake.yml
+      - .github/workflows/contributor-signal.yml
       - scripts/ci/claim-intake.mjs
       - scripts/ci/claim-intake.test.mjs
       - scripts/ci/contributor-lifecycle.mjs
       - scripts/ci/contributor-lifecycle.test.mjs
-  pull_request_target:
-    types: [opened, ready_for_review, closed]
+  workflow_run:
+    workflows: [Contributor pull signal]
+    types: [requested]
 
 permissions:
   contents: read
@@ -49,11 +51,16 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
 
   acknowledge_pull:
-    if: github.repository_id == '1434437757' && github.repository == 'hpoenixf/fundlix' && github.event_name == 'pull_request_target' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.user.type == 'User' && (github.event.action != 'closed' || github.event.pull_request.merged == true)
+    if: >-
+      github.repository_id == '1434437757' && github.repository == 'hpoenixf/fundlix' &&
+      github.event_name == 'workflow_run' && github.run_attempt == '1' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.path == '.github/workflows/contributor-signal.yml' &&
+      github.event.workflow_run.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 3
     concurrency:
-      group: fundlix-contributor-pull-${{ github.event.pull_request.number }}
+      group: fundlix-contributor-pull
       queue: max
       cancel-in-progress: false
     permissions:
@@ -63,7 +70,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # For pull_request_target this is the default-branch commit, never the fork head/merge ref.
+          # workflow_run uses the default branch. Never consume upstream code or artifacts.
           ref: ${{ github.sha }}
           persist-credentials: false
       - run: node scripts/ci/contributor-lifecycle.mjs
