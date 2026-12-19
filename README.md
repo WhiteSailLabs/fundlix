@@ -76,7 +76,7 @@ These six layers map the public implementation, not a completion percentage.
 
 **Three recent GitHub releases**
 
-- **[v1.7.1](https://github.com/hpoenixf/fundlix/releases/tag/v1.7.1) · Worker diagnostics, rollback checks and contributor replies.** [Scope and verification](docs/handoffs/v1.7.1-release-preflight.md)
+- **[v1.7.1](https://github.com/hpoenixf/fundlix/releases/tag/v1.7.1) · Worker diagnostics and rollback checks.** [Scope and verification](docs/handoffs/v1.7.1-release-preflight.md)
 - **[v1.7.0](https://github.com/hpoenixf/fundlix/releases/tag/v1.7.0) · Standalone CLI and verified npm publishing.** [Scope and verification](docs/handoffs/v1.7.0-release-preflight.md)
 - **[v1.6.0](https://github.com/hpoenixf/fundlix/releases/tag/v1.6.0) · Offline planning comparisons and private household review.** [Scope and verification](docs/handoffs/v1.6.0-release-preflight.md)
 
