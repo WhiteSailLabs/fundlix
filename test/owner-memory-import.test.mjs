@@ -225,3 +225,82 @@ test('a later conflicting preference prevents the original preview from being sa
   assert.equal(f.writes(), 0);
   assert.equal(f.rows[0].body, '整个组合偏保守');
 });
+
+test('formatted inference headings stay in review through subheadings, preview edits and direct confirmation', async () => {
+  const f = fixture();
+  const { ticket } = (await f.post(generate)).data;
+  const preview = (paste) =>
+    f.post({ action: 'memory_import.preview', ticket, assistant: 'Claude', paste });
+  for (const heading of ['**推断**', '【推断】', '**Inferred:**', '## 推断']) {
+    const { batch, cards } = (
+      await preview(heading + '\n### 投资偏好\n- 整体偏保守\n**明确**\n- 答复先给结论')
+    ).data;
+    assert.deepEqual(
+      cards.map((c) => c.status),
+      ['review', 'add'],
+      heading
+    );
+    const again = (await preview(cards.map((c) => c.body).join('\n'))).data;
+    assert.deepEqual(
+      again.cards.map((c) => c.status),
+      ['review', 'add']
+    );
+    assert.equal(
+      (await f.post({ action: 'memory_import.confirm', batch, selected: [0] })).status,
+      400
+    );
+  }
+  assert.equal(f.writes(), 0);
+});
+
+test('contradictory preferences for one reserve cannot both pass review or displace an existing limit', async () => {
+  const f = fixture();
+  const { ticket } = (await f.post(generate)).data;
+  const preview = async (paste) =>
+    (await f.post({ action: 'memory_import.preview', assistant: 'ChatGPT', ticket, paste })).data;
+  const original = '仅这笔备用金偏稳健',
+    change = '这笔备用金可以激进投资';
+  const together = await preview(original + '\n' + change);
+  assert.deepEqual(
+    together.cards.map((c) => c.status),
+    ['review', 'review']
+  );
+  for (const selected of [[0], [1], [0, 1]])
+    assert.equal(
+      (await f.post({ action: 'memory_import.confirm', batch: together.batch, selected })).status,
+      400
+    );
+  const earlier = await preview(change);
+  f.rows.push({ w: 'a', body: original });
+  const later = await preview(change);
+  assert.equal(later.cards[0].status, 'review');
+  assert.equal(later.cards[0].existing, original);
+  assert.match(later.cards[0].reason, /同一笔/);
+  const receipt = (
+    await f.post({ action: 'memory_import.confirm', batch: earlier.batch, selected: [0] })
+  ).data;
+  assert.equal(receipt.items[0].status, 'unsaved');
+  assert.equal(f.writes(), 0);
+  assert.deepEqual(f.rows, [{ w: 'a', body: original }]);
+});
+
+test('source dates allow spaces but competing or malformed anchors never supply a deadline', () => {
+  const [valid, missing, conflict, duplicate, invalid] = previewImport(
+    [
+      '原话日期 2026 年 12 月：海棠备用金用于明年 9 月学费。',
+      '海棠备用金用于明年 9 月学费。',
+      '原话日期 2026年12月：备用金明年9月到期（原话时间 2027-01）',
+      '原话日期 2026-12：备用金明年9月到期，另有 2028 年 1 月的说法',
+      '原话日期 2026年13月：备用金用于明年9月'
+    ].join('\n'),
+    scopes,
+    []
+  );
+  assert.equal(valid.status, 'add');
+  assert.equal(valid.body, '海棠备用金用于2027年9月学费');
+  for (const item of [missing, conflict, duplicate, invalid]) {
+    assert.equal(item.status, 'review');
+    assert.match(item.body, /明年/);
+    assert.match(item.reason, /原话时间/);
+  }
+});

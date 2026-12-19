@@ -25,7 +25,14 @@ const topics: [Scope, RegExp][] = [
 const risk = /稳健|保守|激进|进取|风险|波动|回撤|risk|volatility|conservative|aggressive/i;
 const uncertain =
   /推断|推测|可能|或许|猜测|疑似|不确定|也许|过时|以前|曾经|推理|猜想|据说|倾向于认为|推定|inference|assume|likely|inferred|guess|probably|maybe|might|formerly|uncertain/i;
-const scoped = /仅|只对|只限|这笔|这一笔|专用|only|specifically/i;
+const scoped = /仅|只对|只限|这笔|这一笔|专用|only|specifically|this (?:fund|reserve)/i;
+const overall = /整体|全部|整个|overall|entire/i;
+// A general preference may have a specific exception. Two local limits might
+// describe the same money, even if the writer used different names for it.
+function riskOverlap(body: string, existing: string) {
+  if (!risk.test(existing)) return false;
+  return !scoped.test(body) || scoped.test(existing) || !overall.test(existing);
+}
 const relative =
   /明年|后年|下月|今年|去年|上月|下个|本月|下周|本周|明春|明秋|未来|年底|年初|(?:半年|[一二三四五六七八九十几两0-9]+[年月天周])后|next (?:year|month|week)|this year|last year/i;
 const normal = (s: string) =>
@@ -36,14 +43,33 @@ const normal = (s: string) =>
 const topic = (s: string) => topics.find(([, pattern]) => pattern.test(s))?.[0];
 
 function resolveDate(value: string) {
+  // Only a clear month attached to this statement can anchor a relative date.
   const dated =
-    /^(?:原话日期|原表达日期|said on)\s*[:：]?\s*(\d{4})(?:年|-)(0?[1-9]|1[0-2])(?:月|(?=\s))\s*[,，:：]?\s*/i.exec(
+    /^(?:原话日期|原表达日期|原话时间|said on)\s*[:：]?\s*([1-9]\d{3})\s*(?:年\s*(?:0?[1-9]|1[0-2])\s*月|-(?:0?[1-9]|1[0-2])(?=[\s,，:：]))\s*[,，:：]?\s*/i.exec(
       value
     );
-  if (!dated) return value;
+  if (!dated || dated[1] === '9999') return value;
   const rest = value.slice(dated[0].length);
-  if (/原话日期|原表达日期|said on|\d{4}年/i.test(rest)) return value;
-  return rest.replace(/明年(?=\s*(?:1[0-2]|[1-9])月)/g, String(Number(dated[1]) + 1) + '年');
+  if (/^\d|原话|原表达|said on|\d{4}\s*(?:年|[-/.]\s*\d)/i.test(rest)) return value;
+  return rest.replace(
+    /明年\s*(1[0-2]|0?[1-9])\s*月/g,
+    (_, month) => String(Number(dated[1]) + 1) + '年' + Number(month) + '月'
+  );
+}
+
+function section(line: string) {
+  const heading = /^(#{1,6})\s+/.exec(line);
+  const title = line
+    .slice(heading?.[0].length ?? 0)
+    .replace(/[*_[\]【】]/g, '')
+    .replace(/[:：]$/, '')
+    .trim();
+  if (!heading && !/^(推断|推测|明确|inference|inferred|explicit)$/i.test(title)) return;
+  return {
+    depth: heading?.[1].length ?? 0,
+    inferred: uncertain.test(title),
+    explicit: /^(明确|explicit)/i.test(title)
+  };
 }
 
 export function previewImport(
@@ -59,10 +85,13 @@ export function previewImport(
   if (!lines.length || lines.length > 32) throw new TypeError();
   const candidates: Candidate[] = [];
   const seen = new Set(saved.map((r) => normal(r.body)));
-  let inferredSection = false;
+  let inferenceDepth: number | undefined;
   for (const line of lines) {
-    if (/^#{1,6}\s/.test(line) || /^(?:推断|明确|inferred|explicit)[:：]?$/i.test(line)) {
-      inferredSection = uncertain.test(line);
+    const header = section(line);
+    if (header) {
+      if (header.inferred) inferenceDepth = Math.min(inferenceDepth ?? header.depth, header.depth);
+      else if (header.explicit || (inferenceDepth !== undefined && header.depth <= inferenceDepth))
+        inferenceDepth = undefined;
       continue;
     }
     if (sensitive.test(line.normalize('NFKC')) || Buffer.byteLength(line) > 768) {
@@ -71,7 +100,7 @@ export function previewImport(
     }
     const parts = line.split(/[。；;]|(?<=\.)\s+/);
     // A qualifier on the first clause may apply to later clauses in that same line.
-    let inferred = inferredSection;
+    let inferred = inferenceDepth !== undefined;
     for (const part of parts) {
       let body = resolveDate(
         part
@@ -96,15 +125,14 @@ export function previewImport(
       }
       seen.add(normal(body));
       const related = saved.find((r) => topic(r.body) === category);
-      const conflict =
-        risk.test(body) && !scoped.test(body) && saved.find((r) => risk.test(r.body));
+      const conflict = risk.test(body) && saved.find((r) => riskOverlap(body, r.body));
       if (
         relative.test(body) ||
         uncertain.test(body) ||
         conflict ||
         (/保守|稳健|激进|进取|aggressive|conservative/i.test(body) &&
           !scoped.test(body) &&
-          !/整体|全部|整个|overall|entire/i.test(body))
+          !overall.test(body))
       ) {
         candidates.push({
           status: 'review',
@@ -112,9 +140,11 @@ export function previewImport(
           ...(conflict ? { existing: conflict.body } : {}),
           reason: relative.test(body)
             ? '原话时间不明或冲突，请写清具体年月。'
-            : risk.test(body)
-              ? '适用于整个组合还是某一笔钱？请改写并重新预览。'
-              : '请核实推断或旧说法，改写后重新预览。'
+            : conflict && scoped.test(body)
+              ? '两条限制适用于同一笔钱吗？请核对原记忆，再说明适用范围。'
+              : risk.test(body)
+                ? '适用于整个组合还是某一笔钱？请改写并重新预览。'
+                : '请核实推断或旧说法，改写后重新预览。'
         });
       } else if (related) {
         candidates.push({
@@ -127,11 +157,19 @@ export function previewImport(
     }
   }
   if (!candidates.length || candidates.length > 32) throw new TypeError();
-  const broad = candidates.filter((c) => c.body && risk.test(c.body) && !scoped.test(c.body));
-  if (broad.length > 1)
-    for (const c of broad) {
+  // Consider both sides before offering checkboxes, independent of paste order.
+  const risks = candidates.filter(
+    (c): c is Candidate & { body: string } => !!c.body && risk.test(c.body)
+  );
+  for (const c of risks) {
+    const local = scoped.test(c.body);
+    if (!risks.some((other) => other !== c && scoped.test(other.body) === local)) continue;
+    if (c.status !== 'review') {
       c.status = 'review';
-      c.reason = '本批有不同的风险说法，请核对范围后重新预览。';
+      c.reason = local
+        ? '本批有多条单笔风险限制，是否针对同一笔钱？请核对后重新预览。'
+        : '本批有不同的风险说法，请核对范围后重新预览。';
     }
+  }
   return candidates;
 }

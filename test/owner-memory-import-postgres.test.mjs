@@ -200,6 +200,19 @@ test(
     await launch();
     const accepted = await turn();
     assert.match(accepted.body, /2027年9月学费/);
+    const next = await invoke({
+      action: 'memory_import.generate_prompt',
+      scopes: ['investment', 'communication'],
+      intent: '生成记忆提示词'
+    });
+    const revised = await invoke({
+      ...preview,
+      ticket: next.ticket,
+      paste: '仅这笔海棠备用金适合激进投资。'
+    });
+    assert.equal(revised.cards[0].status, 'review');
+    assert.match(revised.cards[0].existing, /仅这一笔要控制波动/);
+    assert.deepEqual(await store.list(workspaceId), saved);
     const undo = await invoke({ action: 'memory_import.undo', batch });
     assert.equal(undo.removed.length, 2);
     await gui.close();

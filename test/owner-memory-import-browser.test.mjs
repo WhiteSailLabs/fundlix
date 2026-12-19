@@ -83,6 +83,29 @@ for (const width of [390, 1280]) {
     await widget('undo').locator('button').click();
     await status.filter({ hasText: '已撤销 1 条' }).waitFor();
     assert.equal(await list.count(), 2);
+    await widget('launch').click();
+    await widget('send').click();
+    await widget('paste').fill(
+      [
+        '**推断**',
+        '### 投资',
+        '- 整体偏保守',
+        '**明确**',
+        '- 仅这笔备用金适合激进投资',
+        '- 仅这笔备用金偏稳健',
+        '- 原话日期 2026年12月：备用金明年9月到期（原话时间 2027-01）'
+      ].join('\n')
+    );
+    await widget('preview').click();
+    await widget('result').filter({ hasText: '已生成 4 项，尚未保存' }).waitFor();
+    assert.deepEqual(
+      await widget('cards').locator('legend').allTextContents(),
+      Array(4).fill('需要确认')
+    );
+    assert.equal(await widget('cards').locator('input').count(), 0);
+    assert.equal(await widget('save').isVisible(), false);
+    assert.equal(await list.count(), 2);
+    assert.equal(requests.filter((r) => r.action === 'memory_import.confirm').length, 1);
     assert.deepEqual(errors, []);
   });
 }
