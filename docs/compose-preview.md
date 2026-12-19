@@ -50,3 +50,32 @@ when no prebuilt preview has been published.
 - Record only the platform actually validated. This workflow checks Linux amd64 on GitHub
   Actions; platform and timing for any published archive must come from its own build.
   Preview-only artifacts never trigger a production deployment.
+
+## 从固定摘要启动 / Start from a registry digest
+
+Only use this path when a reviewed release lists the kit checksum, matching image digest and platform. The v1.6.0 CLI archive alone does not provide the kit. If the kit is absent, keep using the source tryout. No registry publication is triggered here.
+
+仅当正式发布页列出启动包、校验值、平台和镜像摘要时才走此路径。先按发布页提供的 SHA-256 核对下载的压缩包，再解压到空目录。请勿使用来历不明的脚本。v1.6.0 的 CLI 压缩包不能替代试用包。没有公开制品时继续使用源码试用。
+
+Verify the downloaded archive against the independent release SHA-256 before extracting it into an empty directory. From that directory on Linux amd64, with a local Docker socket, Engine 28+ and Compose v2.24.4+, run the following command. It needs no host Node or source tree.
+
+```sh
+sh preview.sh
+```
+
+The script checks all seven inputs, pulls the exact Workspace digest with a fresh Docker configuration, checks the image platform, non-root user and release labels, then starts Compose without a build. It checks the running container image ID. Use `sh preview.sh verify` for checks and pull only. To stop while retaining this version's volumes use `sh preview.sh down`. Re-run the original command to reopen the report. A failed check, occupied port or denied pull requires investigation. Never substitute a tag or rebuild on the reader's machine.
+
+脚本会核对文件清单、镜像身份、版本和源码提交号。仅检查和拉取用 `sh preview.sh verify`。试用入口为 http://127.0.0.1:19876。用 `sh preview.sh down` 停止并保留该版本的卷，重新启动后核对原报告。端口被占用、文件缺失或无法下载时停止，不自动改走源码构建。
+
+### Prepare a kit / 制作启动包
+
+From a reviewed checkout with the public tag fetched locally, set `TAG`, `REVISION` (full commit) and `IMAGE` (the independently verified `ghcr.io/hpoenixf/fundlix-workspace@sha256:…` reference). The output directory must be new. The builder reads the two Compose files and both PostgreSQL mounts from Git at that tag. It takes the launcher from this checkout. Record both revisions, the printed manifest digest, the archive hash and the result of a clean anonymous pull before a separate release decision.
+
+```sh
+git rev-parse HEAD
+node scripts/compose/preview-bundle.mjs "$TAG" "$REVISION" "$IMAGE" preview-kit
+tar -czf preview-kit.tar.gz -C preview-kit .
+sha256sum preview-kit.tar.gz
+```
+
+The builder accepts a loopback registry for disposable rehearsals. A local registry run cannot qualify public availability. The tag and release request establish local source consistency only. Neither a tag nor image labels on their own prove an approved public release.
