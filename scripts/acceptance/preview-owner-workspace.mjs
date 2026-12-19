@@ -10,7 +10,7 @@ import { createOwnerMemoryHandler } from '../../src/owner-memory/http.mjs';
 import { createScheduleManagementReader } from '../../src/schedule/management-read.mts';
 import { OPENCODE_GO_CURRENT_ENDPOINT, OPENCODE_GO_OWNER_PROVIDER } from '../../src/providers/chat.mts';
 
-export async function launchOwnerWorkspacePreview(port = 0) {
+export async function launchOwnerWorkspacePreview(port = 0, { memoryOnly = false } = {}) {
   await mkdir('test-output', { recursive: true });
   const projectDir = await mkdtemp(resolve('test-output/owner-workspace-preview-'));
   const cookie = 'fixture-owner=synthetic',
@@ -29,14 +29,15 @@ export async function launchOwnerWorkspacePreview(port = 0) {
     memoryRow('日报先写最值得关注的变化，再解释它和持仓的关系。'),
     memoryRow('暂不跟踪日常收盘价，优先查企业公告和政策原文。', false)
   ];
-  const session = () => ({ role: 'owner', workspaceId }),
+  const session = () => ({ role: 'owner', workspaceId, temporary: false }),
     authorized = (req) => req.headers.cookie === cookie;
   const bridgeSession = (req) => (req.headers.get('cookie') === cookie ? session() : null);
   const store = {
     list: () => memories,
     get: (_scope, id) => memories.find((row) => row.id === id) ?? null,
-    create: (_scope, body, { enabled = true }) => {
+    create: (_scope, body, { enabled = true, source }) => {
       const row = memoryRow(body, enabled);
+      if (source) row.source = source;
       memories = [row, ...memories];
       return row;
     },
@@ -108,10 +109,14 @@ export async function launchOwnerWorkspacePreview(port = 0) {
         handle: createOwnerMemoryHandler({
           trustedOrigin: origin,
           resolveSession: bridgeSession,
+          memoryImport: {
+            chooseTool: async ({ tool }) => tool,
+            withStore: async (_workspace, work) => work(store)
+          },
           store
         })
       },
-      scheduleManagement: {
+      scheduleManagement: memoryOnly ? undefined : {
         available: authorized,
         handle: createScheduleManagementReader({
           resolveSession: bridgeSession,
@@ -125,7 +130,7 @@ export async function launchOwnerWorkspacePreview(port = 0) {
         })
       }
     });
-    for (const row of [
+    for (const row of memoryOnly ? [] : [
       { question: '每个工作日关注黄金与纳指的增量信息', localTime: '09:00', enabled: true },
       { question: '整理当日值得跟进的基金公告', localTime: '20:00', enabled: false }
     ]) {
@@ -145,7 +150,7 @@ export async function launchOwnerWorkspacePreview(port = 0) {
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
-  const app = await launchOwnerWorkspacePreview(Number(process.argv[2] ?? 8786));
+  const app = await launchOwnerWorkspacePreview(Number(process.argv[2] ?? 8786), { memoryOnly: process.argv[3] === '--memory-only' });
   console.log(app.origin + '/preview/sign-in');
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => void app.close());
 }
