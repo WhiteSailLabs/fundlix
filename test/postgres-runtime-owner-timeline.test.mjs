@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rename, rm, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, utimes, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
@@ -1373,10 +1373,22 @@ test(
       return JSON.parse(stdout);
     };
     const cold = () => cli('get');
-    await assert.rejects(cli('get', undefined, projectId, false), {
-      code: 2,
-      stderr: 'PROJECT_POSTGRES_URL_REQUIRED\n'
-    });
+    // Missing PostgreSQL must refuse both reads and writes before a local fallback
+    // can create a SQLite database, journal, or other sidecar in the Project.
+    const projectFiles = async () => (await readdir(projectDir, { recursive: true })).sort();
+    const beforeDisconnect = await projectFiles();
+    for (const [operation, write] of [
+      ['get', undefined],
+      ['set', { ...first.body, rating: 1 }],
+      ['withdraw', first.body]
+    ]) {
+      await assert.rejects(cli(operation, write, projectId, false), {
+        code: 2,
+        stdout: '',
+        stderr: 'PROJECT_POSTGRES_URL_REQUIRED\n'
+      });
+      assert.deepEqual(await projectFiles(), beforeDisconnect);
+    }
     assert.deepEqual(await cold(), first.body);
     const retract = { ...first.body, rating: null };
     const withdrawn = await post(retract);
