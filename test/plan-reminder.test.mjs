@@ -100,6 +100,24 @@ test('reopening after missing evidence preserves the breach until recovery, inde
   assert.equal(await open().check(id, level(6, 'breach')), 'replay');
   assert.equal((await open().history(id)).filter((x) => x.delivery === 'accepted').length, 3);
 });
+test('an early level check does not consume the first breach at its observation time', async (t) => {
+  const { service, id, choice, open, advance, store } = await setup(t);
+  await service.decide(choice);
+  const breach = level(5, 'breach');
+  assert.equal(await service.check(id, breach), 'rule-or-time');
+  assert.equal(await open().check(id, breach), 'replay');
+  assert.deepEqual((await actionReminder({ store, command: 'list', options: {} })).items, []);
+  advance(5);
+  assert.equal(await open().check(id, breach), 'accepted');
+  assert.equal(await open().check(id, breach), 'replay');
+  const history = await open().history(id);
+  assert.deepEqual(
+    history.map((row) => row.delivery),
+    ['suppressed', 'accepted']
+  );
+  assert.equal(history[0].receiptId, null);
+  assert.equal((await actionReminder({ store, command: 'list', options: {} })).items.length, 1);
+});
 test('unverified, expired and repeated source versions are silent, including concurrent checks', async (t) => {
   const { service, id, choice, advance, open } = await setup(t);
   await service.decide(choice);

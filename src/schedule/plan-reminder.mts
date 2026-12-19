@@ -63,6 +63,7 @@ const messages = {
 function instruction(card: Card, check: Signal, entries: RecordEntry[], now: string): Fact {
   const checks = entries.filter((e): e is Fact => e.type === 'check');
   const at = check.kind === 'date' ? card.due : check.at;
+  // Keep an early observation auditable without reserving the actual transition.
   const id = hash([
     card,
     check.kind === 'window' &&
@@ -71,7 +72,9 @@ function instruction(card: Card, check: Signal, entries: RecordEntry[], now: str
     at <= now &&
     now < check.until
       ? [check.source, check.version]
-      : check
+      : check.kind === 'level' && at > now
+        ? ['early', check]
+        : check
   ]);
   const result = (reason: string, level?: Fact['level']): Fact => ({
     type: 'check',
