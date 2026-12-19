@@ -1,4 +1,4 @@
-# Fundlix CLI · 1.7.0
+# Fundlix CLI · 1.7.1
 
 ## Install by version / 按版本安装
 
@@ -11,8 +11,8 @@ server or database. Supported Node releases start at 22.23.2, 24.12.0 and
 模型密钥、服务端或数据库。Node 支持 22.23.2、24.12.0、26.15.1 起的对应大版本。
 
 ```sh
-npm exec --yes --package=@fundlix/cli@1.7.0 -- fundlix demo
-npm install -g --ignore-scripts @fundlix/cli@1.7.0
+npm exec --yes --package=@fundlix/cli@1.7.1 -- fundlix demo
+npm install -g --ignore-scripts @fundlix/cli@1.7.1
 fundlix --version
 fundlix doctor
 ```
@@ -24,8 +24,8 @@ explicitly; existing saved reports do not require a new model call.
 ## Try a reviewed local tarball / 试用本地验收包
 
 ```sh
-npm exec --yes --package=./fundlix-cli-1.7.0.tgz -- fundlix demo
-npm install -g --ignore-scripts ./fundlix-cli-1.7.0.tgz
+npm exec --yes --package=./fundlix-cli-1.7.1.tgz -- fundlix demo
+npm install -g --ignore-scripts ./fundlix-cli-1.7.1.tgz
 ```
 
 ## Research / 研究项目
