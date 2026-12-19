@@ -49,6 +49,8 @@ Layout references: [Actual Budget](https://actualbudget.org/) separates product 
 
 The Try page and both READMEs link to one frozen SEC excerpt. Source and excerpt metadata live in ivv-disclosure.mjs; this was transcribed from the linked public filing. The excerpt SHA-256 covers only the normalized English lines, not the SEC HTML. It is independent of the CLI's default synthetic 7 bp demo and does not claim a live Agent result.
 
+For an offline comparison, follow [Compare with the Try page / 与官网费用合计核对](../examples/sec-ivv-evidence/README.md#inspect-the-selected-filing-optional). The check reads the local example’s receipt and compares the dated total with this checkout. Compare only `siteExcerptSha256` with the digest in the public source details.
+
     node --test docs-site/ivv-disclosure.test.mjs
     node docs-site/build.mjs
     node docs-site/check.mjs

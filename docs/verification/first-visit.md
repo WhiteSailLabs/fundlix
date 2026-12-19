@@ -51,6 +51,33 @@ IVV 应定位 2026-07-31 文件的 **Total Annual Fund Operating Expenses**，�
 
 For the IVV cohort, `met` requires four of five eligible readers to find and explain the total annual operating expenses without help. Management Fee has the same number and is the wrong row. The 30-second finding count and unaided repeat count are separate. Use the opening and evidence counts to locate drop-off. For the Data exercise, check `observation` against [the package contract](https://github.com/hpoenixf/fundlix-data/blob/v1.3.0/API.md) and the [dated manager disclosure](https://github.com/hpoenixf/fundlix-data/blob/v1.3.0/RELEASE.md#manager-disclosure-check-on-2026-12-19). The fixture uses 1.2345 CNY per share on 2028-02-29, disclosed 2028-03-01, with synthetic source identity. A closing price is a different metric. Keep installation notes separate from the IVV tally.
 
+<a id="ivv-local-check"></a>
+
+<details>
+<summary>试用结束后，用本地 HTML 复核费用合计 / Recheck the total against saved HTML after the trial</summary>
+
+先核对 [SEC 文件目录](https://www.sec.gov/Archives/edgar/data/1100663/000119312526327930/0001193125-26-327930-index.htm)中的 IVV、497K、2026-07-31 和编号 `0001193125-26-327930`。将[招募说明书](https://www.sec.gov/Archives/edgar/data/1100663/000119312526327930/d113852d497k.htm)另存为原始 HTML。按[本地示例](../../examples/sec-ivv-evidence/README.md)安装依赖后，在仓库根目录运行下列命令，把示例路径换成本机文件路径。省去 `--filing` 会得到合成的 7 个基点，复核会失败。
+
+Check IVV, form 497K, July 31, 2026 and accession `0001193125-26-327930` in the [SEC index](https://www.sec.gov/Archives/edgar/data/1100663/000119312526327930/0001193125-26-327930-index.htm). Save the [primary filing](https://www.sec.gov/Archives/edgar/data/1100663/000119312526327930/d113852d497k.htm) as HTML only. Follow the [local example](../../examples/sec-ivv-evidence/README.md) to install dependencies. From the repository root, substitute the saved file path below. Omitting `--filing` selects the synthetic 7 bp example, which fails this check.
+
+```sh
+node examples/sec-ivv-evidence/example.mjs --filing "/path/to/d113852d497k.htm" | node scripts/acceptance/check-ivv.mjs
+```
+
+`row-match` 表示本地结果与当前检出版本的官网摘录在披露编号、日期、费用行和费率上相符。请看 `Total Annual Fund Operating Expenses` 的 0.03%（3 个基点）。即使管理费也是 0.03%，它仍是另一行。`origin` 保持 `unverified`，编号和网址由示例预设，请自行确认文件来源。出现 `IVV_RECEIPT_MISMATCH` 时先单独运行管道左侧命令，核对文件与费用行。
+
+`row-match` means the local receipt matches the checked-out exhibit on accession, date, row and rate. Look for **Total Annual Fund Operating Expenses** at 0.03% (3 bp). A matching **Management Fee** amount does not qualify. The reader supplies a fixed accession and URL. Check the file source yourself, as the origin stays `unverified`. If you see `IVV_RECEIPT_MISMATCH`, run the left side alone and inspect the file and row.
+
+| SHA-256 | 对应内容 / What it covers |
+| --- | --- |
+| `siteExcerptSha256` | 官网规范化后的三行英文，可与试用页来源说明核对。Digest of the three normalized English rows. Compare this value with the one on the Try page. |
+| `originalHtmlSha256` | 本地示例读到的 HTML 字节。The reader reports the digest of the saved HTML bytes. |
+| `evidenceSha256` | 含来源提示和费用合计的文字。The check hashes the extracted statement including its origin warning. |
+
+三者分别核对，无需相等。复核结果不计入首次试用人数。Each digest covers different content. This check contributes no reader observation.
+
+</details>
+
 停存一年样例待 [#504](https://github.com/hpoenixf/fundlix/issues/504) 正式提供入口后再试。另建 `savings` 表，填该版本公开的输入摘要，询问“养老缺口为什么变化？请指出受影响的月份并复算”。不要在问题中给出结果。若无公开版本或摘要，保留待验。
 
 Wait for a published savings exhibit with a verifiable input digest. Ask which months explain the change in the retirement gap and have the reader recompute it. Use a separate `savings` file. Its results never count toward the IVV threshold.
