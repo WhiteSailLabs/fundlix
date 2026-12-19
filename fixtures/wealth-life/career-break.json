@@ -1,0 +1,19 @@
+{
+  "openingCashCents": 6000000,
+  "floorCents": 3000000,
+  "monthlyNetExpenseCents": 600000,
+  "allowedGapIncreaseCents": 1200000,
+  "retirement": {
+    "schemaVersion": "retirement-gap@1",
+    "currency": "CNY",
+    "annualNetReturnBps": 0,
+    "annualInflationBps": 0,
+    "currentAge": 50,
+    "stopWorkAge": 60,
+    "planThroughAge": 70,
+    "availableRetirementPrincipal": "180000",
+    "monthlySaving": "3000",
+    "monthlySpending": "8000",
+    "pension": { "kind": "specified", "startsAtAge": 65, "monthlyAmount": "3000" }
+  }
+}
