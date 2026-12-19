@@ -1,0 +1,127 @@
+name: Verify and publish Fundlix CLI
+on:
+  push:
+    branches: ['codex/cli-trusted-publishing', 'codex/cli-candidate-*']
+    tags: ['npm-cli-v*.*.*']
+  workflow_dispatch:
+
+permissions: {}
+concurrency:
+  group: fundlix-cli-npm
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.repository == 'hpoenixf/fundlix' && github.repository_id == '1434437757'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      channel: ${{ steps.check.outputs.channel }}
+      sha256: ${{ steps.check.outputs.sha256 }}
+      archive: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/cli-candidate.json
+            /.github/verify-cli.mjs
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/verify-cli.mjs
+      - name: Dry run and smoke test without publishing credentials
+        working-directory: ${{ runner.temp }}
+        env:
+          VERSION: ${{ steps.check.outputs.version }}
+          CHANNEL: ${{ steps.check.outputs.channel }}
+        run: |
+          npm publish ./package.tgz --offline --dry-run --ignore-scripts --access public --tag "$CHANNEL"
+          mkdir smoke && cd smoke
+          npm install ../package.tgz --ignore-scripts --no-audit --no-fund
+          test "$(node_modules/.bin/fundlix --version)" = "$VERSION"
+          node_modules/.bin/fundlix doctor
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: verified-cli
+          path: ${{ runner.temp }}/package.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: verify
+    if: >-
+      github.repository == 'hpoenixf/fundlix' && github.repository_id == '1434437757' &&
+      github.event_name == 'push' && github.ref_type == 'tag' && github.ref_protected &&
+      github.event.created && !github.event.deleted && !github.event.forced &&
+      github.run_attempt == 1 && github.ref_name == format('npm-cli-v{0}', needs.verify.outputs.version)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: npm-cli-production
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.verify.outputs.archive }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/verified
+      - name: Publish the sealed tarball only
+        working-directory: ${{ runner.temp }}/verified
+        env:
+          SHA256: ${{ needs.verify.outputs.sha256 }}
+          CHANNEL: ${{ needs.verify.outputs.channel }}
+        run: |
+          set -euo pipefail
+          test "$(sha256sum package.tgz | cut -d' ' -f1)" = "$SHA256"
+          case "$CHANNEL" in latest|next) ;; *) exit 1 ;; esac
+          npm publish ./package.tgz --registry=https://registry.npmjs.org/ --access public --tag "$CHANNEL" --provenance --ignore-scripts --fetch-retries=0
+
+  consumer:
+    needs: [verify, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions: {}
+    steps:
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - name: Verify registry bytes and install anonymously
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+          SHA256: ${{ needs.verify.outputs.sha256 }}
+          CHANNEL: ${{ needs.verify.outputs.channel }}
+        run: |
+          set -euo pipefail
+          export npm_config_cache="$RUNNER_TEMP/clean-cache"
+          for i in {1..50}; do
+            if curl -fsS --max-time 10 'https://registry.npmjs.org/@fundlix%2fcli' > record.json &&
+              jq -e --arg v "$VERSION" --arg tag "$CHANNEL" '.["dist-tags"][$tag] == $v' record.json &&
+              curl -fsS --max-time 15 "https://registry.npmjs.org/@fundlix/cli/-/cli-$VERSION.tgz" -o public.tgz; then
+              break
+            fi
+            sleep 12
+          done
+          test "$(sha256sum public.tgz | cut -d' ' -f1)" = "$SHA256"
+          sri="sha512-$(openssl dgst -sha512 -binary public.tgz | openssl base64 -A)"
+          jq -e --arg v "$VERSION" --arg sri "$sri" '.versions[$v].dist.integrity == $sri' record.json
+          npm install "@fundlix/cli@$CHANNEL" --ignore-scripts --no-audit --no-fund
+          test "$(node_modules/.bin/fundlix --version)" = "$VERSION"
+          node_modules/.bin/fundlix doctor
+          echo "@fundlix/cli@$VERSION $sri" >> "$GITHUB_STEP_SUMMARY"
