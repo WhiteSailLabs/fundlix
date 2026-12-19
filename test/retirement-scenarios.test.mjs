@@ -17,6 +17,41 @@ const baseline = {
 };
 const run = (change = {}, path = {}) =>
   retirementScenario({ plan: { ...baseline, ...change }, path: { stopAge: 60, ...path } });
+
+test('the zero-return scenarios match the original CLI for every month with and without a pause', () => {
+  for (const pauseMonths of [0, 12]) {
+    const cli = spawnSync(
+      process.execPath,
+      [
+        'src/finance/planning/retirement-gap-cli.mts',
+        '--example',
+        ...(pauseMonths ? ['--pause-first-year'] : [])
+      ],
+      { encoding: 'utf8', env: {} }
+    );
+    assert.equal(cli.status, 0, cli.stderr);
+    const original = JSON.parse(cli.stdout);
+    const scenario = run({}, { pauseMonths });
+    assert.equal(scenario.gapCents, pauseMonths ? '27600000' : '24000000');
+    assert.equal(scenario.gapCents, original.gapCents);
+    assert.equal(scenario.firstShortfallMonth, original.firstUnfundedMonth);
+    assert.deepEqual(
+      scenario.periods.map((r) => ({
+        month: r.month,
+        ageYears: r.age,
+        monthIntoAge: r.monthOfAge,
+        openingCents: r.openingCents,
+        pensionCents: r.pensionCents,
+        spendingCents: r.spendingCents,
+        requiredFromAssetsCents: r.requiredFromAssetsCents,
+        unfundedCents: r.shortfallCents,
+        endingCents: r.endingCents
+      })),
+      original.periods
+    );
+  }
+});
+
 test('exact retirement bridge, before/after checks and budget capacity', () => {
   const base = run({ monthlyBudgetCents: 420000 });
   assert.equal(base.requiredPrincipalCents, '78000000');

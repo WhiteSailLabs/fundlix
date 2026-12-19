@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import { cents, id } from './budget.mts';
-import { settleRetirementMonth } from './retirement-gap.mts';
 
 const age = z.int().min(0).max(125);
 const rate = z.int().min(-9000).max(10000);
@@ -188,9 +187,11 @@ function project(i: Plan, path: Path, details: boolean) {
   const periods = [];
   for (const r of retired) {
     const opening = balance;
-    const row = settleRetirementMonth(opening, r.income, r.expense, floor);
-    balance = apply(row.balance, r.factor);
-    const shortfall = higher(row.unfunded, floor - balance);
+    // Check the floor on both sides of the return. A later gain cannot pay an earlier bill.
+    const net = opening + r.income - r.expense;
+    const beforeReturn = higher(0n, net);
+    balance = apply(beforeReturn, r.factor);
+    const shortfall = higher(higher(0n, floor - net), floor - balance);
     if ((shortfall > 0n || opening < floor) && firstShortfallMonth === null)
       firstShortfallMonth = r.month;
     if (details)
@@ -204,9 +205,9 @@ function project(i: Plan, path: Path, details: boolean) {
         partnerPayCents: String(r.partnerPay),
         partnerPensionCents: String(r.partnerPension),
         spendingCents: String(r.expense),
-        requiredFromAssetsCents: String(row.neededFromAssets),
+        requiredFromAssetsCents: String(higher(0n, r.expense - r.income)),
         shortfallCents: String(higher(shortfall, floor - opening)),
-        returnCents: String(balance - row.balance),
+        returnCents: String(balance - beforeReturn),
         endingCents: String(balance)
       });
   }

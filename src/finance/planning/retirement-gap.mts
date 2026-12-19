@@ -56,21 +56,6 @@ function pause(input: unknown, savingMonths: number) {
   return { firstMonth, lastMonth, livingCostsFundedSeparately: true };
 }
 
-// Income and spending settle together. A later surplus cannot pay an earlier deficit.
-export function settleRetirementMonth(
-  opening: bigint,
-  income: bigint,
-  spending: bigint,
-  floor = 0n
-) {
-  const net = opening + income - spending;
-  return {
-    neededFromAssets: positive(spending - income),
-    unfunded: positive(floor - net),
-    balance: positive(net)
-  };
-}
-
 // Zero-return and zero-inflation model only. Required starting principal is
 // the largest cumulative withdrawal need, not the final sum after later income.
 export function projectRetirementGap(input: unknown) {
@@ -134,16 +119,13 @@ export function projectRetirementGap(input: unknown) {
     }
     runningNeed += spending - income;
     if (runningNeed > required) required = runningNeed;
-    const {
-      neededFromAssets,
-      unfunded,
-      balance: closing
-    } = settleRetirementMonth(balance, income, spending);
+    const neededFromAssets = positive(spending - income);
+    const unfunded = positive(spending - income - balance);
     const month = j + 1;
     if (unfunded > 0n && firstUnfundedMonth === null) firstUnfundedMonth = month;
     unpaid += unfunded;
     const opening = balance;
-    balance = closing;
+    balance = positive(balance + income - spending);
     periods.push({
       month,
       ageYears,
