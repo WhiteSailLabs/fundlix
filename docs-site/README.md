@@ -54,3 +54,5 @@ The Try page and both READMEs link to one frozen SEC excerpt. Source and excerpt
     node docs-site/check.mjs
 
 For manual checking at the production mount, open both localized Try pages on narrow and wide screens. Tab to the fee link, press Enter, and confirm the highlighted row says Total Annual Fund Operating Expenses, not Management Fee. Reload that URL and confirm the same row. Open the SEC link to check the disclosure date and both lines. When a real first-use study is run, use five new visitors and note how many independently locate the amount, date and evidence within 30 seconds. Do not count this as passed until observed.
+
+For the reader prompt, bilingual reproduction steps and a blank offline observation sheet, see [First visit / 首次试用](../docs/verification/first-visit.md). Keep browser regression results separate from reader observations.
