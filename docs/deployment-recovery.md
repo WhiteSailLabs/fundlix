@@ -136,6 +136,12 @@ tier project; do not infer it from the presence of a key. Include a negative
 startup check with the attestation missing and a positive credential contract
 check on an isolated service without dispatching a live request.
 
+Check the Node binary used by both service revisions and the receipts for both
+artifacts before promotion. The release and rollback pin is **26.15.1**. If the
+previous artifact or service unit requires an older runtime, stop and qualify a
+compatible fallback on the pinned version first. After each restart verify the
+running version privately and reopen the saved report against its original digest.
+
 Before promotion save the old resolved `current` symlink, expected digest,
 config revision and health command. Flip the symlink with a rename on the same
 filesystem, restart the service and check readiness against the expected build.

@@ -25,6 +25,24 @@ class RehearsalTests(unittest.TestCase):
     def current(self):
         return drill.current(self.root)["active"]
 
+    def test_rehearsal_refuses_unqualified_node_before_opening_either_archive(self):
+        for version in ("26.11.1", "26.15.0", "26.15.2", "24.12.0"):
+            with self.subTest(version=version), patch.object(drill.subprocess, "check_output",
+                    return_value=json.dumps({"version": version, "platform": "linux/x64"})), \
+                    patch.object(drill, "install") as install:
+                with self.assertRaisesRegex(drill.RehearsalError, "unqualified Node"):
+                    drill.rehearse(self.root, ["previous"], ["candidate"])
+                install.assert_not_called()
+                self.assertFalse((self.root / "releases").exists())
+
+    def test_pinned_node_still_checks_the_previous_archive(self):
+        runtime = {"version": "26.15.1", "platform": "linux/x64"}
+        with patch.object(drill.subprocess, "check_output", return_value=json.dumps(runtime)), \
+                patch.object(drill, "install", side_effect=drill.RehearsalError("bad receipt")) as install:
+            with self.assertRaisesRegex(drill.RehearsalError, "bad receipt"):
+                drill.rehearse(self.root, ["previous"], ["candidate"])
+            install.assert_called_once_with(self.root / "releases", "previous", runtime)
+
     def test_digest_mismatch_before_unpack(self):
         archive = self.root / "release.tar.gz"
         archive.write_bytes(b"damaged artifact")

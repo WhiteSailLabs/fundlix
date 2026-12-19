@@ -17,6 +17,9 @@ import tarfile
 import tempfile
 
 
+PINNED_NODE = "26.15.1"
+
+
 class RehearsalError(Exception):
     pass
 
@@ -208,6 +211,8 @@ def rehearse(root, previous_pins, candidate_pins):
     runtime = json.loads(subprocess.check_output([node, "-p",
         'JSON.stringify({version:process.versions.node,platform:process.platform+"/"+process.arch})'],
         cwd=root, env=env, timeout=5))
+    # Two old receipts could match an equally old local interpreter.
+    require(runtime["version"] == PINNED_NODE, f"unqualified Node: expected {PINNED_NODE}")
     releases = root / "releases"
     releases.mkdir()
     require(previous_pins[-1] != candidate_pins[-1], "a code rollback needs distinct artifact digests")

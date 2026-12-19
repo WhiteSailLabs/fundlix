@@ -128,7 +128,24 @@ test('build, launcher, pinned proxy and both Compose stages use the same patched
   assert.equal(bases[0], bases[1]);
   assert.ok(bases[0].startsWith('node:' + selected + '-bookworm-slim@sha256:'));
   assert.match(bases[0], /@sha256:[a-f0-9]{64}$/);
-  assert.ok(workflow('compose-tryout').includes("node-version: '" + selected + "'"));
+  for (const name of [
+    'articles',
+    'compose-tryout',
+    'macos-release-verification',
+    'owner-memory-postgres',
+    'postgres-account',
+    'postgres-jaeger',
+    'postgres-runtime',
+    'verify'
+  ]) {
+    const pins = [...workflow(name).matchAll(/^\s*node-version: (.+)$/gm)].map((m) => m[1]);
+    assert.ok(pins.length && pins.every((value) => value === "'" + selected + "'"), name);
+  }
+  assert.ok(file('scripts/deploy/stage-cli-download.sh').includes("'node=" + selected + "'"));
+  assert.ok(file('CONTRIBUTING.md').includes('Node ' + selected + ' ('));
+  assert.ok(
+    file('scripts/deploy/rehearse-open-release.py').includes('PINNED_NODE = "' + selected + '"')
+  );
   assert.ok(workflow('compose-tryout').includes(' = v' + selected + '\n'));
 });
 

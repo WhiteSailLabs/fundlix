@@ -39,6 +39,20 @@ test('platform profile requires explicit valid proxy configuration', () => {
   );
   assert.equal(platformProxyConfig({ HTTPS_PROXY: config.proxy }).proxy, config.proxy);
 });
+test('valid proxy settings cannot qualify an unpinned Node runtime', () => {
+  const original = Object.getOwnPropertyDescriptor(process.versions, 'node');
+  try {
+    for (const value of ['26.15.0', '26.15.2', '24.12.0']) {
+      Object.defineProperty(process.versions, 'node', { ...original, value });
+      assert.throws(
+        () => platformProxyConfig({ HTTPS_PROXY: config.proxy }),
+        /WEB_PLATFORM_RUNTIME_UNQUALIFIED/
+      );
+    }
+  } finally {
+    Object.defineProperty(process.versions, 'node', original);
+  }
+});
 test('platform does not silently honor NO_PROXY by routing direct', () => {
   for (const noProxy of ['*', 'example.org', '.example.org', '*.org', '93.184.216.34'])
     assert.throws(
