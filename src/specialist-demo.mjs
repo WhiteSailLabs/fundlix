@@ -105,7 +105,8 @@ export async function runSpecialistDemo({
 } = {}) {
   if (typeof summarySuffix !== 'string' || summarySuffix.length > 1000)
     throw new Error('INVALID_SYNTHETIC_SUFFIX');
-  const store = await openSession({ directory });
+  // Cold fixture startup can stall the event loop before the first lease renewal.
+  const store = await openSession({ directory, leaseMs: 5000 });
   let token;
   const bindings = {
     gateway: {
