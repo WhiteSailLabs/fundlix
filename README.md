@@ -76,9 +76,9 @@ These six layers map the public implementation, not a completion percentage.
 
 **Three recent GitHub releases**
 
+- **[v1.7.3](https://github.com/hpoenixf/fundlix/releases/tag/v1.7.3) · Worker recovery and reliable release checks.** [Scope and verification](docs/handoffs/v1.7.3-release-preflight.md)
 - **[v1.7.2](https://github.com/hpoenixf/fundlix/releases/tag/v1.7.2) · Package guides and first-use checks.** [Scope and verification](docs/handoffs/v1.7.2-release-preflight.md)
 - **[v1.7.1](https://github.com/hpoenixf/fundlix/releases/tag/v1.7.1) · Worker diagnostics and rollback checks.** [Scope and verification](docs/handoffs/v1.7.1-release-preflight.md)
-- **[v1.7.0](https://github.com/hpoenixf/fundlix/releases/tag/v1.7.0) · Standalone CLI and verified npm publishing.** [Scope and verification](docs/handoffs/v1.7.0-release-preflight.md)
 
 GitHub releases cover the open-source project; hosted environments roll out separately.
 
