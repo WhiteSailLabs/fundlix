@@ -148,6 +148,17 @@ test('public source import → ordinary Run → immutable ETF report and cold CL
       '--report-delivery',
       'artifact-required@1'
     );
+    const frozen = await cli(
+      'report',
+      'freeze-etf',
+      ...location,
+      '--run',
+      runId,
+      '--start',
+      start,
+      '--as-of',
+      end
+    );
     const { run } = await workResearchTask({
       projectDir,
       runId,
@@ -169,16 +180,35 @@ test('public source import → ordinary Run → immutable ETF report and cold CL
             });
           if (!results.some((v) => v?.path === 'report.md'))
             return call('save', 'save_report', {
-              text: 'Synthetic issuer documents [1] [2]. Unsupported model claim: 9999 bps.',
-              sourceIds: ids
+              text:
+                runId === 'issuer'
+                  ? frozen.body.replace('difference -15 bps', 'difference 9999 bps')
+                  : frozen.body,
+              sourceIds: runId === 'issuer' ? ids : ids.toReversed()
             });
           return { kind: 'final', text: 'Report saved.', usage: null };
         }
       }
     });
     assert.equal(run.status, 'completed');
+    const check = await cli(
+      'report',
+      'verify-etf',
+      ...location,
+      '--run',
+      runId,
+      '--digest',
+      frozen.digest
+    );
+    assert.equal(check.status, 'unverified');
+    assert.equal(
+      check.reason,
+      runId === 'issuer' ? 'ETF_REPORT_BODY_MISMATCH' : 'ETF_CITATIONS_MISMATCH'
+    );
+    assert.equal(check.comparison, undefined);
+    return frozen.digest;
   }
-  await ordinary('issuer');
+  const preview = await ordinary('issuer');
   const runArgs = [...location, '--run', 'issuer'];
   const before = await cli('run', 'report', ...runArgs);
   const compare = () => cli('report', 'compare-etf', ...runArgs, '--start', start, '--as-of', end);
@@ -204,6 +234,19 @@ test('public source import → ordinary Run → immutable ETF report and cold CL
   assert.deepEqual((await cli('run', 'report', ...runArgs)).report, before.report);
   assert.equal(calls, 4);
   await ordinary('another');
+  const verify = (digest) =>
+    cli('report', 'verify-etf', ...location, '--run', 'another', '--digest', digest);
+  await assert.rejects(verify(preview), /ETF_COMPARISON_CHANGED/);
+  await assert.rejects(verify('../bad'), /ETF_INVALID_COMPARISON_DIGEST/);
+  const snapshot = join(projectDir, 'issuer-drafts', preview + '.json');
+  const damaged = JSON.parse(await readFile(snapshot, 'utf8'));
+  damaged.comparison.fees.value = 9999;
+  await writeFile(snapshot, JSON.stringify(damaged));
+  await assert.rejects(
+    cli('report', 'verify-etf', ...runArgs, '--digest', preview),
+    /ETF_COMPARISON_CHANGED/
+  );
+
   await assert.rejects(open(saved.digest, 'another'), (e) =>
     e.stderr.includes('ETF_COMPARISON_CHANGED')
   );

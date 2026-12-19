@@ -31,9 +31,14 @@ test('the same two issuer pages survive real history compaction and network-disa
   );
   const fileList = join(dir, 'sources.json');
   await writeFile(fileList, JSON.stringify(docs));
+  // Block both fetch and socket-backed clients in every cold reader.
+  const guard =
+    'data:text/javascript,' +
+    encodeURIComponent(`
+    import {Socket} from 'node:net';
+    globalThis.fetch = Socket.prototype.connect = () => process.exit(95);
+  `);
   const cli = async (args, cold = false) => {
-    const guard =
-      'data:text/javascript,' + encodeURIComponent('globalThis.fetch=()=>process.exit(95)');
     const result = await exec(
       process.execPath,
       [...(cold ? ['--import', guard] : []), 'src/research-cli.mjs', ...args],
@@ -70,7 +75,7 @@ test('the same two issuer pages survive real history compaction and network-disa
       readCatalogPage(catalog, { documentId: d.id, page: 1 })
     );
     const expected = compareIssuerPages(sources, start, end);
-    const frozen = expected.text + '\n[1] [2]';
+
     await cli([
       'run',
       'submit',
@@ -84,6 +89,15 @@ test('the same two issuer pages survive real history compaction and network-disa
       '--report-delivery',
       'artifact-required@1'
     ]);
+    const args = [...base, '--run', run];
+    const freeze = () =>
+      cli(['report', 'freeze-etf', ...args, '--start', start, '--as-of', end], true);
+    const preview = await freeze();
+    assert.deepEqual(preview, await freeze());
+    assert.deepEqual(preview.comparison, expected.comparison);
+    assert.deepEqual(preview.citations, expected.citations);
+    const frozen = preview.body;
+    assert.equal(frozen, expected.text + '\n[1] [2]');
     let main = 0,
       summaries = 0,
       coveredFirst = false;
@@ -130,7 +144,11 @@ test('the same two issuer pages survive real history compaction and network-disa
     assert.equal(finished.run.status, 'completed', finished.run.snapshot.code);
     assert.equal(coveredFirst, compact);
     assert.equal(summaries > 0, compact);
-    const args = [...base, '--run', run];
+    const verify = () => cli(['report', 'verify-etf', ...args, '--digest', preview.digest], true);
+    const verification = await verify();
+    assert.equal(verification.status, 'verified');
+    assert.deepEqual(verification.citations, expected.citations);
+    await assert.rejects(freeze(), /ETF_FREEZE_BEFORE_WORK/);
     const original = await cli(['run', 'report', ...args], true);
     const saved = await cli(
       ['report', 'compare-etf', ...args, '--start', start, '--as-of', end],
@@ -140,6 +158,11 @@ test('the same two issuer pages survive real history compaction and network-disa
     const body = await cli(['run', 'report', ...args], true);
     assert.equal(original.report.text.split('\n\n## Acquired sources\n')[0], frozen);
     assert.deepEqual(body.report, original.report);
+    assert.equal(verification.reportSha256, original.report.sha256);
+    assert.equal(verification.revisionId, original.receipt.revisionId);
+    assert.deepEqual(await verify(), verification);
+    const usage = await cli(['run', 'inspect', ...args], true);
+    assert.equal(usage.run.rootUsage.model, main + summaries);
     assert.deepEqual(reopened, saved);
     assert.deepEqual(reopened.comparison, expected.comparison);
     const checkScript = `import {loadProjectSources} from './src/research-project/sources.mts';import {readCatalogPage} from './src/artifacts/source.mts';globalThis.fetch=()=>process.exit(96);const [projectDir,manifestSha256,documentId]=process.argv.slice(1);const {catalog}=await loadProjectSources({projectDir,manifestSha256});console.log(JSON.stringify(readCatalogPage(catalog,{documentId,page:1}))); `;
@@ -148,6 +171,8 @@ test('the same two issuer pages survive real history compaction and network-disa
         await exec(
           process.execPath,
           [
+            '--import',
+            guard,
             '--input-type=module',
             '-e',
             checkScript,
@@ -162,6 +187,19 @@ test('the same two issuer pages survive real history compaction and network-disa
     assert.deepEqual(cold, sources[0]);
     assert.equal(sha256(cold.text), cold.sha256);
     assert.equal(reopened.citations[0].sourceId, cold.sourceId);
+    const record = JSON.parse(
+      await readFile(join(original.directory, 'content-index.json'), 'utf8')
+    ).entries.find((e) => e.sourceId === cold.sourceId);
+    await rm(join(original.directory, record.recordPath));
+    const missing = await verify();
+    assert.equal(missing.status, 'unverified');
+    assert.equal(missing.reason, 'ETF_PASSAGE_MISSING');
+    assert.deepEqual(missing.unverifiedFields, ['fees', 'holdings', 'sectors', 'returns']);
+    assert.equal(missing.comparison, undefined);
+    assert.deepEqual(
+      (await cli(['run', 'inspect', ...args], true)).run.rootUsage,
+      usage.run.rootUsage
+    );
     outcomes.push({
       text: body.report.text.split('\n\n## Acquired sources\n')[0],
       citations: reopened.citations,

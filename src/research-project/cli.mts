@@ -50,7 +50,7 @@ import {
   cancelResearchChild
 } from './project.mts';
 import { importProjectSources, loadProjectSources } from './sources.mts';
-import { issuerReport } from './issuer-report.mts';
+import { freezeIssuerReport, issuerReport, verifyIssuerReport } from './issuer-report.mts';
 import { compareProjectSources } from './source-disagreement.mts';
 import { inspectResearchKnowledge } from './project.mts';
 import { queryImportedKnowledge } from '../knowledge/imported.mts';
@@ -161,6 +161,8 @@ Usage: node src/research-cli.mjs <group> <command> [options]
   reminder mark-shown|acknowledge --store DIR --id ID --occurrence NUMBER
   reminder defer --store DIR --id ID --occurrence NUMBER --due ISO_INSTANT
   run report|serve --project DIR --run ID [--port NUMBER (serve only)]
+  report freeze-etf --project DIR --run ID --start YYYY-MM-DD --as-of YYYY-MM-DD
+  report verify-etf --project DIR --run ID --digest SHA256
   report compare-etf --project DIR --run ID --start YYYY-MM-DD --as-of YYYY-MM-DD
   report read-etf --project DIR --run ID --digest SHA256
   report inspect|serve --project DIR --run ID [--port NUMBER (serve only)]
@@ -337,6 +339,8 @@ const specifications = {
   'run respond': ['project', 'run', 'question-id', 'response-id', 'text'],
   'run report': ['project', 'run', 'eval-batch?'],
   'run serve': ['project', 'run', 'port?'],
+  'report freeze-etf': ['project', 'run', 'start', 'as-of'],
+  'report verify-etf': ['project', 'run', 'digest'],
   'report compare-etf': ['project', 'run', 'start', 'as-of'],
   'report read-etf': ['project', 'run', 'digest'],
   'report inspect': ['project', 'run'],
@@ -1151,6 +1155,14 @@ export async function runResearchCli(
           text: await textFile(o.text, 16000)
         })
       );
+      return 0;
+    }
+    if (command === 'report freeze-etf') {
+      emit(await freezeIssuerReport({ projectDir, runId }, o.start, o['as-of']));
+      return 0;
+    }
+    if (command === 'report verify-etf') {
+      emit(await verifyIssuerReport({ projectDir, runId }, o.digest));
       return 0;
     }
     if (command === 'report compare-etf' || command === 'report read-etf') {

@@ -39,3 +39,18 @@ node src/research-cli.mjs report read-etf --project "$P" --run "$R" --digest "$D
 The order is the saved report's source order. With ALPHA first and BETA second, the annual expense ratio difference is 20 − 35 = −15 bps. Matching holding A contributes 5,500 bps of overlap. The total-return index changes are 8% and 5%, a 3 percentage point difference. BETA has no sector breakdown, so its absence is explicit. With `--as-of 2026-10-31` both sheets are stale: the last observations retain their effective dates and no return is inferred for the missing endpoint. Data retrieved after the selected UTC day is rejected.
 
 The extra report is a project-local, immutable JSON artifact in `issuer-comparisons/`. It never overwrites the Agent's prose or certifies its correctness. Its digest binds the project, Run, original report and revision, source coordinates, calculations and output text. Reopening verifies that exact document against the original saved pages, without rereading import paths, invoking the Agent or consulting the network. Use `run report` to inspect the original cited text. If either issuer sheet was omitted or the original is unavailable, the CLI does not find a replacement or launch another Run.
+
+### Freeze the comparison before drafting
+
+For an exact check, run the first command **after submission and before the worker starts**. Use a project with just the two imported issuer sheets. Keep the returned digest as `F`. The artifact in `issuer-drafts/` records the project, Run, source manifest, comparison window, metric units, page coordinates and the exact Markdown body.
+
+```sh
+node src/research-cli.mjs report freeze-etf --project "$P" --run "$R" \
+  --start 2026-10-01 --as-of 2026-10-30
+# After the ordinary Run publishes its report, check the saved bytes in a new process.
+node src/research-cli.mjs report verify-etf --project "$P" --run "$R" --digest "$F"
+```
+
+Freezing does not invoke a worker or change its prompt. To reproduce the exact path locally, run `node --test test/research-issuer-comparison-compaction.test.mjs`. Its scripted worker reads both pages and saves the returned `body` with the two source IDs in order. The test exercises short and compacted histories with the same inputs.
+
+Check the JSON `status` before using a result. Only `verified` means that the stored passages, ordered citations and complete rendered report match the frozen comparison. Missing fields in that comparison stay missing. A missing passage, reversed citations or any different wording yields `unverified` without metric values. A damaged snapshot or a digest from another Run fails the command. This exact check does not grade free-form prose, contact a provider or replace missing evidence.
