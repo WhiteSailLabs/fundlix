@@ -3,6 +3,7 @@
 
 import argparse
 import hashlib
+import hmac
 import http.client
 import json
 import os
@@ -19,9 +20,13 @@ import tempfile
 
 
 PINNED_NODE = "26.15.1"
-HOSTED_PROFILE = "fundlix-hosted-deployment-rehearsal@1"
+HOSTED_PROFILE = "fundlix-hosted-deployment-rehearsal@2"
 INSTALLED_RELEASE = "fundlix-installed-release@1"
 STABLE_VERSION = r"(?:0|[1-9][0-9]{0,5})(?:\.(?:0|[1-9][0-9]{0,5})){2}"
+HOSTED_ROLES = ("web", "worker")
+OPTIONAL_SLOTS = ("wind", "paid-search", "mail")
+SLOT_STATUS = ("verified-present", "missing", "empty", "wrong-environment", "permission-unverified")
+PARITY_STATUS = ("match", "mismatch", "unknown")
 
 
 class RehearsalError(Exception):
@@ -298,9 +303,92 @@ def environment_profile(value):
             and hosted_observation(value["observation"]["worker"], "scheduled-worker"))
 
 
-def assess_hosted_environment(name, env, expected):
+def compare_approved_business_entries(approved, read_stage, read_production):
+    """Local helper for the existing trusted inventory collector, never a CLI or a KV client.
+
+    An approved opaque alias addresses one business entry, not a path or
+    credential identity. Reader callbacks must look up only that alias and
+    return independently verified local bytes or report unavailability.
+    """
+    if (type(approved) not in (tuple, list) or not approved or len(approved) > 64
+            or not all(type(alias) is str and re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", alias)
+                       for alias in approved) or len(set(approved)) != len(approved)):
+        return "unknown"
+    unknown = mismatch = False
+    for alias in approved:
+        try:
+            stage, production = read_stage(alias), read_production(alias)
+        except (OSError, LookupError, ValueError, RuntimeError):
+            unknown = True
+            continue
+        if not all(fields(row, "kind", "verified", "name", "value")
+                   and row["kind"] == "approved-business-kv" and row["verified"] is True
+                   and type(row["name"]) is bytes and 0 < len(row["name"]) <= 8192
+                   and type(row["value"]) is bytes and 0 < len(row["value"]) <= 2**20
+                   for row in (stage, production)):
+            unknown = True
+            continue
+        equal_name = hmac.compare_digest(stage["name"], production["name"])
+        equal_value = hmac.compare_digest(stage["value"], production["value"])
+        mismatch |= not (equal_name and equal_value)
+    return "mismatch" if mismatch else "unknown" if unknown else "match"
+
+
+def valid_config_policy(value):
+    return (fields(value, "features", "businessParityRequired")
+            and type(value["businessParityRequired"]) is bool
+            and fields(value["features"], *HOSTED_ROLES)
+            and all(type(features) is list and len(features) <= len(OPTIONAL_SLOTS)
+                    and all(feature in OPTIONAL_SLOTS for feature in features)
+                    and len(set(features)) == len(features) for features in value["features"].values()))
+
+
+def configuration_block(name, env, expected, policy, inventory):
+    if not fields(inventory, "source", "environment", "identity", "binding", "ownerProject", "roles", "parity"):
+        return "HOSTED_CONFIG_INVENTORY_UNAVAILABLE", "READ_AUTHORIZED_CONFIGURATION_INVENTORY", {}
+    if inventory["environment"] != name:
+        return "HOSTED_CONFIG_WRONG_ENVIRONMENT", "SELECT_THIS_ENVIRONMENT_INVENTORY", {}
+    if (inventory["source"] != "trusted-local-inventory" or inventory["identity"] != expected
+            or inventory["binding"] != env["binding"] or not fields(inventory["roles"], *HOSTED_ROLES)
+            or inventory["parity"] not in PARITY_STATUS):
+        return "HOSTED_CONFIG_INVENTORY_UNBOUND", "READ_CONFIGURATION_FOR_EXACT_RELEASE", {}
+    if inventory["ownerProject"] != "verified":
+        return "HOSTED_OWNER_PROJECT_UNVERIFIED", "VERIFY_EXISTING_OWNER_AND_PROJECT", {}
+    for role in HOSTED_ROLES:
+        row = inventory["roles"][role]
+        if not fields(row, "binding", "nativeModelRoute", "slots") or row["binding"] != "verified":
+            return "HOSTED_ROLE_BINDING_UNVERIFIED", "VERIFY_EXISTING_SERVICE_BINDING", {"component": role}
+        if row["nativeModelRoute"] != "verified-native":
+            code = ("HOSTED_NATIVE_MODEL_ROUTE_WRONG_ENVIRONMENT" if row["nativeModelRoute"] == "wrong-environment"
+                    else "HOSTED_NATIVE_MODEL_ROUTE_UNVERIFIED")
+            return code, "CHECK_REGISTERED_NATIVE_MODEL_ROUTE", {"component": role}
+        slots = row["slots"]
+        if (type(slots) is not dict or not all(slot in ("native-model", *OPTIONAL_SLOTS)
+                and state in SLOT_STATUS for slot, state in slots.items())):
+            return "HOSTED_CONFIG_SLOT_STATUS_INVALID", "READ_AUTHORIZED_CONFIGURATION_INVENTORY", {}
+        for slot in ("native-model", *policy["features"][role]):
+            status = slots.get(slot, "permission-unverified")
+            if status == "verified-present":
+                continue
+            code, next_step = {
+                "missing": ("HOSTED_REQUIRED_SLOT_MISSING", "CONFIGURE_MISSING_AUTHORIZED_SLOT"),
+                "empty": ("HOSTED_REQUIRED_SLOT_EMPTY", "CHECK_AUTHORIZED_SLOT_CONTENT"),
+                "wrong-environment": ("HOSTED_REQUIRED_SLOT_WRONG_ENVIRONMENT", "CHECK_ENVIRONMENT_SCOPE"),
+                "permission-unverified": ("HOSTED_REQUIRED_SLOT_PERMISSION_UNVERIFIED", "VERIFY_EXISTING_READ_AUTHORITY"),
+            }[status]
+            # Only fixed publicly known role/feature aliases, never inventory names.
+            return code, next_step, {"component": role, "slot": slot}
+    if policy["businessParityRequired"] and inventory["parity"] != "match":
+        parity = inventory["parity"]
+        code = "HOSTED_BUSINESS_PARITY_MISMATCH" if parity == "mismatch" else "HOSTED_BUSINESS_PARITY_UNKNOWN"
+        return code, "CHECK_APPROVED_BUSINESS_PARITY_LOCALLY", {"parity": parity}
+    return None
+
+
+def assess_hosted_environment(name, env, expected, policy, inventory):
     obs = env["observation"]
     web, worker = (obs[key] for key in ("web", "worker"))
+    verified_config = {}
     actual = {
         key: None if observed is None else {
             "version": observed["identity"]["version"],
@@ -308,15 +396,20 @@ def assess_hosted_environment(name, env, expected):
         } for key, observed in (("web", web), ("worker", worker))
     } if obs["complete"] else {"web": None, "worker": None}
 
-    def decision(state, code, next_step):
+    def decision(state, code, next_step, extra=None):
         return {"environment": name, "state": state, "code": code, "next": next_step,
                 "expected": {"version": expected["version"], "archiveSha256": expected["archiveSha256"]},
-                "actual": actual}
+                "actual": actual, **verified_config, **(extra or {})}
 
     if env["supervisor"] != "fixed":
         return decision("blocked", "HOSTED_SUPERVISOR_REQUIRED", "REGISTER_EXISTING_SUPERVISOR")
     if env["binding"] is None:
         return decision("blocked", "HOSTED_CONFIGURATION_MISSING", "CHECK_ENVIRONMENT_CONFIGURATION")
+    config_stop = configuration_block(name, env, expected, policy, inventory)
+    if config_stop is not None:
+        return decision("blocked", *config_stop)
+    if policy["businessParityRequired"]:
+        verified_config["parity"] = "match"
     if not obs["complete"]:
         return decision("unknown", "HOSTED_READBACK_INCOMPLETE", "REOBSERVE_SAME_DEPLOYMENT")
     if obs["schedulers"] > 1:
@@ -352,7 +445,7 @@ def assess_hosted_environment(name, env, expected):
 def assess_hosted_rehearsal(profile):
     # No live mode. Synthetic profiles are not deployment approvals, trusted
     # origins, service receipts, database reads, or evidence of a model call.
-    require(fields(profile, "schema", "evidence", "release", "stage", "production", "acceptance")
+    require(fields(profile, "schema", "evidence", "release", "stage", "production", "acceptance", "configuration")
             and profile["schema"] == HOSTED_PROFILE and profile["evidence"] == "synthetic",
             "HOSTED_REHEARSAL_REQUIRES_SYNTHETIC_PROFILE")
     release = profile["release"]
@@ -363,13 +456,20 @@ def assess_hosted_rehearsal(profile):
             and release["checksumAsset"] == "SHA256SUMS", "HOSTED_OFFICIAL_ASSET_IDENTITY_REQUIRED")
     require(all(environment_profile(profile[name]) for name in ("stage", "production")),
             "HOSTED_ENVIRONMENT_PROFILE_INVALID")
+    registration = profile["configuration"]
+    require(fields(registration, "policy", "inventory")
+            and fields(registration["policy"], "stage", "production")
+            and fields(registration["inventory"], "stage", "production")
+            and all(valid_config_policy(value) for value in registration["policy"].values()),
+            "HOSTED_CONFIG_PREFLIGHT_POLICY_REQUIRED")
+    policy, inventory = registration["policy"], registration["inventory"]
     stage, prod = (profile[name] for name in ("stage", "production"))
     if stage["binding"] is not None and prod["binding"] is not None:
         require(all(stage["binding"][key] != prod["binding"][key]
                     for key in ("configuration", "project", "database")),
                 "HOSTED_ENVIRONMENTS_NOT_ISOLATED")
     expected = release["identity"]
-    st = assess_hosted_environment("stage", stage, expected)
+    st = assess_hosted_environment("stage", stage, expected, policy["stage"], inventory["stage"])
     proof = profile["acceptance"]
     accepted = st["state"] == "applied" and (
         fields(proof, "environment", "identity", "configuration", "project", "database", "activation",
@@ -387,8 +487,9 @@ def assess_hosted_rehearsal(profile):
     if st["state"] == "applied" and not accepted:
         st.update(state="blocked", code="HOSTED_STAGE_ACCEPTANCE_REQUIRED",
                   next="VERIFY_LOGIN_MODEL_TOOL_DATA_AND_NO_MAIL_SCHEDULE")
-    if accepted:
-        production = assess_hosted_environment("production", prod, expected)
+    if accepted or (prod["binding"] is not None and configuration_block(
+            "production", prod, expected, policy["production"], inventory["production"]) is not None):
+        production = assess_hosted_environment("production", prod, expected, policy["production"], inventory["production"])
     else:
         production = {"environment": "production", "state": "blocked", "code": "HOSTED_STAGE_NOT_ACCEPTED",
                       "next": "WAIT_FOR_EXACT_STAGE_ACCEPTANCE", "expected": st["expected"],

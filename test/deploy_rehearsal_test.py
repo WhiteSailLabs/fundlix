@@ -144,7 +144,20 @@ class HostedRehearsalTests(unittest.TestCase):
         self.profile = dict(schema=drill.HOSTED_PROFILE, evidence="synthetic",
                             release=dict(tag="v2.0.3", asset="fundlix-linux-x64.tar.gz",
                                          checksumAsset="SHA256SUMS", identity=self.release),
-                            stage=stage, production=prod, acceptance=self.proof(stage))
+                            stage=stage, production=prod, acceptance=self.proof(stage),
+                            configuration=self.configuration(stage, prod))
+
+    def configuration(self, stage, production):
+        policy, inventory = {}, {}
+        for name, env in (("stage", stage), ("production", production)):
+            policy[name] = dict(features=dict(web=[], worker=[]), businessParityRequired=False)
+            roles = {role: dict(binding="verified", nativeModelRoute="verified-native",
+                                slots={"native-model": "verified-present"})
+                     for role in ("web", "worker")}
+            inventory[name] = dict(source="trusted-local-inventory", environment=name,
+                                   identity=self.release, binding=env["binding"],
+                                   ownerProject="verified", roles=roles, parity="unknown")
+        return dict(policy=policy, inventory=inventory)
 
     @staticmethod
     def identity(version, digest):
@@ -192,6 +205,7 @@ class HostedRehearsalTests(unittest.TestCase):
         self.profile["release"].update(tag="v12.34.56", identity=self.release)
         self.profile["stage"] = self.environment(self.release, "1")
         self.profile["production"] = self.environment(self.release, "6")
+        self.profile["configuration"] = self.configuration(self.profile["stage"], self.profile["production"])
         self.profile["acceptance"] = self.proof(self.profile["stage"])
         self.assertTrue(self.check()["stageAccepted"])
         self.assertEqual(self.check()["production"]["code"], "HOSTED_ALREADY_APPLIED")
@@ -254,6 +268,113 @@ class HostedRehearsalTests(unittest.TestCase):
         with patch.dict(self.profile["release"], {"asset": "source.tar.gz"}):
             with self.assertRaisesRegex(drill.RehearsalError, "HOSTED_OFFICIAL_ASSET_IDENTITY_REQUIRED"):
                 self.check()
+
+    def test_configuration_preflight_blocks_before_stopping_even_when_stage_is_accepted(self):
+        prod = self.profile["production"]
+        prod["observation"]["legacyServices"] = 1
+        cfg = self.profile["configuration"]
+        inv = cfg["inventory"]["production"]
+        slots = inv["roles"]["web"]["slots"]
+        for status, code in (
+                ("missing", "HOSTED_REQUIRED_SLOT_MISSING"),
+                ("empty", "HOSTED_REQUIRED_SLOT_EMPTY"),
+                ("wrong-environment", "HOSTED_REQUIRED_SLOT_WRONG_ENVIRONMENT"),
+                ("permission-unverified", "HOSTED_REQUIRED_SLOT_PERMISSION_UNVERIFIED")):
+            with self.subTest(status=status), patch.dict(slots, {"native-model": status}):
+                result = self.check()["production"]
+                self.assertEqual((result["state"], result["code"]), ("blocked", code))
+                self.assertEqual((result["component"], result["slot"]), ("web", "native-model"))
+                self.assertNotIn("STOP_LEGACY", result["next"])
+        with patch.dict(cfg["inventory"], {"production": None}):
+            self.assertEqual(self.check()["production"]["code"], "HOSTED_CONFIG_INVENTORY_UNAVAILABLE")
+        with patch.dict(inv, {"environment": "stage"}):
+            self.assertEqual(self.check()["production"]["code"], "HOSTED_CONFIG_WRONG_ENVIRONMENT")
+        with patch.dict(inv, {"binding": self.profile["stage"]["binding"]}):
+            self.assertEqual(self.check()["production"]["code"], "HOSTED_CONFIG_INVENTORY_UNBOUND")
+        with patch.dict(inv, {"ownerProject": "unverified"}):
+            self.assertEqual(self.check()["production"]["code"], "HOSTED_OWNER_PROJECT_UNVERIFIED")
+        with patch.dict(inv["roles"]["worker"], {"binding": "unverified"}):
+            self.assertEqual(self.check()["production"]["code"], "HOSTED_ROLE_BINDING_UNVERIFIED")
+        with patch.dict(inv["roles"]["worker"], {"nativeModelRoute": "wrong-environment"}):
+            self.assertEqual(self.check()["production"]["code"], "HOSTED_NATIVE_MODEL_ROUTE_WRONG_ENVIRONMENT")
+        with patch.dict(inv["roles"]["web"], {"nativeModelRoute": "offline"}):
+            self.assertEqual(self.check()["production"]["code"], "HOSTED_NATIVE_MODEL_ROUTE_UNVERIFIED")
+        self.assertEqual(self.check()["production"]["code"], "HOSTED_LEGACY_ACTIVE")
+
+    def test_only_selected_optional_provider_slots_are_required_per_role(self):
+        cfg = self.profile["configuration"]
+        features = cfg["policy"]["production"]["features"]
+        roles = cfg["inventory"]["production"]["roles"]
+        self.assertEqual(self.check()["production"]["code"], "HOSTED_ACTIVATION_READY")
+        features.update(web=["wind", "paid-search"], worker=["mail"])
+        for role, feature in (("web", "wind"), ("web", "paid-search"), ("worker", "mail")):
+            denied = self.check()["production"]
+            self.assertEqual((denied["component"], denied["slot"]), (role, feature))
+            self.assertEqual(denied["code"], "HOSTED_REQUIRED_SLOT_PERMISSION_UNVERIFIED")
+            roles[role]["slots"][feature] = "verified-present"
+        self.assertEqual(self.check()["production"]["code"], "HOSTED_ACTIVATION_READY")
+        roles["web"]["slots"]["mail"] = "empty"
+        self.assertEqual(self.check()["production"]["code"], "HOSTED_ACTIVATION_READY")
+        self.profile["acceptance"] = None
+        self.assertEqual(self.check()["stage"]["code"], "HOSTED_STAGE_ACCEPTANCE_REQUIRED")
+
+    def test_approved_business_parity_status_without_names_hashes_or_values(self):
+        cfg = self.profile["configuration"]
+        prod = cfg["inventory"]["production"]
+        cfg["policy"]["production"]["businessParityRequired"] = True
+        for state, code in (("unknown", "HOSTED_BUSINESS_PARITY_UNKNOWN"),
+                            ("mismatch", "HOSTED_BUSINESS_PARITY_MISMATCH")):
+            with patch.dict(prod, {"parity": state}):
+                result = self.check()["production"]
+                self.assertEqual((result["code"], result["parity"]), (code, state))
+                self.assertNotIn("slots", result)
+        prod["parity"] = "match"
+        self.assertEqual(self.check()["production"]["code"], "HOSTED_ACTIVATION_READY")
+        self.assertEqual(self.check()["production"]["parity"], "match")
+        with patch.dict(prod["roles"]["web"]["slots"], {"PRIVATE_NAME_DO_NOT_ECHO": "VERBATIM_SECRET"}):
+            result = self.check()["production"]
+            self.assertEqual(result["code"], "HOSTED_CONFIG_SLOT_STATUS_INVALID")
+            text = json.dumps(result)
+            self.assertNotIn("PRIVATE_NAME_DO_NOT_ECHO", text)
+            self.assertNotIn("VERBATIM_SECRET", text)
+
+    def test_stage_inventory_is_required_before_install_and_policy_cannot_select_unknown_slot(self):
+        cfg = self.profile["configuration"]
+        stage = self.profile["stage"]
+        stage["installed"] = None
+        stage["observation"].update(web=None, worker=None, schedulers=0)
+        with patch.dict(cfg["inventory"], {"stage": None}):
+            self.assertEqual(self.check()["stage"]["code"], "HOSTED_CONFIG_INVENTORY_UNAVAILABLE")
+            self.assertFalse(self.check()["stageAccepted"])
+        self.assertEqual(self.check()["stage"]["code"], "HOSTED_INSTALL_REQUIRED")
+        cfg["policy"]["stage"]["features"]["worker"] = ["PRIVATE_ALIAS"]
+        with self.assertRaisesRegex(drill.RehearsalError, "HOSTED_CONFIG_PREFLIGHT_POLICY_REQUIRED"):
+            self.check()
+
+    def test_business_compare_reads_only_approved_alias_and_compares_key_and_value_in_memory(self):
+        row = dict(kind="approved-business-kv", verified=True, name=b"PRIVATE_NAME", value=b"PRIVATE_VALUE")
+        def comparison(stage, prod):
+            seen = []
+            def read(env, value, alias):
+                seen.append((env, alias))
+                if isinstance(value, Exception):
+                    raise value
+                return value
+            state = drill.compare_approved_business_entries(["approved-one"],
+                lambda alias: read("stage", stage, alias), lambda alias: read("production", prod, alias))
+            self.assertTrue(all(alias == "approved-one" for _, alias in seen))
+            self.assertIn(state, ("match", "mismatch", "unknown"))
+            return state
+        self.assertEqual(comparison(row, row), "match")
+        self.assertEqual(comparison(row, {**row, "name": b"different"}), "mismatch")
+        self.assertEqual(comparison(row, {**row, "value": b"different"}), "mismatch")
+        self.assertEqual(comparison(row, {**row, "value": b""}), "unknown")
+        self.assertEqual(comparison(row, {**row, "verified": False}), "unknown")
+        self.assertEqual(comparison(row, {**row, "kind": "auth-identity"}), "unknown")
+        self.assertEqual(comparison(row, PermissionError("NEVER_RENDER")), "unknown")
+        def deny(_):
+            self.fail("unapproved source must never be read")
+        self.assertEqual(drill.compare_approved_business_entries([], deny, deny), "unknown")
 
     def test_cli_only_rehearses_synthetic_profile_and_outputs_no_binding_secrets(self):
         with tempfile.TemporaryDirectory() as scratch:

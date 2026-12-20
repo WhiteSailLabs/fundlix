@@ -112,6 +112,37 @@ healthy legacy instance until the replacement archive has been verified and
 installed and the queue's state has been confirmed. There is no unit or
 permission change bundled in the rehearsal.
 
+### Check the authorized OpenBao configuration before any hosted write
+
+The existing trusted local inventory collector, not a release bundle, must
+produce a status-only preflight for the exact environment, approved package
+and environment binding. Do this before stopping, enabling or starting any
+service; check it again if an interrupted operation is being inspected. The
+synthetic `fundlix-hosted-deployment-rehearsal@2` profile exercises this
+ordering, but is not a credential reader or a live deployment authorization.
+
+The operator's policy selects the features for Web and Worker independently.
+Both need their registered native model route in the correct environment.
+Check the model slot and the existing Owner, Project and role bindings
+separately. Require Wind, paid search or mail only for a role using it. An
+inventory slot can be verified present, explicitly missing, empty, in the
+wrong environment or not verified as readable. Absence of an inventory row
+or a denied read is not proof that a slot is missing. A named blocked code
+and safe next step distinguish these situations; no raw values, paths, actual
+OpenBao role names, tokens or credential fingerprints belong in the output.
+Presence does not prove a successful live model, tool or mail call.
+
+Where the owner has explicitly approved parity for selected **business KV**
+entries, compare their key names and values only inside the existing trusted
+server process. Read only the approved aliases, use verified non-empty bytes,
+and return only `match`, `mismatch` or `unknown`; do not record values or
+hashes of values. A mismatch or unknown blocks that environment's rollout
+when parity is required. This is a check, not a copy or sync operation.
+Authentication identities, policies, tokens and environment-specific service
+bindings are not parity entries and remain separate. If the existing collector
+cannot check the required scope, report the blocked phase rather than adding
+permissions, using a different environment, or attempting the cutover.
+
 ### Observe the two registered systemd processes without changing them
 
 The fixed hosted supervisor can run this under its **existing** identity:
