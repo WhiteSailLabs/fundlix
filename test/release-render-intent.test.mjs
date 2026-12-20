@@ -1,19 +1,17 @@
-import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-import test from "node:test";
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import test from 'node:test';
 
-const sha = (s) => createHash("sha256").update(s).digest("hex");
-const runner = fileURLToPath(
-  new URL("../scripts/release-render-intent.mjs", import.meta.url),
-);
+const sha = (s) => createHash('sha256').update(s).digest('hex');
+const runner = fileURLToPath(new URL('../scripts/release-render-intent.mjs', import.meta.url));
 function input(t, version, topic) {
-  const out = resolve("test-output");
+  const out = resolve('test-output');
   mkdirSync(out, { recursive: true });
-  const d = mkdtempSync(join(out, "review-intent-fixture-"));
+  const d = mkdtempSync(join(out, 'review-intent-fixture-'));
   t.after(() => rmSync(d, { recursive: true, force: true }));
   const save = (name, payload) => {
     const value = JSON.stringify(payload);
@@ -21,85 +19,85 @@ function input(t, version, topic) {
     writeFileSync(path, value, { mode: 0o600 });
     return { path, sha256: sha(value) };
   };
-  const candidateSha = "c".repeat(40),
-    base = "1".repeat(40);
+  const candidateSha = 'c'.repeat(40),
+    base = '1'.repeat(40);
   const cases = Array.from({ length: 10 }, (_, i) => ({
-    caseId: "test-" + i,
-    group: i < 3 ? "fixed" : i < 6 ? "seeded" : "change",
-    rubricVersion: "2",
-    promptSha256: sha(topic + " " + i),
-    rubricSha256: sha("test rubric " + i),
+    caseId: 'test-' + i,
+    group: i < 3 ? 'fixed' : i < 6 ? 'seeded' : 'change',
+    rubricVersion: '2',
+    promptSha256: sha(topic + ' ' + i),
+    rubricSha256: sha('test rubric ' + i)
   }));
-  const plan = save("plan.json", {
-    schema: "fundlix-release-preflight-plan@2",
+  const plan = save('plan.json', {
+    schema: 'fundlix-release-preflight-plan@2',
     version,
-    previousTag: "v1.0.0",
+    previousTag: 'v1.0.0',
     previousSha: base,
     candidateSha,
-    candidateTree: "a".repeat(40),
+    candidateTree: 'a'.repeat(40),
     profile: {
-      model: "gpt-6.3-astra",
+      model: 'gpt-6.3-astra',
       maxRequestsPerCase: 1,
-      maxRequestsPerVersion: version.startsWith("42.") ? 200 : 100,
+      maxRequestsPerVersion: version.startsWith('42.') ? 200 : 100
     },
-    cases,
+    cases
   });
   const rows = cases.map((c, i) => ({
     caseId: c.caseId,
-    runId: "input-run-" + i,
-    dispatch: "sent",
+    runId: 'input-run-' + i,
+    dispatch: 'sent',
     original: {
-      runId: "input-run-" + i,
-      answerSha256: sha("test answer " + i),
+      runId: 'input-run-' + i,
+      answerSha256: sha('test answer ' + i)
     },
     eval: {
-      verdict: "pass",
-      answerSha256: sha("test answer " + i),
-      rubricSha256: c.rubricSha256,
-    },
+      verdict: 'pass',
+      answerSha256: sha('test answer ' + i),
+      rubricSha256: c.rubricSha256
+    }
   }));
-  const tasks = save("tasks.json", {
-    tasks: rows.map((r) => ({ caseId: r.caseId, runId: r.runId })),
+  const tasks = save('tasks.json', {
+    tasks: rows.map((r) => ({ caseId: r.caseId, runId: r.runId }))
   });
-  const artifact = { id: 45, headSha: candidateSha, tarSha256: "d".repeat(64) };
-  const bundle = save("bundle.json", {
+  const artifact = { id: 45, headSha: candidateSha, tarSha256: 'd'.repeat(64) };
+  const bundle = save('bundle.json', {
     candidate: {
-      repo: "hpoenixf/fundlix",
-      branch: "release/" + version,
+      repo: 'hpoenixf/fundlix',
+      branch: 'release/' + version,
       version,
-      sha: candidateSha,
+      sha: candidateSha
     },
     artifact,
-    files: { plan, tasks },
+    files: { plan, tasks }
   });
-  const template = save("template.json", {
+  const template = save('template.json', {
     publish: true,
     version,
     candidateSha,
     notes:
-      "Sent __SENT__, originals __ORIGINALS__, qualified __QUALIFIED__, observer __EVAL_REV__.",
-    deploymentAsset: { artifactId: artifact.id, sha256: artifact.tarSha256 },
+      'Sent __SENT__, originals __ORIGINALS__, qualified __QUALIFIED__, observer __EVAL_REV__.',
+    deploymentAsset: { artifactId: artifact.id, sha256: artifact.tarSha256 }
   });
   const result = (values) =>
-    save("case-results.json", {
-      schema: "fundlix-release-case-results@1",
+    save('case-results.json', {
+      schema: 'fundlix-release-case-results@1',
       version,
       candidateSha,
       planSha256: plan.sha256,
-      rows: values,
+      rows: values
     });
-  const call = (r, opt = "e".repeat(40)) =>
+  const call = (r, opt = 'e'.repeat(40)) =>
     spawnSync(
       process.execPath,
       [runner, template.path, bundle.path, plan.path, tasks.path, r.path, opt],
-      { encoding: "utf8" },
+      { encoding: 'utf8' }
     );
   return { call, result, rows };
 }
-test("different versions and question contents render review-only without placeholders", (t) => {
+test('different versions and question contents render review-only without placeholders', (t) => {
   for (const [version, topic] of [
-    ["3.7.4", "保险"],
-    ["42.2.19", "退休预算"],
+    ['3.7.4', '保险'],
+    ['42.2.19', '退休预算']
   ]) {
     const f = input(t, version, topic),
       r = f.call(f.result(f.rows));
@@ -110,30 +108,25 @@ test("different versions and question contents render review-only without placeh
     assert.match(x.notes, /Sent 10, originals 10, qualified 10/);
   }
 });
-test("wrong Run, incomplete fixture, and invalid observer fail with bounded output", (t) => {
-  const f = input(t, "3.7.4", "合成");
+test('wrong Run, incomplete fixture, and invalid observer fail with bounded output', (t) => {
+  const f = input(t, '3.7.4', '合成');
   let incomplete = structuredClone(f.rows);
   incomplete[0] = {
     ...incomplete[0],
-    dispatch: "unknown",
+    dispatch: 'unknown',
     original: null,
-    eval: { verdict: "unscored", answerSha256: null, rubricSha256: null },
+    eval: { verdict: 'unscored', answerSha256: null, rubricSha256: null }
   };
   for (const [r, code] of [
     [
-      f.call(
-        f.result([{ ...f.rows[0], runId: "unexpected" }, ...f.rows.slice(1)]),
-      ),
-      "RESULT_RUN_IDS_DO_NOT_MATCH_FREEZE",
+      f.call(f.result([{ ...f.rows[0], runId: 'unexpected' }, ...f.rows.slice(1)])),
+      'RESULT_RUN_IDS_DO_NOT_MATCH_FREEZE'
     ],
-    [f.call(f.result(incomplete)), "BATCH_INCOMPLETE_OR_UNKNOWN"],
-    [
-      f.call(f.result(f.rows), "not-a-revision"),
-      "NEED_EXACT_PUBLIC_OBSERVER_REVISION",
-    ],
+    [f.call(f.result(incomplete)), 'BATCH_INCOMPLETE_OR_UNKNOWN'],
+    [f.call(f.result(f.rows), 'not-a-revision'), 'NEED_EXACT_PUBLIC_OBSERVER_REVISION']
   ]) {
     assert.equal(r.status, 2);
-    assert.equal(r.stdout, "");
+    assert.equal(r.stdout, '');
     assert.equal(JSON.parse(r.stderr).code, code);
   }
 });
