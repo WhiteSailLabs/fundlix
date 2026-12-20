@@ -43,6 +43,8 @@ jobs:
         run: npm run format:check && npm run lint
       - name: Check TypeScript without emitting files
         if: matrix.index == 1
+        env:
+          NODE_OPTIONS: --max-old-space-size=1024
         run: npm run typecheck
       - name: Build native ESM artifacts
         run: npm run build
