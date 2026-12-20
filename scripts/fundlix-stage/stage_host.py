@@ -59,10 +59,10 @@ def binding_for(cfg,bundle_p):
     binding=doctor["check"](bundle,root,None)["binding"]
     tasks_path=root/bundle["files"]["tasks"]["path"]
     tasks=H.decode(blob(tasks_path))["tasks"]
-    candidate=H.decode(blob(root/bundle["files"]["plan"]["path"]))
-    check(H.matches(H.VERSION,binding["version"]) and candidate["profile"]["model"]=="gpt-6.3-astra" and
-          candidate["profile"]["maxRequestsPerCase"]==1 and 10<=candidate["profile"]["maxRequestsPerVersion"]<=cfg["versionBudget"],
-          "STAGE_PLAN_SCOPE_MISMATCH")
+    p=bundle["files"]["plan"]["path"]
+    plan_bytes=doctor["filebytes"](root,p,Path(p).name,2*1024**2)
+    check(H.matches(H.VERSION,binding["version"]),"STAGE_PLAN_SCOPE_MISMATCH")
+    H.check_frozen_budget(plan_bytes,binding["planSha256"],cfg.get("versionBudget"))
     app=strict(strict(cfg["installs"])/binding["sha"])
     expected={f"version={binding['version']}",f"commit={binding['sha']}",f"tree={binding['tree']}","platform=linux/x64"}
     receipt=set(blob(app/"release.receipt",8192).decode("ascii").splitlines())
@@ -157,10 +157,11 @@ def atomic_observation(ctrl,value):
     finally:
         if os.path.exists(p): os.unlink(p)
 
-def prepare(cfg,args,env):
+def prepare(cfg,args):
     check(len(args)==1 or (len(args)==2 and H.matches(H.HEX64,args[1])),"STAGE_PREPARE_ARGUMENTS")
     preflight_nonce=args[1] if len(args)==2 else None
     binding,batch,tasks,app,node,bundle,root=binding_for(cfg,args[0])
+    env=pg_environment(cfg)
     verify_install(app,root/bundle["files"]["tar"]["path"])
     pol=policy(cfg); proj=inspect(cfg,app,node,env,pol["projectId"])
     ids=[t["runId"] for t in tasks]
@@ -235,12 +236,13 @@ def invoke_native(cfg,app,node,native_args,env,candidate,rid,nonce):
     return run([node,app/ENTRY,*native_args,"--key-stdin"],env,secret,timeout=cfg["askTimeout"])
 
 def main(argv):
+    mode=None
     try:
         check(os.geteuid()!=0,"STAGE_SERVICE_ACCOUNT_REQUIRED")
-        mode,*args=argv; cfg=private(HERE/"host-config.json");env=pg_environment(cfg)
-        if mode=="prepare": prepare(cfg,args,env);return 0
+        mode,*args=argv; cfg=private(HERE/"host-config.json")
+        if mode=="prepare": prepare(cfg,args);return 0
         check(mode in ("read","submit"),"STAGE_COMMAND_SCOPE")
-        rc,result=process(cfg,mode,args,env)
+        rc,result=process(cfg,mode,args,pg_environment(cfg))
         if rc==0:
             # The parent captures this over its local pipe, never sends raw output across SSH.
             # Return no raw report even if another caller asks us directly.
@@ -253,6 +255,10 @@ def main(argv):
                 # Parent runner reads the report/observer to confirm original instead of raw ask stdout.
                 sys.stdout.write("{}")
         return rc
+    except H.VersionBudgetMismatch as e:
+        if mode=="prepare":
+            sys.stdout.write(json.dumps({"code":H.VERSION_BUDGET_ERROR}|e.values,separators=(",",":")))
+        return 2
     except NoNativeLaunch as e:
         # This typed exception is raised solely on the local pre-native branch.
         # A native response never flows into this protocol.

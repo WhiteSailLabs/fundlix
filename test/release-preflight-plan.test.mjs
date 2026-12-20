@@ -478,10 +478,19 @@ test(
       fixed
     );
     assert.equal(one.profile.maxRequestsPerCase, 1);
-    assert.equal(one.profile.maxRequestsPerVersion, 100);
-    const expanded = await evaluate({ ...request, maxRequestsPerVersion: 200 });
-    assert.equal(expanded.profile.maxRequestsPerVersion, 200);
-    assert.deepEqual(expanded.cases, one.cases);
+    assert.equal(one.profile.maxRequestsPerVersion, 200);
+    assert.equal(
+      one.profile.maxRequestsPerVersion,
+      JSON.parse(
+        readFileSync(
+          new URL('../scripts/fundlix-stage/config.example.json', import.meta.url),
+          'utf8'
+        )
+      ).versionBudget
+    );
+    const historic = await evaluate({ ...request, maxRequestsPerVersion: 100 });
+    assert.equal(historic.profile.maxRequestsPerVersion, 100);
+    assert.deepEqual(historic.cases, one.cases);
     await assert.rejects(
       evaluate({ ...request, maxRequestsPerVersion: 9 }),
       /INVALID_PLAN_REQUEST_LIMIT/
@@ -540,6 +549,48 @@ test(
 function assertStatus(r, code) {
   assert.equal(r.status, code, r.error?.message ?? r.stderr);
 }
+
+test(
+  'new plan defaults to 200; implicit historic 100 verifies and projects without changing bytes',
+  { skip: !exactEval },
+  (t) => {
+    const { repo, request } = fixture(t);
+    const req = join(repo, 'request.json'),
+      book = join(repo, 'casebook.json');
+    const frozen = join(repo, 'historic-plan.json'),
+      batch = join(repo, 'historic-batch');
+    const run = (action, ...rest) =>
+      spawnSync(process.execPath, [script, action, repo, resolve(exactEval), req, book, ...rest], {
+        encoding: 'utf8',
+        timeout: 12000
+      });
+    writeFileSync(book, toBytes(casebook));
+    writeFileSync(req, toBytes(request));
+    const current = run('build');
+    assertStatus(current, 0);
+    assert.equal(JSON.parse(current.stdout).profile.maxRequestsPerVersion, 200);
+    writeFileSync(req, toBytes({ ...request, maxRequestsPerVersion: 100 }));
+    const older = run('build');
+    assertStatus(older, 0);
+    assert.equal(JSON.parse(older.stdout).profile.maxRequestsPerVersion, 100);
+    writeFileSync(frozen, older.stdout);
+    writeFileSync(req, toBytes(request));
+    assertStatus(run('verify', frozen), 0);
+    const prepared = run('prepare-native', frozen, batch, 'historic');
+    assertStatus(prepared, 0);
+    assert.equal(JSON.parse(prepared.stdout).planned, 10);
+    assert.equal(readFileSync(frozen, 'utf8'), older.stdout);
+    writeFileSync(req, toBytes({ ...request, maxRequestsPerVersion: 200 }));
+    const mismatch = run('verify', frozen);
+    assertStatus(mismatch, 1);
+    assert.match(mismatch.stderr, /FROZEN_PLAN_MISMATCH/);
+    writeFileSync(req, toBytes(request));
+    const arbitrary = JSON.parse(older.stdout);
+    arbitrary.profile.maxRequestsPerVersion = 99;
+    writeFileSync(frozen, JSON.stringify(arbitrary, null, 2) + '\n');
+    assertStatus(run('verify', frozen), 1);
+  }
+);
 
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));

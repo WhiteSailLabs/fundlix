@@ -18,6 +18,9 @@ import zipfile
 DOCTOR_SHA256 = "29297858fa1843c30dd21099ba273dadf82d8621589807cd218b8d60e28cefc4"
 POLICY_FILE = "stage-target.json"
 OBSERVATION_FILE = "stage-observation.json"
+DEFAULT_VERSION_BUDGET = 200
+MAX_SAFE_INTEGER = 2**53 - 1
+VERSION_BUDGET_ERROR = "STAGE_VERSION_BUDGET_MISMATCH"
 HEX40 = re.compile(r"[a-f0-9]{40}")
 HEX64 = re.compile(r"[a-f0-9]{64}")
 UUID = re.compile(r"[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}")
@@ -27,6 +30,12 @@ TARGET = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 
 class Block(Exception):
     pass
+
+
+class VersionBudgetMismatch(Block):
+    def __init__(self, frozen, registered):
+        super().__init__(VERSION_BUDGET_ERROR)
+        self.values = {"frozenVersionBudget": frozen, "registeredVersionBudget": registered}
 
 
 class Parser(argparse.ArgumentParser):
@@ -59,6 +68,24 @@ def decode(data):
         raise Block("INVALID_JSON")
 
     return json.loads(data, object_pairs_hook=distinct, parse_constant=reject_constant)
+
+
+def valid_version_budget(value):
+    return type(value) is int and 10 <= value <= MAX_SAFE_INTEGER
+
+
+def check_frozen_budget(plan_bytes, expected_sha256, registered):
+    require(valid_version_budget(registered), "VERSION_BUDGET_NOT_REGISTERED")
+    require(digest(plan_bytes) == expected_sha256, "PLAN_CHANGED_AFTER_VERIFICATION")
+    profile = decode(plan_bytes)["profile"]
+    frozen = profile.get("maxRequestsPerVersion")
+    require(profile.get("model") == "gpt-6.3-astra"
+            and type(profile.get("maxRequestsPerCase")) is int
+            and profile["maxRequestsPerCase"] == 1
+            and valid_version_budget(frozen), "STAGE_BUDGET_NOT_BOUND")
+    if frozen != registered:
+        raise VersionBudgetMismatch(frozen, registered)
+    return frozen
 
 
 def absolute(path):
@@ -212,6 +239,8 @@ def handoff(args):
             (args.candidate, binding["sha"]), (args.inner_sha256, binding["tarSha256"]),
             (args.plan_sha256, binding["planSha256"]),
         )) and matches(VERSION, binding["version"]), "CANDIDATE_HANDOFF_MISMATCH")
+        check_frozen_budget(plan_bytes, binding["planSha256"],
+                            getattr(args, "authorized_budget", DEFAULT_VERSION_BUDGET))
 
         if policy["evidenceMode"] == "local":
             try:
@@ -233,16 +262,6 @@ def handoff(args):
                 and observed.get("stageTargetId") == policy["targetId"]
                 and observed.get("projectPersistence") == "postgres@1",
                 "STAGE_PROJECT_PROOF_MISSING_OR_MISMATCH")
-        require(digest(plan_bytes) == binding["planSha256"], "PLAN_CHANGED_AFTER_VERIFICATION")
-        profile = decode(plan_bytes)["profile"]
-        require(profile["model"] == "gpt-6.3-astra"
-                and type(profile["maxRequestsPerCase"]) is int and profile["maxRequestsPerCase"] == 1
-                and type(profile["maxRequestsPerVersion"]) is int and
-                # This literal is the original handoff CLI's v1 compatibility default only;
-                # the managed executor always supplies its protected registered version budget.
-                10 <= profile["maxRequestsPerVersion"] <= getattr(args,"authorized_budget",100),
-                "STAGE_BUDGET_NOT_BOUND")
-
         if no_handoff is not None:
             return no_handoff
         require(counts == {"sent": 0, "originals": 0, "qualified": 0}, "UNSENT_INVENTORY_REQUIRED")
@@ -298,6 +317,8 @@ def main():
     parser.add_argument("--claim", action="store_true", help="record one local handoff; never dispatch")
     try:
         result = handoff(parser.parse_args())
+    except VersionBudgetMismatch as error:
+        result = response("BLOCKED", VERSION_BUDGET_ERROR) | error.values
     except Block as error:
         result = response("BLOCKED", str(error))
     except (OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError,

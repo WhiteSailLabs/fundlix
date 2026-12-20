@@ -4,10 +4,9 @@ import { lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync 
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
-  buildPlan,
   prepareNative,
   releasePlanEvidence,
-  verifyFrozenPlanBytes
+  verifyPlan
 } from './release-preflight-plan.mjs';
 
 const { digest, git, read, require, shape, stable, reviewedBackMergeArgs } = releasePlanEvidence;
@@ -255,8 +254,9 @@ export async function rehearse({
   installedRoot,
   backMergeReview
 }) {
-  const plan = await buildPlan({ repo, evalRoot: selectorRoot, request, casebookBytes, backMergeReview });
-  const planSha256 = verifyFrozenPlanBytes(plan, planBytes);
+  const { plan, planSha256 } = await verifyPlan(
+    { repo, evalRoot: selectorRoot, request, casebookBytes, backMergeReview }, planBytes
+  );
   const ref = verifyReleaseBinding(repo, plan, refReadback);
   const installed = verifyInstalledCandidate(repo, plan, archivePath, archiveSha256, installedRoot);
   require(isAbsolute(scratchParent) &&

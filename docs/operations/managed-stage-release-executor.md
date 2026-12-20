@@ -24,6 +24,7 @@ FUNDLIX_STAGE_CONFIG="$MANAGED_STAGE_CONFIG" python3 -B scripts/fundlix-stage/st
 | code | 意义 |
 | --- | --- |
 | STAGE_CONFIGURATION_MISSING | 缺少固定登记，不是连接超时；未联系 Stage。 |
+| STAGE_VERSION_BUDGET_MISMATCH | 冻结计划与受管登记不一致，只输出 `frozenVersionBudget`、`registeredVersionBudget`，本次尝试 0。不改冻结计划、不接管、不发题。 |
 | STAGE_CONNECT_TIMED_OUT | 本次预检连接超时，本次尝试 0；与历史 Run 是否发过分开。 |
 | OBSERVER_REPORT_DIRECTORY_MISSING / OBSERVER_REPORT_DIRECTORY_UNSAFE | 输出目录缺失（受管 prepare 没有正确初始化）或不是 Stage 用户的 0700 普通目录；不发题。 |
 | OBSERVER_PROCESS_FAILED / OBSERVER_PROTOCOL_INVALID | 已固定的开源 Eval 进程未成功运行，或未返回有效观察协议；不转发原始 stderr。 |
@@ -36,7 +37,7 @@ FUNDLIX_STAGE_CONFIG="$MANAGED_STAGE_CONFIG" python3 -B scripts/fundlix-stage/st
 
 每个版本只有一个原子 batch claim；每次 ask 之前持久化最小 intent，宕机也不会将未知抹为“未发”。重复 CI 通知只走冷读路径。已确认发出数是下界；有不能判断的请求时 `sent:null`，不报假零、不补问。新版本独立预算；同一注册 Stage 下不同版本也共用一处有界并发，不能无限并行。已经发出或状态未知的 Run 一律只冷读；保留一份不可变的同版 claim。若模型已回但 Eval 中断，恢复时先在原 Run、原题、原 rubric 上重评，绝不重新问。对剩余题，只有同时满足“同一执行器拥有原 claim、完整绑定一致、所有曾尝试题已取得可信原答、已有答案与 PG 相符、当前 PG 独立确认剩余各条未发、本地没有该 Run 的 intent/报告”时，才能从原 claim 续跑其余条目。否则返回 RESUME_NOT_PROVEN_SAFE 或 PREEXISTING_CLAIM_READ_ONLY。旧版 claim 没有本执行器的 owner 标记，始终只读。
 
-`versionBudget` 是受管配置的授权上限，不是凑数指令；2.0 已冻结上限 100，只跑十题，不修改原计划。新计划允许小于等于当前授权 200；规划器本次仍生成自己的既有数值。每个版本单独计数，跨版本同时运行仍受同一 Stage 并发边界约束。
+新计划默认每版 200；预发执行器的私有配置和主机固定助手的私有配置一次登记相同的 `versionBudget: 200`。两边都必须与计划精确相同，不一致先修受管登记，不重冻已发布的历史。过去冻结为 100 的批次仍能离线核验；若有真实续跑需求，保留原计划并只使用与之匹配、已获准的旧登记。200 是每版独立上限，不是要发 200 道题；仍只执行本版冻结的十题，每个 Run 最多一次，跨版本仍受 Stage 的同一并发边界约束。
 
 终态/等待状态给出 `inventoryKey`、`observerKey` 和 `observerRevision`。持久 `control/inventory-<inventoryKey>.json` 为 `fundlix-stage-dispatch-inventory@1`：candidateSha、planSha256 和十条 {caseId,runId,dispatch}（sent/not-sent/unknown）；`control/observer-<observerKey>.json` 是开源 Eval 的原生观察状态。都为 0600 内容寻址不可变文件。后续发布侧将它们、同批原答/评分和冻结计划交到 case-results adapter，再交原生 releaseCounts；不可用计数摘要、退出码或 HTTP 绿替代原答。
 

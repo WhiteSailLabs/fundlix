@@ -23,10 +23,14 @@ def call(argv, timeout, want_json=True):
     try:
         r=subprocess.run(list(map(str,argv)),stdin=subprocess.DEVNULL,stdout=subprocess.PIPE if want_json else subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL,timeout=timeout,env={"PATH":os.defpath,"LC_ALL":"C","LANG":"C"},check=False)
+        if want_json=="prepare":
+            if r.returncode==0: return True if not r.stdout else None
+            if r.returncode==2 and 0<len(r.stdout)<=256: return hand.decode(r.stdout)
+            return None
         if r.returncode: return None
         return json.loads(r.stdout) if want_json and len(r.stdout)<=2**21 else (True if not want_json else None)
     except subprocess.TimeoutExpired: raise TimeoutError from None
-    except (OSError,subprocess.SubprocessError,ValueError): return None
+    except (OSError,subprocess.SubprocessError,ValueError,hand.Block): return None
 
 def outcome(phase,code,next_action,counts=None):
     return dict(phase=phase,code=code,next=next_action,counts=counts,denominator=10)
@@ -105,7 +109,10 @@ def dispatch(cfg_path,bundle_path,run=call,emit=lambda x: None):
         stamp=lambda: datetime.now(timezone.utc).isoformat(timespec="milliseconds")
         at=stamp()
         emit(dict(phase=phase,event="start",time=at,timeoutSeconds=timeout))
-        try: value=execute_child(argv,timeout,want_json); status="ok" if value is not None else "failed"
+        try:
+            value=execute_child(argv,timeout,want_json)
+            succeeded=value is True if want_json=="prepare" else value is not None
+            status="ok" if succeeded else "failed"
         except TimeoutError: value=None; status="timeout"
         emit(dict(phase=phase,event="end",time=stamp(),startedAt=at,elapsedMs=round((time.monotonic()-start)*1000),result=status))
         return value,status
@@ -130,12 +137,16 @@ def dispatch(cfg_path,bundle_path,run=call,emit=lambda x: None):
         args=SimpleNamespace(bundle=bundle_path,evidence_dir=root,control_dir=control,doctor=Path(__file__).with_name("release_doctor.py"),
                              candidate=None,inner_sha256=None,plan_sha256=None,project=None,claim=False,managed_executor=True)
         args.authorized_budget=cfg.get("versionBudget")
-        check(type(args.authorized_budget) is int and args.authorized_budget>=10,"VERSION_BUDGET_NOT_REGISTERED")
+        check(hand.valid_version_budget(args.authorized_budget),"VERSION_BUDGET_NOT_REGISTERED")
         bundle=hand.decode(hand.read_regular(bundle_path,2*1024**2)); doctor=hand.trusted_doctor(args.doctor)
         check(bundle.get("stage") is None,"REQUIRES_EXISTING_LOCAL_STAGE")
-        try: binding=doctor["check"](bundle,root,None)["binding"]
+        try:
+            binding=doctor["check"](bundle,root,None)["binding"]
+            plan_file=bundle["files"]["plan"]["path"]
+            plan_bytes=doctor["filebytes"](root,plan_file,Path(plan_file).name,2*1024**2)
         except doctor["Stop"] as e: raise Halt(str(e)) from None
         check(hand.matches(hand.VERSION,binding["version"]),"INVALID_RELEASE_VERSION")
+        frozen_budget=hand.check_frozen_budget(plan_bytes,binding["planSha256"],args.authorized_budget)
         sha=binding["sha"]
         evalsha=cfg.get("observerRevision","")
         check(isinstance(evalsha,str) and re.fullmatch(r"[0-9a-f]{40}",evalsha),"OBSERVER_REVISION_NOT_REGISTERED")
@@ -151,8 +162,14 @@ def dispatch(cfg_path,bundle_path,run=call,emit=lambda x: None):
         # It must verify the current branch/CI/installed bytes, immutable Eval checkout, provider cap,
         # and actual isolated PG roles/run ledger. No side effects except recording that observation.
         preflight_nonce=secrets.token_hex(32)
-        ok,why=measured("stage_connect",[cfg["prepare"],bundle_path,preflight_nonce],cfg["readTimeout"],False)
+        ok,why=measured("stage_connect",[cfg["prepare"],bundle_path,preflight_nonce],cfg["readTimeout"],"prepare")
         if ok is not True:
+            if (type(ok) is dict and set(ok)=={"code","frozenVersionBudget","registeredVersionBudget"}
+                    and ok["code"]==hand.VERSION_BUDGET_ERROR
+                    and type(ok["frozenVersionBudget"]) is int and ok["frozenVersionBudget"]==frozen_budget
+                    and hand.valid_version_budget(ok["registeredVersionBudget"])
+                    and ok["registeredVersionBudget"]!=frozen_budget):
+                raise hand.VersionBudgetMismatch(frozen_budget,ok["registeredVersionBudget"])
             return outcome("blocked","STAGE_CONNECT_TIMED_OUT" if why=="timeout" else "STAGE_PREFLIGHT_FAILED",
                            "CHECK_STAGE_CONNECTION" )|{"attemptedThisInvocation":0}
         gate=hand.handoff(args)
@@ -294,6 +311,9 @@ def dispatch(cfg_path,bundle_path,run=call,emit=lambda x: None):
 
 def safe_dispatch(*args,**kwargs):
     try: return dispatch(*args,**kwargs)
+    except hand.VersionBudgetMismatch as e:
+        return (outcome("blocked",hand.VERSION_BUDGET_ERROR,"ALIGN_MANAGED_VERSION_BUDGET")
+                |e.values|{"attemptedThisInvocation":0})
     except (Halt,hand.Block) as e:
         code=str(e); code=code if re.fullmatch(r"[A-Z0-9_]{1,80}",code) else "INVALID_INPUT"
         return outcome("blocked",code,"FIX_REPORTED_PHASE_THEN_REOBSERVE")

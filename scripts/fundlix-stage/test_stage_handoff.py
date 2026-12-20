@@ -62,7 +62,7 @@ class StageHandoff(unittest.TestCase):
         path.write_bytes(js(self.policy))
         path.chmod(0o600)
 
-    def fixture_bundle(self, candidate=CANDIDATE, max_per_case=1):
+    def fixture_bundle(self, candidate=CANDIDATE, max_per_case=1, max_per_version=200):
         cases, tasks, manifest, book, strata = [], [], [], [], []
         for group, count in (("fixed", 3), ("seeded", 3), ("change", 4)):
             ids = []
@@ -94,7 +94,7 @@ class StageHandoff(unittest.TestCase):
             "candidateSha": candidate, "candidateTree": TREE, "eval": {"sourceCommit": EVAL},
             "cases": cases, "selection": {"seed": "frozen-fixture", "strata": strata},
             "profile": {"model": "gpt-6.3-astra", "maxRequestsPerCase": max_per_case,
-                        "maxRequestsPerVersion": 100},
+                        "maxRequestsPerVersion": max_per_version},
         }
         tar = b"SYNTHETIC PACKAGE. NEVER EXECUTE."
         zbytes = io.BytesIO()
@@ -236,6 +236,18 @@ class StageHandoff(unittest.TestCase):
         self.payload["productionAccess"] = True
         self.sign()
         self.assertEqual(self.cmd()["blocker"], "STAGE_NOT_ISOLATED")
+        self.assertFalse(self.record.exists())
+
+    def test_standalone_defaults_to_200_and_can_check_explicit_historic_budget(self):
+        self.assertEqual(subject.DEFAULT_VERSION_BUDGET,json.loads(
+            (SOURCE/"config.example.json").read_text())["versionBudget"])
+        self.fixture_bundle(max_per_version=100)
+        result = self.cmd()
+        self.assertEqual(result["blocker"], "STAGE_VERSION_BUDGET_MISMATCH")
+        self.assertEqual((result["frozenVersionBudget"], result["registeredVersionBudget"]), (100, 200))
+        self.assertFalse(self.record.exists())
+        old = subject.handoff(argparse.Namespace(**self.args, authorized_budget=100, claim=False))
+        self.assertEqual(old["state"], "READY_FOR_HANDOFF")
         self.assertFalse(self.record.exists())
 
     def test_unknown_send_and_partial_claim_never_retry(self):

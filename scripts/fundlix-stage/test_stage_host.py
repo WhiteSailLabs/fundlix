@@ -39,7 +39,7 @@ class Preflight(unittest.TestCase):
         other=self.p/"other";other.mkdir(mode=0o700);reports.symlink_to(other,target_is_directory=True)
         with self.assertRaisesRegex(s.H.Block,"OBSERVER_REPORT_DIRECTORY_UNSAFE"):s.ensure_reports(batch)
         self.assertTrue(reports.is_symlink());self.assertEqual(list(other.iterdir()),[]);reports.unlink()
-        reports.mkdir(mode=0o755)
+        reports.mkdir();reports.chmod(0o755)
         with self.assertRaisesRegex(s.H.Block,"OBSERVER_REPORT_DIRECTORY_UNSAFE"):s.ensure_reports(batch)
         self.assertEqual(reports.stat().st_mode&0o777,0o755)
     def test_wrong_file_mode_denied(self):
@@ -66,6 +66,15 @@ class Preflight(unittest.TestCase):
                 patch.object(s.os,"geteuid",return_value=11),patch.object(s.sys,"stdout",new_callable=io.StringIO) as out:
             self.assertEqual(s.main(["read","cli","research","run","report"]),0)
             self.assertEqual(out.getvalue(),"")
+    def test_prepare_budget_mismatch_returns_only_integers_before_pg_or_broker(self):
+        with patch.object(s,"private",return_value={}),patch.object(s.os,"geteuid",return_value=11), \
+                patch.object(s,"binding_for",side_effect=s.H.VersionBudgetMismatch(200,100)), \
+                patch.object(s,"pg_environment") as pg,patch.object(s,"provider_key") as broker, \
+                patch.object(s.sys,"stdout",new_callable=io.StringIO) as out:
+            self.assertEqual(s.main(["prepare","bundle.json"]),2)
+            self.assertEqual(s.H.decode(out.getvalue()),dict(code="STAGE_VERSION_BUDGET_MISMATCH",
+                frozenVersionBudget=200,registeredVersionBudget=100))
+            pg.assert_not_called();broker.assert_not_called()
     def test_exact_legacy_broker_protocol_checks_stage_prod_metadata_and_final_marker(self):
         good=(b"SSH_OK CLI_090200f_OK TLS_OK OPENBAO_UNSEALED\n"
               b"STAGE_READ_200 PROD_READ_403 METADATA_403 CERT_LOGIN_OK\nAUTH_CHECK_OK\n")

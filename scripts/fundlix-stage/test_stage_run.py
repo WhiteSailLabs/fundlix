@@ -34,6 +34,10 @@ class Wire(unittest.TestCase):
         a=list(map(str,argv)); self.seen.append(a)
         if a[0]==self.cfg["prepare"]:
             if self.fault=="connect": raise TimeoutError
+            if self.fault=="host-budget":
+                return dict(code="STAGE_VERSION_BUDGET_MISMATCH",frozenVersionBudget=200,registeredVersionBudget=100)
+            if self.fault=="invalid-host-budget":
+                return dict(code="STAGE_VERSION_BUDGET_MISMATCH",frozenVersionBudget=200,registeredVersionBudget="SECRET")
             return True
         if "inspect" in a:
             return dict(projectId="different" if self.bad_project else prior.PROJECT,persistence="postgres@1",
@@ -66,7 +70,7 @@ class Wire(unittest.TestCase):
     def go(self):
         return app.safe_dispatch(self.config,self.h.bundle_path,self.invoke,self.log.append)
     def asks(self): return [x for x in self.seen if "ask" in x]
-    def variant(self,v,text,limit=100):
+    def variant(self,v,text,limit=200):
         # New immutable inbox item, new full ref + original Run IDs; static registration remains unchanged.
         h=self.h;src=h.root;dest=h.scratch/("variant-"+str(len(list(h.scratch.glob("variant-*")))));dest.mkdir()
         for f in ("actions.zip","fundlix-linux-x64.tar.gz","plan.json","tasks.json","manifest.json","release-casebook.json"):
@@ -92,11 +96,42 @@ class Wire(unittest.TestCase):
         h.payload["binding"]=app.hand.trusted_doctor(prior.DOCTOR)["check"](h.bundle,dest,None)["binding"]
         h.payload["runs"]=[dict(caseId=t["caseId"],runId=t["runId"],state="not_sent") for t in self.tasks]
         self.snapshot(); self.received={}
-    def test_independent_configured_cap_100_and_200_not_201(self):
-        for v,cap in (("3.11.5",100),("3.11.6",200),("3.11.7",201)):
-            self.variant(v,"bounded independent batch",cap);before=len(self.asks());r=self.go()
-            if cap<201:self.assertEqual(r["code"],"BATCH_OBSERVED");self.assertEqual(len(self.asks())-before,10)
-            else:self.assertEqual(r["code"],"STAGE_BUDGET_NOT_BOUND");self.assertEqual(len(self.asks())-before,0)
+    def test_budget_mismatch_is_explicit_before_stage_connection_or_claim(self):
+        for i,(frozen,registered) in enumerate(((200,100),(100,200),(201,200))):
+            self.variant(f"3.11.{i}","bounded independent batch",frozen)
+            self.cfg["versionBudget"]=registered;self.config.write_text(json.dumps(self.cfg))
+            r=self.go()
+            self.assertEqual(r["code"],"STAGE_VERSION_BUDGET_MISMATCH")
+            self.assertEqual(r["frozenVersionBudget"],frozen)
+            self.assertEqual(r["registeredVersionBudget"],registered)
+            self.assertEqual(r["attemptedThisInvocation"],0)
+            self.assertEqual(self.seen,[])
+            self.assertFalse(any(self.h.control.glob("*.claim.json")))
+    def test_independent_registered_200_and_historic_100_each_run_exactly_ten(self):
+        for v,cap in (("3.11.5",200),("3.11.6",100)):
+            self.variant(v,"bounded independent batch",cap);before=len(self.asks())
+            self.cfg["versionBudget"]=cap;self.config.write_text(json.dumps(self.cfg))
+            self.assertEqual(self.go()["code"],"BATCH_OBSERVED")
+            self.assertEqual(len(self.asks())-before,10)
+        self.assertEqual(len({a[a.index("--run")+1] for a in self.asks()}),20)
+    def test_host_different_budget_is_redacted_and_no_claim_is_written(self):
+        self.fault="host-budget";r=self.go()
+        self.assertEqual(r["code"],"STAGE_VERSION_BUDGET_MISMATCH")
+        self.assertEqual((r["frozenVersionBudget"],r["registeredVersionBudget"]),(200,100))
+        self.assertEqual(r["attemptedThisInvocation"],0)
+        self.assertEqual(len(self.seen),1);self.assertFalse(self.asks())
+        self.assertFalse(any(self.h.control.glob("*.claim.json")))
+        self.fault="invalid-host-budget";r=self.go()
+        self.assertEqual(r["code"],"STAGE_PREFLIGHT_FAILED")
+        self.assertNotIn("SECRET",json.dumps(r))
+    def test_prepare_transport_only_parses_bounded_failure_json(self):
+        mismatch=dict(code="STAGE_VERSION_BUDGET_MISMATCH",frozenVersionBudget=200,registeredVersionBudget=100)
+        wire=json.dumps(mismatch).encode()
+        for rc,body,want in ((0,b"",True),(2,wire,mismatch),(0,wire,None),(1,wire,None),
+                (2,b"x"*257,None),(2,b'{"code":"a","code":"b"}',None)):
+            with patch.object(app.subprocess,"run",return_value=subprocess.CompletedProcess([],rc,stdout=body)) as child:
+                self.assertEqual(app.call(["/managed/prepare"],3,"prepare"),want)
+                self.assertEqual(child.call_args.kwargs["stderr"],subprocess.DEVNULL)
     def test_resume_after_original_recovers_only_other_nine_untouched(self):
         self.fault="ask";self.assertEqual(self.go()["code"],"ASK_TIMEOUT_RESULT_UNKNOWN")
         rid=self.tasks[0]["runId"];self.received[rid]="pass";self.fault=None

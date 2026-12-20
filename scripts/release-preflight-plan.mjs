@@ -6,6 +6,8 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const evalCommit = '5d5c7f2f83ba06f8aa537e71c360c398e110284a';
+const defaultVersionBudget = 200;
+const legacyImplicitVersionBudget = 100;
 const evalPins = {
   'src/frozen-selection.mjs': 'b612150d0ae1cc02089e404cf3eb79c3bbccddec604791b9d91bb64108bc1ca2',
   'src/evaluate.mjs': '8b5ea348b81ecabe06ead5a8ae09aa2b9dba2ac7472637ec05cfa2b991ff3ae9'
@@ -423,8 +425,8 @@ export async function buildPlan({ repo, evalRoot, request, casebookBytes, backMe
   require((shape(request, fields) || shape(request, [...fields, 'maxRequestsPerVersion'])) &&
     request.schema === 'fundlix-release-preflight-request@2', 'INVALID_PLAN_REQUEST');
   const { version, previousTag, candidateSha, poolVersion, seed, poolCaseIds, changes,
-    maxRequestsPerVersion = 100 } = request;
-  // Preserve prior frozen bytes; Stage's registered policy independently limits execution.
+    maxRequestsPerVersion = defaultVersionBudget } = request;
+  // The managed Stage registration must independently match this frozen budget.
   require(Number.isSafeInteger(maxRequestsPerVersion) && maxRequestsPerVersion >= 10,
     'INVALID_PLAN_REQUEST_LIMIT');
   require(typeof version === 'string' &&
@@ -631,6 +633,20 @@ export function verifyFrozenPlanBytes(plan, bytes) {
   return digest(expected);
 }
 
+export async function verifyPlan(input, bytes) {
+  const { request } = input;
+  // Historical requests omitted the old default. Use it only to reproduce a
+  // previously frozen 100 plan, then still check every canonical byte. Never
+  // infer a new/arbitrary cap from a frozen file or override an explicit request.
+  const legacy = request && typeof request === 'object' && !Array.isArray(request) &&
+    !Object.hasOwn(request, 'maxRequestsPerVersion') &&
+    doc(bytes)?.profile?.maxRequestsPerVersion === legacyImplicitVersionBudget;
+  const plan = await buildPlan(legacy
+    ? { ...input, request: { ...request, maxRequestsPerVersion: legacyImplicitVersionBudget } }
+    : input);
+  return { plan, planSha256: verifyFrozenPlanBytes(plan, bytes) };
+}
+
 async function main(cli) {
   const { args, backMergeReview } = reviewedBackMergeArgs(cli[1], cli);
   const [
@@ -652,22 +668,21 @@ async function main(cli) {
       ? batch && isAbsolute(batch) && typeof prefix === 'string'
       : batch === undefined), 'USAGE');
   const casebookBytes = read(casebookPath, 2 * 1024 * 1024);
-  const p = await buildPlan({
+  const inputs = {
     repo,
     evalRoot,
     request: doc(read(requestPath, 64 * 1024)),
     casebookBytes,
     backMergeReview
-  });
-  const bytes = json(p);
+  };
   if (action === 'build') {
-    process.stdout.write(bytes);
+    process.stdout.write(json(await buildPlan(inputs)));
     return;
   }
-  const planSha256 = verifyFrozenPlanBytes(p, read(planPath, 256 * 1024));
+  const { plan, planSha256 } = await verifyPlan(inputs, read(planPath, 256 * 1024));
   const verified = { valid: true, planSha256, planned: 10 };
   if (action === 'prepare-native') {
-    const casebookSha256 = await prepareNative(p, casebookBytes, evalRoot, batch, prefix);
+    const casebookSha256 = await prepareNative(plan, casebookBytes, evalRoot, batch, prefix);
     process.stdout.write(json({ ...verified, casebookSha256 }));
     return;
   }
