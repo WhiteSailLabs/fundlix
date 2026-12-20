@@ -42,7 +42,7 @@ try {
       JSON.stringify({
         origin: app.origin,
         loopbackPort: app.port,
-        mode: 'postgres-fixture-accounts'
+        mode: app.mode
       }) + '\n'
     );
     await new Promise<void>((res) => {

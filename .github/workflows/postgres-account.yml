@@ -11,6 +11,8 @@ on:
       - 'src/postgres/**'
       - 'src/research-project/**'
       - 'scripts/deploy/postgres-runtime.sql'
+      - 'scripts/deploy/postgres-daily-watch.sql'
+      - 'scripts/deploy/build-open-release.sh'
       - 'scripts/install-account-deps.mjs'
       - 'tooling/account-auth-runtime/**'
       - 'test/*account*.test.mjs'
@@ -26,6 +28,8 @@ on:
       - 'src/postgres/**'
       - 'src/research-project/**'
       - 'scripts/deploy/postgres-runtime.sql'
+      - 'scripts/deploy/postgres-daily-watch.sql'
+      - 'scripts/deploy/build-open-release.sh'
       - 'scripts/install-account-deps.mjs'
       - 'tooling/account-auth-runtime/**'
       - 'test/*account*.test.mjs'
@@ -49,15 +53,27 @@ jobs:
         with:
           node-version: '26.15.1'
           package-manager-cache: false
-      - name: Install the application and locked Better Auth sidecar
+      - name: Verify the optional Account installer in a clean release archive
+        id: account-package
         run: |
+          set -euo pipefail
           npm ci --ignore-scripts --no-audit --no-fund
-          node scripts/install-account-deps.mjs
           node scripts/browser-assets.mjs --write
+          work=$(mktemp -d "$RUNNER_TEMP/account-release.XXXXXXXX")
+          bash scripts/deploy/build-open-release.sh "$PWD" "$(git rev-parse HEAD)" "$(git rev-parse 'HEAD^{tree}')" "$work/build"
+          mkdir "$work/app"
+          tar xzf "$work/build/open-etf-agent.tar.gz" -C "$work/app"
+          test ! -e "$work/app/node_modules/better-auth"
+          cmp "$work/app/dist/tooling/account-auth-runtime/package-lock.json" tooling/account-auth-runtime/package-lock.json
+          node "$work/app/dist/scripts/install-account-deps.mjs"
+          # The source-only qualification helpers use the exact same install.
+          ln -s "$(realpath "$work/app/node_modules/better-auth")" node_modules/better-auth
+          printf 'entry=%s\n' "$work/app/dist/src/account-cli.mjs" >> "$GITHUB_OUTPUT"
       - name: Qualify canonical account commands on disposable PostgreSQL
         env:
           # The runner-supplied binaries are used; do not start the runner service.
           OPEN_ACCOUNT_TEST_PG_BIN: /usr/lib/postgresql/18/bin
+          OPEN_ACCOUNT_TEST_BUILT_ENTRY: ${{ steps.account-package.outputs.entry }}
         run: |
           test -x "$OPEN_ACCOUNT_TEST_PG_BIN/initdb"
           test -x "$OPEN_ACCOUNT_TEST_PG_BIN/pg_ctl"

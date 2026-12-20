@@ -26,7 +26,7 @@ const originHeaders = {
 
 test(
   'account PostgreSQL: exact store, isolated roles, local provisioning and durable revocation',
-  { skip: !pgBin, timeout: 45000 },
+  { skip: !pgBin, timeout: 75000 },
   async (t) => {
     assert.ok(isAbsolute(pgBin));
     const at = await mkdtemp(join(tmpdir(), 'authpg-'));

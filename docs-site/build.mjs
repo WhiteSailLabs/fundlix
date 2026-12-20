@@ -1,9 +1,12 @@
+import { titleBreak, welcome, scenarios, ecosystem, directory, experiment, casebook } from './showcase.mjs';
 import assert from 'node:assert/strict';
+import { retirementExample } from './retirement.mjs';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chapters, copy, matrix, navOrder, packages, slugs } from './content.mjs';
 import { checkedIvvDisclosure, feePercentage, ivvEvidenceId, ivvRoute } from './ivv-disclosure.mjs';
+import { cases, csi300Fees, examples, feeRoute, indexSources, samplePathMetrics, trialRoute } from './trial-cases.mjs';
 
 const root = fileURLToPath(new URL('public/', import.meta.url));
 const canonical = 'https://hpoenixf.com/fundlix/';
@@ -63,14 +66,6 @@ const list = (items, cls = '') =>
   items.map((v) => '<li><span>' + text(v) + '</span></li>').join('') +
   '</ol>';
 const code = (s) => '<pre><code>' + text(s) + '</code></pre>';
-const picture = (imgPath, s) =>
-  '<aside class="art"><img src="' +
-  esc(imgPath) +
-  '" alt="' +
-  esc(s) +
-  '" width="1254" height="1254" fetchpriority="high"><span class="art-label">' +
-  text(s) +
-  '</span></aside>';
 const highlighted = (label, title, detail) =>
   '<aside class="highlight"><div class="eyebrow">' +
   text(label) +
@@ -102,6 +97,8 @@ function overview(lang) {
     '',
     c.demoLine,
     c.limits,
+    c.scenario[0] + ' ' + url(lang, 2) + '#retirement',
+    ...cases[lang].map(([id, title]) => title + ' ' + url(lang, 2) + '#' + id),
     '',
     matrix[lang].title,
     matrix[lang].relation,
@@ -109,6 +106,7 @@ function overview(lang) {
     '@fundlix/data · ' + matrix[lang].package,
     installPackage('data'),
     installPackage('eval'),
+    'npx @fundlix/suite@' + packages.suite + ' demo',
     '',
     c.suite.title,
     ...c.suite.commands.map(([title], j) => '- ' + suiteTasks[j][0] + ' · ' + title),
@@ -120,8 +118,113 @@ function overview(lang) {
   ].join('\n');
 }
 
-const formatIvv = (lang) =>
-  lang === 'zh' ? '免安装：核对 IVV 费用原表 →' : 'No setup: verify the IVV fee →';
+function trialTable(caption, headers, rows) {
+  return '<table class="filing-table"><caption>' + text(caption) + '</caption><thead><tr>' +
+    headers.map((v) => '<th scope="col">' + text(v) + '</th>').join('') +
+    '</tr></thead><tbody>' +
+    rows.map(([label, ...cells]) => '<tr><th scope="row">' + text(label) + '</th>' +
+      cells.map((v) => '<td>' + text(v) + '</td>').join('') + '</tr>').join('') +
+    '</tbody></table>';
+}
+
+function browserTrials(lang) {
+  const isZh = lang === 'zh';
+  const questions = cases[lang];
+  const bounds = examples.dates.join(' → ');
+  const fee = csi300Fees;
+  const metric = (key) => examples.paths.map((path) => Math.round(samplePathMetrics(path)[key] * 100) + '%');
+  const pathRows = examples.paths[0].map((_, i) => [
+    isZh ? (i === 0 ? '起点' : '第 ' + i + ' 年末') : (i === 0 ? 'Start' : 'Year ' + i + ' end'),
+    ...examples.paths.map((path) => path[i])
+  ]);
+  const render = [
+    para(isZh
+      ? '合成样例：同一段时间、人民币、都算上分红再投资。模拟基金涨了 3%，模拟基准涨了 8%，基金落后 5 个百分点：3% − 8% = −5 个百分点。'
+      : 'Synthetic example: same dates, in CNY, with dividends reinvested in both figures. The mock fund gained 3%, the mock benchmark gained 8%, and the fund lagged by 5 percentage points: 3% − 8% = −5 pp.') +
+    trialTable(
+      (isZh ? '两条合成总收益序列 · ' : 'Two synthetic total-return series · ') + bounds,
+      isZh ? ['样例角色', '起点', '终点'] : ['Role in exercise', 'Start', 'End'],
+      [[isZh ? '模拟基金（Beta）' : 'Mock fund (Beta)', 200, 206], [isZh ? '模拟基准（Alpha）' : 'Mock benchmark (Alpha)', 100, 108]]
+    ) +
+    para(isZh
+      ? '第一步看日期、币种、是否计入分红，以及指数是不是合同约定的基准。如果对不上，先别做减法。口径相同仍有差距，再检查费用、持仓偏离、现金和调仓。这个样例只有期初期末数，不能断定是哪一项造成的。'
+      : 'Check dates, currency, dividend treatment and whether the index is the fund’s stated benchmark. If those differ, don’t subtract the returns yet. Once aligned, review fees, holdings, cash and rebalancing. Endpoints alone do not establish the cause.') +
+    '<p>' + link(guide('docs/etf-snapshot-comparison.md'), isZh ? '看原始样例文件和复算步骤 →' : 'See the fixture and reproduce the calculation →') + '</p>',
+
+    para(isZh
+      ? '比较沪深300（000300）和科创50（000688），先按同一日期区间、频率和分红口径取序列，再统一从 100 开始。下面两条曲线只用来演示算法，是合成数据，不是两个指数的历史走势。'
+      : 'For a fair comparison of CSI 300 (000300) and STAR 50 (000688), align dates, frequency and dividend treatment, then rebase both to 100. The paths below are invented to explain the calculation, not historical levels of either index.') +
+    trialTable(
+      isZh ? '三年合成路径 · 年末检查点' : 'Synthetic three-year paths · year-end checkpoints',
+      isZh ? ['时间', '情景 A', '情景 B'] : ['Time', 'Path A', 'Path B'],
+      [...pathRows,
+        [isZh ? '累计收益' : 'Total return', ...metric('total')],
+        [isZh ? '样本内最大回撤' : 'Max drawdown in sample', ...metric('drawdown')]]
+    ) +
+    para(isZh
+      ? '两条路径最后都涨 20%，A 从 110 跌到 99、回撤 10%，B 从 125 跌到 100、回撤 20%。四个检查点会漏掉年内峰谷，不能当成日频回测，也不能用于预测。'
+      : 'Both end 20% higher. A falls 10% from 110 to 99; B falls 20% from 125 to 100. Four checkpoints can miss intra-year peaks and troughs, so this is neither a daily backtest nor a forecast.') +
+    '<p>' + link(indexSources.csi, isZh ? '中证指数：沪深300编制方案' : 'CSI: CSI 300 methodology') + ' · ' +
+      link(indexSources.star, isZh ? '上交所：科创50指数资料' : 'SSE: STAR 50 index profile') + '</p>',
+
+    para(isZh
+      ? '把虚构的 Alpha 当成纳指100基金、Beta 当成全球股票基金来练习。Alpha 持有 A 60%、B 40%，Beta 持有 A 40%、B 60%。相同持仓取两边较小的权重：40% + 40% = 80%。A、B 不是纳指100或任何真实基金的成分。'
+      : 'Imagine that fictional Alpha is a Nasdaq-100 fund and Beta is a global equity fund. Alpha owns 60% A and 40% B; Beta owns 40% A and 60% B. Take the smaller weight in each: 40% + 40% = 80%. A and B are not actual Nasdaq-100 constituents or fund holdings.') +
+    para(isZh
+      ? '重合度不是集中度。如果按同币种市值各配一半，整个组合是 A 50%、B 50%。真实基金先对披露日期和证券代码；算组合权重时先统一人民币与美元等币种的市值口径。只有前十大就不把未知部分当零，也不报整只基金的重合度。'
+      : 'Overlap is not concentration. Investing half of the portfolio in each, by market value in one currency, gives 50% A and 50% B. For real funds, align disclosure dates and security identifiers, and convert USD and CNY market values to one currency before weighting the portfolio. The top ten alone do not justify a whole-fund overlap figure.') +
+    '<p>' + link(guide('docs/etf-snapshot-comparison.md'), isZh ? '查看合成输入并复算' : 'Reproduce with the synthetic inputs') +
+      ' · ' + link(indexSources.nasdaq, isZh ? 'Nasdaq：纳指100官方编制说明' : 'Nasdaq: official Nasdaq-100 methodology') + '</p>',
+
+    para(isZh
+      ? '假设现在 50 岁，养老本金 18 万元，每月存 3,000 元。停工后每月支出 8,000 元，65 岁起每月领 3,000 元。两种方案都只算到 70 岁前，不计投资回报和通胀，也不改变养老金的领取年龄和金额。'
+      : 'Assume age 50, CNY 180,000 set aside for retirement and CNY 3,000 saved monthly while working. Spending after work ends is CNY 8,000 per month; a CNY 3,000 monthly pension starts at age 65 in both cases. Both scenarios run to age 70, with no investment returns or inflation.') +
+    trialTable(isZh ? '合成退休试算 · 人民币' : 'Synthetic retirement projection · CNY',
+      isZh ? ['停工年龄', '停工时已有', '到70岁前需用', '缺口'] : ['Stop age', 'Available', 'Needed to 70', 'Gap'],
+      isZh ? [['60 岁', '54 万', '78 万', '24 万'], ['62 岁', '61.2 万', '58.8 万', '0']]
+        : [['60', '540,000', '780,000', '240,000'], ['62', '612,000', '588,000', '0']]
+    ) +
+    para(isZh
+      ? '晚停工两年，多存 7.2 万元，也少从本金支取 19.2 万元。这里只把截至 70 岁前的缺口从 24 万元减到零，不代表一生养老已够。60 和 62 岁只是试算设定，不是退休建议或政策解读，也没预测实际可领养老金。'
+      : 'Two extra years mean CNY 72,000 more savings and CNY 192,000 fewer withdrawals. This closes the CNY 240,000 shortfall only within the example’s time horizon. These ages are assumptions, not retirement recommendations or a statement of pension policy. This does not estimate lifetime adequacy or an actual pension entitlement.') +
+    '<p>' + link(guide('docs/plan/retirement-gap.zh-CN.md'), isZh ? '看基础假设，按同一计算器复算 →' : 'Reproduce the baseline with the offline calculator (Chinese guide) →') + '</p>',
+
+    para(isZh
+      ? '假设不能工作的六个月里，家庭每月还有 5,000 元确定收入，必要支出 14,000 元，手头可动用 6 万元，希望至少留下 2 万元应急金。不假定有理赔或单位福利到账。'
+      : 'For six months out of work, assume reliable household income of CNY 5,000 per month and essential spending of CNY 14,000. There is CNY 60,000 in cash and a desired CNY 20,000 emergency reserve. Assume no insurance payment or employer benefit arrives.') +
+    trialTable(isZh ? '六个月现金流 · 人民币' : 'Six-month cash check · CNY',
+      isZh ? ['项目', '金额'] : ['Item', 'Amount'],
+      isZh ? [['每月从存款补', '9,000 元'], ['六个月后可动用', '6,000 元'], ['距应急金底线还差', '14,000 元']]
+        : [['Monthly draw on savings', '9,000'], ['Cash remaining after six months', '6,000'], ['Below the reserve target by', '14,000']]
+    ) +
+    para(isZh
+      ? '花完六个月的必要支出后还剩 6,000 元，但比应急金底线少 14,000 元，这是现金缓冲缺口，不是应该买的保额。医保或单位医疗保障要查哪些费用能报；能不能弥补停工收入，要另外看病假待遇和保单的赔付条件、等待期及到账时间；这个例子不判断任何保单是否承保。'
+      : 'The household has CNY 6,000 left, but it is CNY 14,000 below its reserve target. That is a cash buffer gap, not a recommended policy limit. Check medical reimbursement separately from income replacement; look at sick pay, benefit triggers, waiting periods and when payments would arrive. This example makes no coverage determination.') +
+    '<p>' + link(guide('docs/wealth-cashfloor.md'), isZh ? '看本地现金底线试算方法 →' : 'See the offline cash-floor method (Chinese guide) →') + '</p>',
+
+    para((isZh ? fee.name : 'Huatai-PineBridge CSI 300 ETF') + '（' + fee.ticker + '） · ' +
+      fee.date + (isZh ? '《基金产品资料概要更新》第 3 页' : ' · fund product summary update, page 3 (Chinese)')) +
+    trialTable(isZh ? '基金运作相关费用 · 原文两行' : 'Fund operating fees · two selected lines',
+      isZh ? ['费用项目', '年费率'] : ['Expense', 'Annual rate'],
+      [[isZh ? '管理费' : 'Management fee', fee.management], [isZh ? '托管费' : 'Custody fee', fee.custody]]
+    ) +
+    para(isZh
+      ? '两项费用都从基金资产中扣除。管理费与基金管理有关，托管费由托管人收取；原文还有其他费用，不能把这两项相加当作基金全部成本。'
+      : 'Both are deducted from fund assets. The management fee relates to managing the fund; the custodian receives the custody fee. The filing lists other costs too, so adding these two does not give the total cost.') +
+    '<p>' + link(fee.source, isZh ? '去上交所看原始 PDF 第 3 页 ↗' : 'Open the original SSE PDF at page 3 ↗', 'button') + '</p>' +
+    para(isZh ? '这是有日期的公开披露示例，不是实时报价。' : 'This is a dated public disclosure, not a live quote.')
+  ];
+  return questions.map(([id, title], j) =>
+    (id === feeRoute
+      ? section(isZh ? '更多例子：读原始披露' : 'More examples: read the original filings',
+          '<p>' + link('#' + feeRoute, isZh ? '沪深300 ETF 的上交所费用披露' : 'CSI 300 ETF fees in its SSE filing') + ' · ' +
+          link('#' + ivvRoute, isZh ? 'IVV 的 SEC 年度费用表' : 'IVV’s SEC annual expense table') + '</p>', 'more-browser-examples')
+      : '') +
+    section(title, para(isZh
+      ? (id === feeRoute ? '公开披露 · 不调用模型' : '合成试算 · 无需密钥或个人数据')
+      : (id === feeRoute ? 'Public disclosure · no model call' : 'Synthetic example · no key or personal data needed')) + render[j], id)
+  ).join('');
+}
 
 function ivvExample(lang) {
   const isZh = lang === 'zh';
@@ -267,10 +370,16 @@ function dataPage(lang, inner) {
     'npx fundlix-data'
   ];
   return [
-    intro(copy[lang], 7),
+    '<div class="intro"><div class="shell suite-intro"><div><div class="eyebrow">Fundlix Data</div>' +
+      '<h1>' + titleBreak(text(copy[lang].headings[7][0])) + '</h1>' + para(copy[lang].headings[7][1]) +
+      '<div class="actions">' + link('#coverage', zh ? '查看数据覆盖 →' : 'Check coverage →', 'button primary') +
+      link('#install', zh ? '快速接入' : 'Quickstart', 'button') + '</div></div>' + table + '</div></div>',
+    directory(lang, guide, dataRepository, dataRevision) +
     section(m.install, '<div class="split"><div>' + tag(m.package) +
       para(m.installHint) + code(install.join('\n')) + para(m.offline) + '</div>' +
-      '<div>' + table + '<p class="actions">' + link('https://www.npmjs.com/package/@fundlix/data', m.npm, 'button primary') +
+      '<div><h3>' + text(zh ? '命令行、TypeScript 与 MCP' : 'CLI, TypeScript and MCP') + '</h3>' +
+      para(zh ? '从命令行试一个查询，或在项目里接入独立数据包。' : 'Start with the CLI or integrate the library directly.') +
+      '<p class="actions">' + link('https://www.npmjs.com/package/@fundlix/data', m.npm, 'button primary') +
       link(dataRepository, m.github, 'button') +
       link('https://www.npmjs.com/org/fundlix', '@fundlix ↗', 'button') + '</p></div></div>', 'install') +
     section(m.custom, para(m.customHint) +
@@ -302,7 +411,7 @@ function suiteIntro(c) {
   ).join('');
   return '<div class="intro"><div class="shell suite-intro"><div><div class="eyebrow">' +
     text(label) + '</div><h1>' + text(title) + '</h1>' + para(description) +
-    '<div class="actions">' + link('#quick-demo', s.start, 'button primary') +
+    '<div class="actions">' + link('#module-guide', c.language === 'en' ? 'Explore nine skills →' : '探索九个模块 →', 'button primary') +
     link('#suite-commands', s.scenarios, 'button') + '</div></div>' +
     '<aside class="suite-snapshot"><small>' + text(s.snapshot) + '</small><h2>' +
     text(s.question) + '</h2><dl>' + services + '</dl>' + para(s.takeaway) + '</aside></div></div>';
@@ -339,58 +448,17 @@ function pageContent(lang, i) {
 
   if (i === 7) return dataPage(lang, inner);
   if (i === 0) {
-    const [title, description] = c.headings[0];
-    const hero =
-      '<div class="hero"><div class="shell hero-layout"><div><div class="eyebrow">' +
-      text(c.about) +
-      '</div><h1>' +
-      text(title) +
-      '</h1>' +
-      para(description) +
-      '<div class="actions">' +
-      link(inner(2), c.cta[0], 'button primary') +
-      link(inner(1), c.cta[1], 'button') +
-      link(inner(2) + '#' + ivvRoute, formatIvv(lang), 'button') +
-      '</div><small>' +
-      text(c.demoLine) +
-      '</small><p>' + link(overviewName, overviewLabel(lang)) + '</p></div>' +
-      picture(parentPrefix(lang, i) + 'assets/xiaoling.png', c.mascot) +
-      '</div></div>';
-    const home = section(
-      c.homeTitle,
-      cols(
-        c.homeChoices.map(([title2, detail, cta], j) =>
-          card(title2, detail, '<p>' + link(inner(j + 1), cta + ' →') + '</p>')
-        ),
-        true
-      ),
-      'try'
-    );
-    const proof = section(
-      c.proofTitle,
-      '<div class="split"><div>' +
-        list(c.proof, 'protocol') +
-        para(c.proofHint) +
-        '</div>' +
-        highlighted(c.stage[2], story[0], story[1]) +
-        '</div><p>' +
-        link(inner(2) + '#verify', c.verifyTitle + ' →') +
-        '</p>',
-      'verify'
-    );
-    const operate = section(
-      c.operateTitle,
-      '<p>' +
-        link(inner(2) + '#operate', c.labels[2]) +
-        ' · ' +
-        link(latest, isZh ? 'GitHub 正式发布' : 'GitHub releases') +
-        ' · ' +
-        link(inner(6), c.evaluation.suite) +
-        '</p>',
-      'operate'
-    );
-    const limits = section(c.limitsTitle, para(c.limits), 'limits');
-    return [hero, productMatrix(lang, i) + home + proof + operate + limits];
+    const community = '<section class="community" id="operate"><div><div class="eyebrow">Fundlix</div>' +
+      heading(isZh ? '一起建设 Fundlix' : 'Build with us') + '</div><div class="actions">' +
+      link(repository + '/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22',
+        isZh ? '参与贡献 ↗' : 'Contribute ↗', 'button primary') +
+      link('https://www.npmjs.com/org/fundlix', 'npm ↗') + link(latest, isZh ? '版本发布 ↗' : 'Releases ↗') +
+      link(tech(lang), c.techSite + ' ↗') + '</div></section>';
+    return [
+      welcome(lang, c, inner, parentPrefix(lang, i), repository, link),
+      scenarios(lang, inner(2)) + ecosystem(lang, inner, link) + community +
+        '<div class="fine" id="limits">' + text(c.limits) + ' ' + link(overviewName, overviewLabel(lang)) + '</div>'
+    ];
   }
 
   if (i === 1) {
@@ -403,7 +471,11 @@ function pageContent(lang, i) {
     const label = isZh ? '看官方步骤' : 'See the official guide';
     return [
       intro(c, i),
-      productMatrix(lang, i) + section(
+      '<div class="actions product-demo">' +
+        link(inner(2) + '#ivv-disclosure', isZh ? '跟随引用看原表 →' : 'Trace a fee to its source →', 'button primary') +
+        link(repository + '/blob/main/docs/assets/fundlix-report-readback.gif',
+          isZh ? '播放工作台报告演示 ↗' : 'Watch the report walkthrough ↗', 'button') + '</div>' +
+      section(
         c.currentTitle,
         cols(
           c.features.map(([title, detail], j) =>
@@ -430,7 +502,7 @@ function pageContent(lang, i) {
             link(inner(5), c.suite.eval) +
             '</p>',
           'developer-suite'
-        )
+        ) + productMatrix(lang, i)
     ];
   }
 
@@ -448,19 +520,16 @@ function pageContent(lang, i) {
       '<nav class="jump" aria-label="' +
       esc(isZh ? '本页目录' : 'On this page') +
       '">' +
-      [ivvRoute, 'try', 'verify', 'operate', 'limits']
-        .map((id, j) =>
-          link(
-            '#' + id,
-            [
-              isZh ? '免安装体验' : 'No-setup demo',
-              c.trialTitle,
-              c.verifyTitle,
-              c.operateTitle,
-              c.limitsTitle
-            ][j]
-          )
-        )
+      [
+        [trialRoute, isZh ? '免安装体验' : 'No-setup demos'],
+        [ivvRoute, isZh ? 'IVV 费率示例' : 'IVV fee example'],
+        ['retirement', isZh ? '停存一年' : 'Pause saving'],
+        ['try', c.trialTitle],
+        ['verify', c.verifyTitle],
+        ['operate', c.operateTitle],
+        ['limits', c.limitsTitle]
+      ]
+        .map(([id, label]) => link('#' + id, label))
         .join('') +
       '</nav>';
     const localhost = link('http://127.0.0.1:19876', '127.0.0.1:19876');
@@ -480,7 +549,9 @@ function pageContent(lang, i) {
     return [
       intro(c, i),
       links +
+        browserTrials(lang) +
         ivvExample(lang) +
+        retirementExample(lang, local(lang, i, isZh ? 'en' : 'zh', i)) +
         section(
           c.trialTitle,
           cols([
@@ -551,8 +622,9 @@ function pageContent(lang, i) {
         )
       ) +
         section(
-          isZh ? '一个计划支持的例子' : 'One scenario we want to support',
-          highlighted(c.stage[2], story[0], story[1])
+          isZh ? '现在就能复算的案例' : 'A scenario you can check today',
+          highlighted(c.stage[0], story[0], story[1]) +
+          '<p>' + link(inner(2) + '#retirement', isZh ? '对比储蓄方案 →' : 'Compare savings plans →') + '</p>'
         )
     ];
   }
@@ -562,7 +634,8 @@ function pageContent(lang, i) {
     const cliGuide = isZh ? 'docs/cli.zh-CN.md' : 'docs/cli.md';
     const savedReports = isZh ? '直接评测-fundlix-cli-运行结果' : 'score-a-fundlix-cli-report';
     return [
-      intro(c, i),
+      experiment(lang, c, evalRepository, evalRevision),
+      casebook(lang, evalRepository, evalRevision) +
       section(
         e.demoTitle,
         para(e.demoDetail) +
@@ -603,15 +676,27 @@ function pageContent(lang, i) {
 
   if (i === 6) {
     const s = c.suite;
-    const modules = s.groups.map(([title, detail, names]) =>
-      card(title, detail, '<ul>' + names.map((name) => '<li>' +
-        link(suiteRepository + '/blob/main/skills/aes-' + name + '/SKILL.md', name) + '</li>').join('') + '</ul>')
+    const moduleNotes = isZh
+      ? ['问清需求中的关键取舍', '确认接口归属与边界', '排出优先级和负责人', '核对任务与验收文件', '按规格审查代码', '记录决策与依据', '找出受影响的文档', '识别能力与证据缺口', '交接进度和下一步']
+      : ['Clarify tradeoffs', 'Define interface ownership', 'Prioritize and assign', 'Link tasks to evidence', 'Review against the spec', 'Capture decisions', 'Locate affected docs', 'Find evidence gaps', 'Hand off the next step'];
+    const modules = s.groups.map(([title, , names], phase) =>
+      '<article class="card"><small>0' + (phase + 1) + '</small><h3>' + text(title) +
+      '</h3>' + names.map((name, j) => '<p>' + link(suiteRepository + '/blob/main/skills/aes-' +
+        name + '/SKILL.md', name + ' ↗') + '<br>' + text(moduleNotes[phase * 3 + j]) + '</p>').join('') + '</article>'
     );
     return [
       suiteIntro(c),
+      section(s.choose, cols(modules, true) + '<p class="actions">' +
+        link('#quick-demo', s.start + ' →', 'button primary') +
+        link(suiteRepository, s.github) + link(tech(lang, 'agent-engineering-suite'), s.explain) +
+        '</p>', 'module-guide') +
+      section(s.scenarios, para(s.setup) + suiteExamples(s), 'suite-commands') +
       section(
         s.demo,
-        para(s.requirements) +
+        code('npx @fundlix/suite@' + packages.suite + ' demo') +
+          para(isZh ? '在 Node 22、24 或 26.11.1–26.x 中运行。首次下载需要联网。也可以从源码试用。' :
+            'Use Node 22, 24 or 26.11.1–26.x. The first download needs network access. Alternatively, use the source checkout.') +
+          para(s.requirements) +
           code(
             'git clone ' + suiteRepository + '.git\n' +
             'cd agent-engineering-suite\n' +
@@ -626,18 +711,11 @@ function pageContent(lang, i) {
           ].join('\n')) + para(s.failure) + '</details>',
         'quick-demo'
       ) +
-        section(s.scenarios, para(s.setup) + suiteExamples(s), 'suite-commands') +
         section(s.example, para(s.lesson) + para(s.scores) +
           code('node bin/agent-engineering-suite.mjs release examples/release-evidence/fundlix-1.4.4.json') +
           '<p class="actions">' + link(repository + '/releases/tag/v1.4.4', s.receipt) +
           link(suiteRepository + '/blob/main/examples/release-evidence/fundlix-1.4.4.json', s.caseLink) +
           '</p>', 'release-example') +
-        section(s.choose, cols(modules, true) + '<p class="actions">' +
-          link(suiteRepository, s.github, 'button primary') +
-          link(tech(lang, 'agent-engineering-suite'), s.explain, 'button') +
-          '</p>',
-          'module-guide'
-        ) +
         section(s.roadmap, para(s.next) + '<p class="actions">' +
           link(suiteRepository + '/tree/main/examples/contribution-availability', s.claims) +
           link(suiteRepository + '/tree/main/examples/review-wait', s.wait) + '</p><p class="actions">' +
@@ -742,18 +820,16 @@ function render(lang, i) {
   const c = copy[lang];
   const other = lang === 'zh' ? 'en' : 'zh';
   const p = parentPrefix(lang, i);
-  const menu = navOrder
-    .map(
-      (j) =>
-        '<a href="' +
-        esc(local(lang, i, lang, j)) +
-        '"' +
-        (i === j ? ' aria-current="page"' : '') +
-        '>' +
-        text(c.labels[j]) +
-        '</a>'
-    )
-    .join('');
+  const zh = lang === 'zh';
+  const tab = j => '<a href="' + esc(local(lang, i, lang, j)) + '"' +
+    (i === j ? ' aria-current="page"' : '') + '>' + text(c.labels[j]) + '</a>';
+  const group = (id, label, tabs) =>
+    '<button type="button" popovertarget="' + id + '"' +
+    (tabs.includes(i) ? ' class="active"' : '') + '>' + label + '</button>' +
+    '<div popover id="' + id + '">' + tabs.map(tab).join('') + '</div>';
+  const menu = group('products', zh ? '产品' : 'Product', [0, 1]) +
+    group('developers', zh ? '开发者' : 'Developers', [7, 5, 6]) +
+    [2, 4, 3].map(tab).join('');
   const [hero, main] = pageContent(lang, i);
   return [
     '<!doctype html>',
@@ -768,7 +844,9 @@ function render(lang, i) {
       '"><img src="' +
       p +
       'assets/fundlix-logo.svg" alt="Fundlix" width="405" height="120"></a>',
-    '<nav class="nav" aria-label="' + esc(c.nav) + '">' + menu + '</nav>',
+    '<label class="menu-toggle"><input type="checkbox" aria-controls="main-nav">' +
+      (zh ? '菜单' : 'Menu') + '</label>',
+    '<nav class="nav" id="main-nav" aria-label="' + esc(c.nav) + '">' + menu + '</nav>',
     '<div class="utilities"><a href="' +
       esc(local(lang, i, other, i)) +
       '" lang="' +
@@ -779,6 +857,7 @@ function render(lang, i) {
       text(c.switch) +
       '</a>' +
       link(repository, c.github) +
+      link(i === 0 ? '#investing-questions' : local(lang, i, lang, 2) + '#' + trialRoute, zh ? '开始体验 →' : 'Try Fundlix →', 'button primary') +
       '</div></div></header>',
     '<main id="content">' + hero + '<div class="shell sections">' + main + '</div></main>',
     '<footer class="foot"><div class="shell"><span>' +

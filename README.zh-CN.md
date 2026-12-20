@@ -23,12 +23,21 @@
   <img src="docs/assets/fundlix-report-readback.gif" alt="合成财报的三个步骤：打开报告、核对引用的原始 PDF 页、重新打开原报告" width="900" />
 </picture>
 
+## Fundlix 的四个工具
+
+| 工具 | 能帮你做什么 | 从哪开始 |
+| --- | --- | --- |
+| **Fundlix Agent / CLI** | 从一个投研问题出发，核对报告里的引用，之后还能打开同一份报告。 | [CLI 使用指南](packages/cli/README.md) |
+| **Fundlix Data** | 读取带日期、来源和单位的金融数据。标准安装已包含，也可以单独使用。 | [Data 使用指南](https://github.com/hpoenixf/fundlix-data/blob/main/README.zh-CN.md) |
+| **Fundlix Eval** | 直接给保存的原答评分，不用重新提问。规则判不了的情况，可以另做模型评审或人工复核。 | [Eval 使用指南](https://github.com/hpoenixf/fundlix-eval/blob/main/README.zh-CN.md) |
+| **Agent Engineering Suite** | 检查研发任务有没有关联验收证据。检查的是结构，不替代对答案质量的判断。 | [Suite 使用指南](https://github.com/hpoenixf/agent-engineering-suite/blob/main/README.zh-CN.md) |
+
 <a id="quickstart"></a>
 ## 快速运行 · Quickstart
 
 离线 CLI 可用 **Node.js 22.23.2 至 22.x**、**24.12.0 至 24.x**（均已在 Linux 验证）或 **26.15.1 至 26.x**，并需要 npm。安装依赖后，示例不需要模型密钥。Node 22 和 24 仅用于离线 CLI。自托管、账号安装等其他路径请使用已修复的 Node 26；[可复现发布构建](scripts/deploy/build-open-release.sh)和可选的[固定代理网络配置](src/web/platform-profile.mts)固定使用 **26.15.1**。
 
-以下是 POSIX shell 示例：
+在空目录运行 `npx --yes @fundlix/cli@1.9.0 demo` 即可试用[独立 CLI](packages/cli/README.md)。四份合成示例报告会保存在当前目录的 `runs/` 下。从源码运行时，可以使用下面的 POSIX shell 命令。
 
 ```sh
 # main 是持续演进的开发分支；复现固定版本时使用对应 Release tag
@@ -39,7 +48,7 @@ npm run build
 npm run agent -- --case document-compare
 ```
 
-安装时会自动带上 Fundlix Data。运行 `npm run data` 即可离线查看 ETF 样例，也可以[切换自己的数据源](docs/fund-data.md)。
+运行 `npm run data` 即可离线查看 ETF 样例，也可以[切换自己的数据源](docs/fund-data.md)。
 
 **看一份报告，不只看截图。** 这段演示用的是从合成财报实际生成的 HTML 报告。打开生成的报告后，可以从引用跳到随包 PDF 的原始页。[复现这份财报报告](docs/financial-report.md#先跑完整用户路径)。
 
@@ -64,7 +73,7 @@ npm run agent -- --case document-compare
 <a id="module-map"></a>
 ## 现在有哪些模块，做到哪了？
 
-**审阅版本: v1.5.0** · [模块、源码与证据](docs/module-status.zh-CN.md) · [交互地图](https://hpoenixf.com/eff-agent-article/open-etf-agent#module-map) · [完整矩阵](docs/assets/module-map.zh-CN.svg) · [六层文章原文](https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md) · [各版验证](docs/verification/README.md)
+**审阅版本: v2.0.2** · [模块、源码与证据](docs/module-status.zh-CN.md) · [交互地图](https://hpoenixf.com/eff-agent-article/open-etf-agent#module-map) · [完整矩阵](docs/assets/module-map.zh-CN.svg) · [六层文章原文](https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md) · [各版验证](docs/verification/README.md)
 
 六层图展示公开实现范围，并非功能完成率。
 <!-- module-map:end -->
@@ -75,9 +84,9 @@ npm run agent -- --case document-compare
 
 **最近三个 GitHub 正式发布**
 
-- **[v1.5.0](https://github.com/hpoenixf/fundlix/releases/tag/v1.5.0) · 研究回放与按需接入公开数据。** [范围与验收](docs/handoffs/v1.5.0-release-preflight.md)
-- **[v1.4.4](https://github.com/hpoenixf/fundlix/releases/tag/v1.4.4) · 修复 Docker Compose 打包。** 恢复成品镜像中的可选 Data Bridge。[PR #543](https://github.com/hpoenixf/fundlix/pull/543)
-- **[v1.4.3](https://github.com/hpoenixf/fundlix/releases/tag/v1.4.3) · 可选 CLI 凭据与数据连接器。** [范围与预发验收](docs/handoffs/v1.4.3-release-preflight.md)
+- **[v2.0.2](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.2) · 增加不依赖 Go 的 Owner 工具入口和可选账户安装器。** [范围与验收](docs/handoffs/v2.0.2-release-preflight.md)
+- **[v2.0.1](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.1) · 安装前验包，安装后核对版本与摘要。** [范围与验收](docs/handoffs/v2.0.1-release-preflight.md)
+- **[v2.0.0](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.0) · 比较职业暂停与持续储蓄的养老缺口。** [范围与验收](docs/handoffs/v2.0.0-release-preflight.md)
 
 上述发布指 GitHub 开源项目；托管预发和正式环境单独升级。
 

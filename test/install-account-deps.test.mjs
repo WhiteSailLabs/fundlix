@@ -33,11 +33,11 @@ function fixtureLock(url = canonical) {
     }
   });
 }
-async function setup(t, withFiles = true) {
+async function setup(t, withFiles = true, built = false) {
   await mkdir('test-output', { recursive: true });
   const root = await mkdtemp(resolve('test-output/install-account-deps-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const sidecar = join(root, 'tooling', 'account-auth-runtime');
+  const sidecar = join(root, ...(built ? ['dist'] : []), 'tooling', 'account-auth-runtime');
   await mkdir(join(root, 'node_modules'));
   let count = 0,
     configDir;
@@ -64,6 +64,7 @@ async function setup(t, withFiles = true) {
     await writeFile(join(sidecar, 'package-lock.json'), data);
     return {
       projectRoot: root,
+      built,
       expectedManifestSha: hash(JSON.stringify(manifest)),
       expectedLockSha: hash(data),
       expectedPackages: 1,
@@ -146,4 +147,27 @@ test('npm failure leaves no app binding', async (t) => {
     })
   );
   await assert.rejects(lstat(join(f.root, 'node_modules', 'better-auth')), { code: 'ENOENT' });
+});
+
+test('an explicitly installed archive resolves its own locked sidecar from the built layout', async (t) => {
+  const f = await setup(t, true, true);
+  await assert.rejects(installAccountDeps({ ...f.options, built: false }), {
+    code: 'ACCOUNT_INSTALL_INPUT_UNAVAILABLE'
+  });
+  assert.equal(f.count(), 0);
+  await installAccountDeps(f.options);
+  assert.equal(
+    await readlink(join(f.root, 'node_modules', 'better-auth')),
+    '../dist/tooling/account-auth-runtime/node_modules/better-auth'
+  );
+  const child = spawnSync(
+    process.execPath,
+    ['--input-type=module', '-e', 'console.log(import.meta.resolve("better-auth"));'],
+    { cwd: join(f.root, 'dist'), encoding: 'utf8', env: {} }
+  );
+  assert.equal(child.status, 0, child.stderr);
+  assert.match(
+    child.stdout,
+    /\/dist\/tooling\/account-auth-runtime\/node_modules\/better-auth\/dist\/index\.mjs/
+  );
 });
