@@ -3,7 +3,10 @@ import type {
   RecentContextProjector
 } from '../recent-context/dispatch.mts';
 import type { DailyOpenAIBinding } from '../gui-host/daily-openai-permit.mts';
-import type { OpenAIResponsesUsageDiagnostic } from '../providers/openai-responses.mts';
+import type {
+  OpenAIResponsesUsageDiagnostic,
+  OWNER_OPENAI_PRIMARY_PROFILE
+} from '../providers/openai-responses.mts';
 import type { Gateway as RuntimeGateway } from '../runtime/contracts.mts';
 export type ProjectRef = { projectDir: string };
 export type TaskRef = ProjectRef & { runId: string };
@@ -84,7 +87,8 @@ export type ProjectConfig = {
     | 'text-only-pinned@1'
     | 'text-only-astra@1'
     | 'text-only-comparison@1'
-    | 'astra-public-sofr@1';
+    | 'astra-public-sofr@1'
+    | typeof OWNER_OPENAI_PRIMARY_PROFILE;
   publicSofrDate?: string;
   ownerOpenAIResponses?: SecretNames;
   ownerGeminiFree?: SecretNames;
@@ -195,6 +199,7 @@ export type MemoryIntent = ProjectRef & {
 export type Controls = {
   gateway?: Gateway;
   apiKey?: string;
+  expectedLiveConfigSha256?: string;
   openAIKey?: string;
   geminiFreeKey?: string;
   goHealth?: { outage(signal?: AbortSignal): Promise<boolean>; observe(fact: unknown): void };

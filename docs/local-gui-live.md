@@ -94,6 +94,38 @@ PDF parsing, physical page numbers, citations and the stored report stay local a
 
 Each model request has a separate output cap. Provider calls still require confirmation and use the same Project admission and original report readback. A Project ledger is not an account-wide spend limit. The automated examples use deterministic provider transports, not live-provider qualification.
 
+## Direct OpenAI in the authenticated Owner Workbench
+
+Use the independent native Responses route when OpenAI is the only provider for this Owner. This is not `openAIBackup` or `chatFirstHop`. Neither the authenticated Web handler nor its scheduled worker needs or reads `ETF_GUI_PROVIDER_KEY`. An absent `ETF_OPENAI_API_KEY` fails closed; no alternate provider, offline demo, or automatic retry is selected. Inject the correct environment-specific OpenAI credential through the existing operator secret store.
+
+```json
+{
+  "ownerOpenAIPrimary": "owner-openai-tools@1",
+  "gateway": {
+    "protocol": "responses",
+    "provider": "openai-direct",
+    "endpoint": "https://api.openai.com/v1/responses",
+    "model": "gpt-6.1-terra",
+    "apiKeyEnv": "ETF_OPENAI_API_KEY",
+    "maxOutputTokens": 1024
+  },
+  "limits": { "model": 4, "maxRounds": 4, "timeoutMs": 120000 }
+}
+```
+
+This profile requires the existing authenticated Owner mount with a verified `expectedExistingProjectId`, or one scheduled worker with that exact already provisioned PostgreSQL Project. It cannot start a loopback or combined Workspace. Use the existing host's authority to resolve and select the Project. The worker receives the already validated UUID through the trusted launcher:
+
+```sh
+node dist/src/gui-cli.mjs --project "$PROJECT_DIR" --live-config "$LIVE_CONFIG" \
+  --role scheduled-worker --existing-project-id "$PROJECT_ID"
+```
+
+Provision and qualify a separate Project before attaching it; Workbench/Worker startup does not create a Project or switch a persisted Go identity. For a confirmed new, empty PostgreSQL Project, use the existing [Daily Watch initialization](hosted-project-postgres.md#daily-watch-and-digest-cutover) once, not an empty replacement for a prior watch ledger. The generic Project configuration update cannot migrate existing Go to or from this profile. Keep the original configuration and qualified PostgreSQL checkpoints, task IDs, and outboxes for historical readback; do not retry old work with a new provider key. Real replacement requires an independently verified deployed owner login, current Project digest, one scheduler and original saved outputs, plus provider/tool acceptance on that exact deployment.
+
+The fixed general-tool route in this profile supports the registered Responses model in the example. A successfully qualified Astra text or specialized public-data run is not evidence of general Owner tools; Astra on this configuration is rejected without substituting the example model. Local attachments and unrelated provider/fallback options are not in scope. An explicit existing `connectivity` allowlist can still attach supported Owner read tools without granting new authority. The standard research `run submit` / `run work` path uses the frozen native response binding with explicit provider, data and cost approval; the one-call `run ask` profile remains text-only. Use Daily Watch, not generic `schedule run-due`, for this worker profile.
+
+The optional metadata-only check `node dist/src/gui-host/owner-openai-preflight.mts PLAN.json EXISTING_BINDING.json` compares an operator plan against a separately verified Owner binding. See [the plan contract](operations/owner-openai-preflight.md). Its success is not authentication, running health, or a deployment.
+
 ## OpenCode Go profile for the account owner
 
 The [official Go guide](https://opencode.ai/docs/console/go/#where-can-i-use-it) documents coding-agent traffic and the direct API. The account owner must first verify eligibility for the intended workload and model, region, allowance, and Extra Usage setting. This local profile does not establish provider approval; it does not pool a subscription or serve other users. Do not disguise research as coding or route around an account, region or provider refusal.

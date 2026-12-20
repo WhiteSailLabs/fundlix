@@ -1,5 +1,8 @@
 import { PROFILE as PUBLIC_SOFR_PROFILE, isSofrDate } from '../data/public-sofr-profile.mjs';
-import { openAIResponsesCredential } from '../providers/openai-responses.mts';
+import {
+  openAIResponsesCredential,
+  OWNER_OPENAI_PRIMARY_PROFILE
+} from '../providers/openai-responses.mts';
 import { validateResearchConfig } from '../research-project/project.mts';
 import {
   directDeepSeekProfile,
@@ -29,6 +32,7 @@ export function prepareGuiLiveConfig(input: unknown, env: NodeJS.ProcessEnv) {
       'reasoningEffortProfile',
       'goMimoFallback',
       'openAIBackup',
+      'ownerOpenAIPrimary',
       'chatFirstHop',
       'geminiFreeBackup'
     ]) ||
@@ -45,6 +49,14 @@ export function prepareGuiLiveConfig(input: unknown, env: NodeJS.ProcessEnv) {
     !Object.hasOwn(input.limits, 'model')
   )
     fail('GUI_LIVE_CONFIG_INVALID');
+  const primaryOwner = Object.hasOwn(input, 'ownerOpenAIPrimary');
+  if (
+    primaryOwner &&
+    (input.ownerOpenAIPrimary !== OWNER_OPENAI_PRIMARY_PROFILE ||
+      !shape(input, ['gateway', 'limits', 'ownerOpenAIPrimary', 'connectivity']) ||
+      input.gateway.protocol !== 'responses')
+  )
+    fail('GUI_OWNER_OPENAI_PRIMARY_CONFIG_INVALID');
   // A sourced PDF turn is not a freeform profile. No connectivity, backups
   // or owner-specific options may be inherited from another launch file.
   const pdfEvidence = Object.hasOwn(input, 'pdfEvidence');
@@ -68,7 +80,7 @@ export function prepareGuiLiveConfig(input: unknown, env: NodeJS.ProcessEnv) {
   const responses = input.gateway.protocol === 'responses';
   if (
     responses
-      ? !pdfEvidence && !publicSofr
+      ? !pdfEvidence && !publicSofr && !primaryOwner
       : Object.hasOwn(input.gateway, 'protocol') || Object.hasOwn(input.gateway, 'maxOutputTokens')
   )
     fail('GUI_LIVE_CONFIG_INVALID');
@@ -82,6 +94,7 @@ export function prepareGuiLiveConfig(input: unknown, env: NodeJS.ProcessEnv) {
     capabilities: pdfEvidence ? ['report', 'pdf'] : ['report'],
     contextBytes: 1048576,
     limits: input.limits,
+    ...(primaryOwner ? { openAIResponsesProfile: OWNER_OPENAI_PRIMARY_PROFILE } : {}),
     ...(publicSofr && shape(input.publicSofr, ['profile', 'requestedOn'])
       ? {
           openAIResponsesProfile: PUBLIC_SOFR_PROFILE,

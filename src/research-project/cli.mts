@@ -5,7 +5,10 @@ import type {
   ProjectConfig,
   SubmitTask
 } from './contracts.mts';
-import type { OpenAIResponsesUsageDiagnostic } from '../providers/openai-responses.mts';
+import {
+  OWNER_OPENAI_PRIMARY_PROFILE,
+  type OpenAIResponsesUsageDiagnostic
+} from '../providers/openai-responses.mts';
 import { readProviderKey, type KeyInput } from '../providers/byok-input.mts';
 
 type Sink = { write(text: string): unknown };
@@ -33,6 +36,7 @@ import {
   createResearchProject,
   updateResearchProject,
   inspectResearchProject,
+  liveCredentialBinding,
   isOpenAITextOnly,
   readProjectJson,
   submitResearchTask,
@@ -726,6 +730,9 @@ export async function runResearchCli(
       return 0;
     }
     if (command === 'schedule run-due') {
+      const owner = await inspectResearchProject({ projectDir });
+      if (owner.config.openAIResponsesProfile === OWNER_OPENAI_PRIMARY_PROFILE)
+        fail('PROJECT_OWNER_OPENAI_DAILY_WORKER_REQUIRED');
       const host = new AbortController(),
         stop = () => host.abort();
       signals.on('SIGINT', stop);
@@ -1059,6 +1066,7 @@ export async function runResearchCli(
       const definition = ask ? null : (await inspectResearchTask({ projectDir, runId })).definition;
       const config = project?.config ?? definition?.config;
       if (config?.gateway.mode !== 'live') fail('CLI_LIVE_WORK_REQUIRED');
+      const expectedLiveConfigSha256 = await liveCredentialBinding(projectDir, config);
       if (
         ask &&
         (config.gateway.protocol !== 'responses' ||
@@ -1115,6 +1123,7 @@ export async function runResearchCli(
           projectDir,
           runId,
           apiKey: secret,
+          expectedLiveConfigSha256,
           hostSignal: host.signal,
           ...(diagnostics
             ? {
