@@ -1,12 +1,20 @@
 # Diagnose an Open ETF Agent installation
 
-Run the standalone command from the checked-out release. Use the same account and Node executable as your launcher for a meaningful directory permission and Runtime check.
+Run the standalone command from the checked-out release or verified Linux installation. Use the same account and Node executable as your launcher for a meaningful directory permission and Runtime check.
 
 ```sh
 node src/deploy-doctor-cli.mjs --project ./local-project
 node src/deploy-doctor-cli.mjs --json --project ./local-project --port 8787 --expect-node 26.15.1
 node src/deploy-doctor-cli.mjs --mode live --project ./local-project --live-config ./live-launch.json
 ```
+
+For a Linux archive installation, use the shipped entry instead. It selects its own installation; pass `--root` only to check a different directory.
+
+```sh
+node "$RELEASE_DIR/dist/src/deploy-doctor-cli.mjs" --json --expect-node 26.15.1
+```
+
+The archive check uses the package launch entries, the compiled Workspace file, and the exact dependency lock recorded in the local build receipt. It does not authenticate the archive or replace the installer checksum.
 
 The five checks distinguish the installation and its direct dependencies, the supported Node range and optional expected versions, launch config, directory access, and the local listener. The installed app version is read from its package manifest. The existing HTTP listener exposes no running version to this check. A responding homepage only establishes that the local listener can serve its application route.
 
