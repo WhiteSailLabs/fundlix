@@ -39,13 +39,17 @@ export function checkedRetirement(input, normal, paused) {
   return { a, b, difference: Number(b.gapCents) - Number(a.gapCents) };
 }
 let example;
-export function retirementExample(lang, peer) {
+export function savingsComparison() {
   example ??= checkedRetirement(
     [reference.assumptions, household],
     run([]),
     run(['--pause-first-year'])
   );
-  const { a, b, difference } = example;
+  return example;
+}
+
+export function retirementExample(lang, peer) {
+  const { a, b, difference } = savingsComparison();
   const zh = lang === 'zh';
   const label = (cn, en) => (zh ? cn : en);
   const money = (cents) =>

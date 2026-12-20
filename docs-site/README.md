@@ -31,13 +31,24 @@ stays under /fundlix/zh-CN/. Stop the server with Ctrl+C when done; the temporar
 directory can then be removed. Canonical URLs and the sitemap still identify the
 production site. This recipe serves a local copy only; it does not publish anything.
 
-Change localized copy in content.mjs and shared layout/SEO in build.mjs, regenerate the public HTML and sitemap, then submit both sources and the outputs in the same pull request. Keep the roadmap and pilot claims distinct from release-backed product functionality. Link to the repository's current Node.js requirements rather than maintaining a second copy. Existing home section anchors remain stable.
+Change localized copy in content.mjs, interactive sections in showcase.mjs and shared layout/SEO in build.mjs, regenerate the public HTML and sitemap, then submit both sources and the outputs in the same pull request. Keep the roadmap and pilot claims distinct from release-backed product functionality. Link to the repository's current Node.js requirements rather than maintaining a second copy. Existing home section anchors remain stable.
 
 ## Publishing contract
 
 Fundlix owns the source. The existing canonical host checks out a reviewed Fundlix commit and verifies the explicit public file allowlist and SHA-256 values before copying to /fundlix/. The authoring files never ship in the public directory. Do not publish a competing site or change DNS to ship docs. Product docs publication does not deploy the application.
 
-This tree has 22 public files, including four new Eval and Suite pages. When publishing this revision, the host must recognize both new routes in each language in its explicit allowlist and verify them on the canonical domain. Do not change the host pin before the Fundlix source is merged and reviewed. The Suite link is a local demo, not an npm registry release or application deployment.
+This tree has 22 public files. Keep both languages in the host allowlist and verify them on the canonical domain after deployment. Update the host pin only after the Fundlix source is reviewed and merged. The Suite demo runs locally from the published package.
+
+## Interactive sections
+
+Both languages use native controls, inline SVG and the existing docs.css file. No third-party scripts, browser API keys or new public assets are needed.
+
+- Open the product and developer menus. Check keyboard navigation and Escape. At 390px use the Menu control to reach all eight pages.
+- Switch the home chart between return and drawdown. Both paths finish at +20%. At the four checkpoints the largest declines are 10% and 20%. Open the data link to see the synthetic inputs.
+- Switch among the four scenarios and follow each link. The paused saving comparison reuses the CLI result in retirement.mjs. The chart and scenario previews illustrate examples. The Product page links to the recorded report walkthrough.
+- On Data, check the full catalog and the no-key, credentials and local filters (8, 3, 4 and 1 rows). Availability follows the [1.3.0 source guide](https://github.com/hpoenixf/fundlix-data/blob/v1.3.0/PROVIDERS.md).
+- Eval separates the [30-case study](https://github.com/hpoenixf/fundlix-eval/tree/v0.5.0/pilot/results) from the [2.0 casebook](https://github.com/hpoenixf/fundlix-eval/blob/v0.5.0/docs/roadmap-2.0.md). Keep the study denominator and missing answers visible.
+- Suite shows nine skills and four local record checks before setup. Verify that the release example stays labeled as fictional.
 
 The mascot and logo under public/assets are exact byte copies of the approved files from docs/assets/brand. Match the approved files after brand changes, and update the host's pinned asset hashes deliberately. Open Graph uses the existing 1254×1254 mascot PNG. Search metadata and sitemap point to hpoenixf.com; any robots.txt belongs at the host root, not in this mount.
 
@@ -47,7 +58,7 @@ Layout references: [Actual Budget](https://actualbudget.org/) separates product 
 
 ### Browser trial examples
 
-Five questions link from both homepages to the localized Try page. The benchmark and holdings overlap examples reuse the public synthetic ETF fixtures reproducing +8% versus +3% and 80% overlap with the compare CLI. The three-year drawdown exercise uses explicitly invented checkpoint values, not licensed historical prices or an actual backtest. The same synthetic holdings show why a fictional Nasdaq-100 fund and global equity fund can overlap without claiming any real constituents. The retirement example compares ages 60 and 62 using the existing offline calculator and fixed pension assumptions; the half-year income gap is a hypothetical cash buffer check, not an insurance recommendation. In More examples, the dated fee snapshot points to page 3 of the issuer's product summary on the Shanghai Stock Exchange (510300). It does not equate the two operating fees with all costs. No browser submissions, credentials or live model calls are involved in any of these examples.
+The original five questions and the savings pause example link from both homepages to the localized Try page. The benchmark and holdings overlap examples reuse the public synthetic ETF fixtures reproducing +8% versus +3% and 80% overlap with the compare CLI. The three-year drawdown exercise uses explicitly invented checkpoint values, not licensed historical prices or an actual backtest. The same synthetic holdings show why a fictional Nasdaq-100 fund and global equity fund can overlap without claiming any real constituents. The retirement example compares ages 60 and 62 using the existing offline calculator and fixed pension assumptions; the half-year income gap is a hypothetical cash buffer check, not an insurance recommendation. In More examples, the dated fee snapshot points to page 3 of the issuer's product summary on the Shanghai Stock Exchange (510300). It does not equate the two operating fees with all costs. No browser submissions, credentials or live model calls are involved in any of these examples.
 
 ### Advanced example: IVV disclosure
 

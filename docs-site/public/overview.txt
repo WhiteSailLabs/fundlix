@@ -1,6 +1,6 @@
-Fundlix · Research you can check again.
+Fundlix · Your 24/7 AI family office
 
-Fundlix is a self-hosted workspace for investment and wealth research. Trace a claim to its source and reopen the saved result without doing the work again.
+See where your funds overlap, compare retirement plans and trace each finding back to its source. Run Fundlix on your own machine.
 
 What you should be able to check
 - Open a report from a completed run.
@@ -9,6 +9,7 @@ What you should be able to check
 
 Try investing, retirement and household protection examples right in the browser. No key, account or personal data needed.
 The bundled example uses synthetic data. It does not place trades, access a hosted account or send mail. The result is for research and education, not investment advice.
+What if I pause saving for a year? https://hpoenixf.com/fundlix/try/#retirement
 My fund went up. Why did it lag the index? https://hpoenixf.com/fundlix/try/#fund-vs-benchmark
 How do you compare the CSI 300 and STAR 50 fairly? https://hpoenixf.com/fundlix/try/#csi300-vs-star50
 Do my Nasdaq-100 and global equity funds overlap? https://hpoenixf.com/fundlix/try/#fund-holdings-overlap
@@ -17,14 +18,15 @@ Could my household manage six months if I couldn’t work? https://hpoenixf.com/
 Where is a CSI 300 ETF’s management fee listed? https://hpoenixf.com/fundlix/try/#csi300-etf-fees
 
 The Fundlix ecosystem
-Choose the task you have now; there is no need to install all four. The Fundlix app includes Data by default. Eval and Suite are optional and also work without Fundlix.
+Fundlix includes Data by default. Data, Eval and Suite can each be used independently.
 Fundlix Data · @fundlix/data returns the date, unit and source. Try its offline ETF example: the unit NAV and closing price are different fields.
 Fundlix · Use the workspace to follow a citation, or try @fundlix/cli in a terminal. The CLI demo needs no key; live model research uses your own credentials.
 Fundlix Eval · Give @fundlix/eval a saved answer and a rubric. Its sample shows which checks passed, failed or were not scored; it does not call a model.
 Agent Engineering Suite · @fundlix/suite checks development evidence: for example, did the worker and the web app both update? It does not grade investment research.
 @fundlix/data · 1.3.0 on npm
 npm install --save-exact @fundlix/data@1.3.0
-npm install --save-exact @fundlix/eval@0.4.0
+npm install --save-exact @fundlix/eval@0.5.0
+npx @fundlix/suite@0.2.0 demo
 
 Agent Engineering Suite for developers
 - work · Who edits this file first?
@@ -34,11 +36,11 @@ Agent Engineering Suite for developers
 https://github.com/hpoenixf/agent-engineering-suite
 
 Home: https://hpoenixf.com/fundlix/
-Product: https://hpoenixf.com/fundlix/product/
-Data: https://hpoenixf.com/fundlix/data/
-Eval: https://hpoenixf.com/fundlix/eval/
-Suite: https://hpoenixf.com/fundlix/suite/
-Try it: https://hpoenixf.com/fundlix/try/
+Fundlix Agent: https://hpoenixf.com/fundlix/product/
+Fundlix Data: https://hpoenixf.com/fundlix/data/
+Fundlix Eval: https://hpoenixf.com/fundlix/eval/
+Engineering Suite: https://hpoenixf.com/fundlix/suite/
+Try & docs: https://hpoenixf.com/fundlix/try/
+Articles: https://hpoenixf.com/fundlix/reading/
 Roadmap: https://hpoenixf.com/fundlix/roadmap/
-Reading: https://hpoenixf.com/fundlix/reading/
 GitHub: https://github.com/hpoenixf/fundlix

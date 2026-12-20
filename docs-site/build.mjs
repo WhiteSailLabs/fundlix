@@ -1,3 +1,4 @@
+import { titleBreak, welcome, scenarios, ecosystem, directory, experiment, casebook } from './showcase.mjs';
 import assert from 'node:assert/strict';
 import { retirementExample } from './retirement.mjs';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -65,14 +66,6 @@ const list = (items, cls = '') =>
   items.map((v) => '<li><span>' + text(v) + '</span></li>').join('') +
   '</ol>';
 const code = (s) => '<pre><code>' + text(s) + '</code></pre>';
-const picture = (imgPath, s) =>
-  '<aside class="art"><img src="' +
-  esc(imgPath) +
-  '" alt="' +
-  esc(s) +
-  '" width="1254" height="1254" fetchpriority="high"><span class="art-label">' +
-  text(s) +
-  '</span></aside>';
 const highlighted = (label, title, detail) =>
   '<aside class="highlight"><div class="eyebrow">' +
   text(label) +
@@ -104,6 +97,7 @@ function overview(lang) {
     '',
     c.demoLine,
     c.limits,
+    c.scenario[0] + ' ' + url(lang, 2) + '#retirement',
     ...cases[lang].map(([id, title]) => title + ' ' + url(lang, 2) + '#' + id),
     '',
     matrix[lang].title,
@@ -112,6 +106,7 @@ function overview(lang) {
     '@fundlix/data · ' + matrix[lang].package,
     installPackage('data'),
     installPackage('eval'),
+    'npx @fundlix/suite@' + packages.suite + ' demo',
     '',
     c.suite.title,
     ...c.suite.commands.map(([title], j) => '- ' + suiteTasks[j][0] + ' · ' + title),
@@ -121,24 +116,6 @@ function overview(lang) {
     c.github + ': ' + repository,
     ''
   ].join('\n');
-}
-
-function trialCards(lang, toTrial) {
-  const isZh = lang === 'zh';
-  return section(
-    isZh ? '拿一个投资问题试试' : 'Start with an investing question',
-    para(isZh ? '不用登录、安装或填写持仓。标为合成的例子不是真实收益。' : 'No sign-in, installation or holdings upload. Synthetic examples are not real performance.') +
-      cols(cases[lang].filter(([id]) => id !== feeRoute).map(([id, title, teaser], j) =>
-        card(
-          title,
-          teaser,
-          '<p>' + link(toTrial + '#' + id, isZh ? ['拆开看差在哪', '看两条路径', '算一次重合度', '对照 60 与 62 岁', '算六个月的现金账'][j] + ' →' : ['See what to check', 'Compare the paths', 'Calculate overlap', 'Compare ages 60 and 62', 'Check six months of cash'][j] + ' →') + '</p>',
-          tag(isZh ? '合成样例' : 'Synthetic example')
-        )
-      )) +
-      '<p>' + link(toTrial + '#more-browser-examples', isZh ? '更多例子：查基金费率原表 →' : 'More examples: find fund fees in their original filings →') + '</p>',
-    'investing-questions'
-  );
 }
 
 function trialTable(caption, headers, rows) {
@@ -393,10 +370,16 @@ function dataPage(lang, inner) {
     'npx fundlix-data'
   ];
   return [
-    intro(copy[lang], 7),
+    '<div class="intro"><div class="shell suite-intro"><div><div class="eyebrow">Fundlix Data</div>' +
+      '<h1>' + titleBreak(text(copy[lang].headings[7][0])) + '</h1>' + para(copy[lang].headings[7][1]) +
+      '<div class="actions">' + link('#coverage', zh ? '查看数据覆盖 →' : 'Check coverage →', 'button primary') +
+      link('#install', zh ? '快速接入' : 'Quickstart', 'button') + '</div></div>' + table + '</div></div>',
+    directory(lang, guide, dataRepository, dataRevision) +
     section(m.install, '<div class="split"><div>' + tag(m.package) +
       para(m.installHint) + code(install.join('\n')) + para(m.offline) + '</div>' +
-      '<div>' + table + '<p class="actions">' + link('https://www.npmjs.com/package/@fundlix/data', m.npm, 'button primary') +
+      '<div><h3>' + text(zh ? '命令行、TypeScript 与 MCP' : 'CLI, TypeScript and MCP') + '</h3>' +
+      para(zh ? '从命令行试一个查询，或在项目里接入独立数据包。' : 'Start with the CLI or integrate the library directly.') +
+      '<p class="actions">' + link('https://www.npmjs.com/package/@fundlix/data', m.npm, 'button primary') +
       link(dataRepository, m.github, 'button') +
       link('https://www.npmjs.com/org/fundlix', '@fundlix ↗', 'button') + '</p></div></div>', 'install') +
     section(m.custom, para(m.customHint) +
@@ -428,7 +411,7 @@ function suiteIntro(c) {
   ).join('');
   return '<div class="intro"><div class="shell suite-intro"><div><div class="eyebrow">' +
     text(label) + '</div><h1>' + text(title) + '</h1>' + para(description) +
-    '<div class="actions">' + link('#quick-demo', s.start, 'button primary') +
+    '<div class="actions">' + link('#module-guide', c.language === 'en' ? 'Explore nine skills →' : '探索九个模块 →', 'button primary') +
     link('#suite-commands', s.scenarios, 'button') + '</div></div>' +
     '<aside class="suite-snapshot"><small>' + text(s.snapshot) + '</small><h2>' +
     text(s.question) + '</h2><dl>' + services + '</dl>' + para(s.takeaway) + '</aside></div></div>';
@@ -465,58 +448,17 @@ function pageContent(lang, i) {
 
   if (i === 7) return dataPage(lang, inner);
   if (i === 0) {
-    const [title, description] = c.headings[0];
-    const hero =
-      '<div class="hero"><div class="shell hero-layout"><div><div class="eyebrow">' +
-      text(c.about) +
-      '</div><h1>' +
-      text(title) +
-      '</h1>' +
-      para(description) +
-      '<div class="actions">' +
-      link(inner(2) + '#' + trialRoute, cases[lang][0][1], 'button primary') +
-      link(inner(2) + '#try', c.cta[0], 'button') +
-      link(inner(1), c.cta[1], 'button') +
-      '</div><small>' +
-      text(c.demoLine) +
-      '</small><p>' + link(overviewName, overviewLabel(lang)) + '</p></div>' +
-      picture(parentPrefix(lang, i) + 'assets/xiaoling.png', c.mascot) +
-      '</div></div>';
-    const home = section(
-      c.homeTitle,
-      cols(
-        c.homeChoices.map(([title2, detail, cta], j) =>
-          card(title2, detail, '<p>' + link(inner(j + 1), cta + ' →') + '</p>')
-        ),
-        true
-      ),
-      'try'
-    );
-    const proof = section(
-      c.proofTitle,
-      '<div class="split"><div>' +
-        list(c.proof, 'protocol') +
-        para(c.proofHint) +
-        '</div>' +
-        highlighted(c.stage[2], story[0], story[1]) +
-        '</div><p>' +
-        link(inner(2) + '#verify', c.verifyTitle + ' →') +
-        '</p>',
-      'verify'
-    );
-    const operate = section(
-      c.operateTitle,
-      '<p>' +
-        link(inner(2) + '#operate', c.labels[2]) +
-        ' · ' +
-        link(latest, isZh ? 'GitHub 正式发布' : 'GitHub releases') +
-        ' · ' +
-        link(inner(6), c.evaluation.suite) +
-        '</p>',
-      'operate'
-    );
-    const limits = section(c.limitsTitle, para(c.limits), 'limits');
-    return [hero, trialCards(lang, inner(2)) + productMatrix(lang, i) + home + proof + operate + limits];
+    const community = '<section class="community" id="operate"><div><div class="eyebrow">Fundlix</div>' +
+      heading(isZh ? '一起建设 Fundlix' : 'Build with us') + '</div><div class="actions">' +
+      link(repository + '/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22',
+        isZh ? '参与贡献 ↗' : 'Contribute ↗', 'button primary') +
+      link('https://www.npmjs.com/org/fundlix', 'npm ↗') + link(latest, isZh ? '版本发布 ↗' : 'Releases ↗') +
+      link(tech(lang), c.techSite + ' ↗') + '</div></section>';
+    return [
+      welcome(lang, c, inner, parentPrefix(lang, i), repository, link),
+      scenarios(lang, inner(2)) + ecosystem(lang, inner, link) + community +
+        '<div class="fine" id="limits">' + text(c.limits) + ' ' + link(overviewName, overviewLabel(lang)) + '</div>'
+    ];
   }
 
   if (i === 1) {
@@ -529,7 +471,11 @@ function pageContent(lang, i) {
     const label = isZh ? '看官方步骤' : 'See the official guide';
     return [
       intro(c, i),
-      productMatrix(lang, i) + section(
+      '<div class="actions product-demo">' +
+        link(inner(2) + '#ivv-disclosure', isZh ? '跟随引用看原表 →' : 'Trace a fee to its source →', 'button primary') +
+        link(repository + '/blob/main/docs/assets/fundlix-report-readback.gif',
+          isZh ? '播放工作台报告演示 ↗' : 'Watch the report walkthrough ↗', 'button') + '</div>' +
+      section(
         c.currentTitle,
         cols(
           c.features.map(([title, detail], j) =>
@@ -556,7 +502,7 @@ function pageContent(lang, i) {
             link(inner(5), c.suite.eval) +
             '</p>',
           'developer-suite'
-        )
+        ) + productMatrix(lang, i)
     ];
   }
 
@@ -676,8 +622,9 @@ function pageContent(lang, i) {
         )
       ) +
         section(
-          isZh ? '一个计划支持的例子' : 'One scenario we want to support',
-          highlighted(c.stage[2], story[0], story[1])
+          isZh ? '现在就能复算的案例' : 'A scenario you can check today',
+          highlighted(c.stage[0], story[0], story[1]) +
+          '<p>' + link(inner(2) + '#retirement', isZh ? '对比储蓄方案 →' : 'Compare savings plans →') + '</p>'
         )
     ];
   }
@@ -687,7 +634,8 @@ function pageContent(lang, i) {
     const cliGuide = isZh ? 'docs/cli.zh-CN.md' : 'docs/cli.md';
     const savedReports = isZh ? '直接评测-fundlix-cli-运行结果' : 'score-a-fundlix-cli-report';
     return [
-      intro(c, i),
+      experiment(lang, c, evalRepository, evalRevision),
+      casebook(lang, evalRepository, evalRevision) +
       section(
         e.demoTitle,
         para(e.demoDetail) +
@@ -728,15 +676,27 @@ function pageContent(lang, i) {
 
   if (i === 6) {
     const s = c.suite;
-    const modules = s.groups.map(([title, detail, names]) =>
-      card(title, detail, '<ul>' + names.map((name) => '<li>' +
-        link(suiteRepository + '/blob/main/skills/aes-' + name + '/SKILL.md', name) + '</li>').join('') + '</ul>')
+    const moduleNotes = isZh
+      ? ['问清需求中的关键取舍', '确认接口归属与边界', '排出优先级和负责人', '核对任务与验收文件', '按规格审查代码', '记录决策与依据', '找出受影响的文档', '识别能力与证据缺口', '交接进度和下一步']
+      : ['Clarify tradeoffs', 'Define interface ownership', 'Prioritize and assign', 'Link tasks to evidence', 'Review against the spec', 'Capture decisions', 'Locate affected docs', 'Find evidence gaps', 'Hand off the next step'];
+    const modules = s.groups.map(([title, , names], phase) =>
+      '<article class="card"><small>0' + (phase + 1) + '</small><h3>' + text(title) +
+      '</h3>' + names.map((name, j) => '<p>' + link(suiteRepository + '/blob/main/skills/aes-' +
+        name + '/SKILL.md', name + ' ↗') + '<br>' + text(moduleNotes[phase * 3 + j]) + '</p>').join('') + '</article>'
     );
     return [
       suiteIntro(c),
+      section(s.choose, cols(modules, true) + '<p class="actions">' +
+        link('#quick-demo', s.start + ' →', 'button primary') +
+        link(suiteRepository, s.github) + link(tech(lang, 'agent-engineering-suite'), s.explain) +
+        '</p>', 'module-guide') +
+      section(s.scenarios, para(s.setup) + suiteExamples(s), 'suite-commands') +
       section(
         s.demo,
-        para(s.requirements) +
+        code('npx @fundlix/suite@' + packages.suite + ' demo') +
+          para(isZh ? '在 Node 22、24 或 26.11.1–26.x 中运行。首次下载需要联网。也可以从源码试用。' :
+            'Use Node 22, 24 or 26.11.1–26.x. The first download needs network access. Alternatively, use the source checkout.') +
+          para(s.requirements) +
           code(
             'git clone ' + suiteRepository + '.git\n' +
             'cd agent-engineering-suite\n' +
@@ -751,18 +711,11 @@ function pageContent(lang, i) {
           ].join('\n')) + para(s.failure) + '</details>',
         'quick-demo'
       ) +
-        section(s.scenarios, para(s.setup) + suiteExamples(s), 'suite-commands') +
         section(s.example, para(s.lesson) + para(s.scores) +
           code('node bin/agent-engineering-suite.mjs release examples/release-evidence/fundlix-1.4.4.json') +
           '<p class="actions">' + link(repository + '/releases/tag/v1.4.4', s.receipt) +
           link(suiteRepository + '/blob/main/examples/release-evidence/fundlix-1.4.4.json', s.caseLink) +
           '</p>', 'release-example') +
-        section(s.choose, cols(modules, true) + '<p class="actions">' +
-          link(suiteRepository, s.github, 'button primary') +
-          link(tech(lang, 'agent-engineering-suite'), s.explain, 'button') +
-          '</p>',
-          'module-guide'
-        ) +
         section(s.roadmap, para(s.next) + '<p class="actions">' +
           link(suiteRepository + '/tree/main/examples/contribution-availability', s.claims) +
           link(suiteRepository + '/tree/main/examples/review-wait', s.wait) + '</p><p class="actions">' +
@@ -867,18 +820,16 @@ function render(lang, i) {
   const c = copy[lang];
   const other = lang === 'zh' ? 'en' : 'zh';
   const p = parentPrefix(lang, i);
-  const menu = navOrder
-    .map(
-      (j) =>
-        '<a href="' +
-        esc(local(lang, i, lang, j)) +
-        '"' +
-        (i === j ? ' aria-current="page"' : '') +
-        '>' +
-        text(c.labels[j]) +
-        '</a>'
-    )
-    .join('');
+  const zh = lang === 'zh';
+  const tab = j => '<a href="' + esc(local(lang, i, lang, j)) + '"' +
+    (i === j ? ' aria-current="page"' : '') + '>' + text(c.labels[j]) + '</a>';
+  const group = (id, label, tabs) =>
+    '<button type="button" popovertarget="' + id + '"' +
+    (tabs.includes(i) ? ' class="active"' : '') + '>' + label + '</button>' +
+    '<div popover id="' + id + '">' + tabs.map(tab).join('') + '</div>';
+  const menu = group('products', zh ? '产品' : 'Product', [0, 1]) +
+    group('developers', zh ? '开发者' : 'Developers', [7, 5, 6]) +
+    [2, 4, 3].map(tab).join('');
   const [hero, main] = pageContent(lang, i);
   return [
     '<!doctype html>',
@@ -893,7 +844,9 @@ function render(lang, i) {
       '"><img src="' +
       p +
       'assets/fundlix-logo.svg" alt="Fundlix" width="405" height="120"></a>',
-    '<nav class="nav" aria-label="' + esc(c.nav) + '">' + menu + '</nav>',
+    '<label class="menu-toggle"><input type="checkbox" aria-controls="main-nav">' +
+      (zh ? '菜单' : 'Menu') + '</label>',
+    '<nav class="nav" id="main-nav" aria-label="' + esc(c.nav) + '">' + menu + '</nav>',
     '<div class="utilities"><a href="' +
       esc(local(lang, i, other, i)) +
       '" lang="' +
@@ -904,6 +857,7 @@ function render(lang, i) {
       text(c.switch) +
       '</a>' +
       link(repository, c.github) +
+      link(i === 0 ? '#investing-questions' : local(lang, i, lang, 2) + '#' + trialRoute, zh ? '开始体验 →' : 'Try Fundlix →', 'button primary') +
       '</div></div></header>',
     '<main id="content">' + hero + '<div class="shell sections">' + main + '</div></main>',
     '<footer class="foot"><div class="shell"><span>' +

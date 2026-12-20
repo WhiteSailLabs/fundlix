@@ -52,6 +52,10 @@ for (const [page, html] of docs) {
   assert.equal((html.match(/aria-current="page"/g) ?? []).length, 1, label);
   const navs = [...html.matchAll(/<nav class="nav"[^>]*>([\s\S]*?)<\/nav>/g)];
   assert.equal(navs.length, 1, label + ' primary navigation');
+  const ids = [...html.matchAll(/ id="([^"]+)"/g)].map(m => m[1]);
+  assert.equal(ids.length, new Set(ids).size, label + ' unique anchors');
+  for (const [, target] of html.matchAll(/(?:popovertarget|aria-controls)="([^"]+)"/g))
+    assert.ok(ids.includes(target), label + ' missing control target: ' + target);
   const tabs = [...navs[0][1].matchAll(/<a\s+([^>]+)>/g)].map(([, attributes]) => {
     const href = attributes.match(/\bhref="([^"]+)"/)?.[1];
     assert.ok(href, label + ' product tab destination');
@@ -132,12 +136,18 @@ for (const prefix of ['', zh]) {
     assert.ok(block);
     // A user's task must lead to the matching guide in the same language.
     const projectLinks = [...block.matchAll(/<a class="project" href="([^"]+)">([\s\S]*?)<\/a>/g)];
-    for (const [packageName, guide] of [
+    const homeTools = [
+      ['Fundlix Data', 'data/'],
+      ['Fundlix Eval', 'eval/'],
+      ['Agent Engineering Suite', 'suite/']
+    ];
+    assert.equal(projectLinks.length, route ? 4 : 3);
+    for (const [packageName, guide] of route ? [
       ['@fundlix/cli', 'product/#capabilities'],
       ['@fundlix/data', 'data/'],
       ['@fundlix/eval', 'eval/'],
       ['@fundlix/suite', 'suite/']
-    ]) {
+    ] : homeTools) {
       const cards = projectLinks.filter(([, , label]) => label.includes(packageName));
       assert.equal(cards.length, 1, prefix + route + ' task card for ' + packageName);
       assert.equal(new URL(cards[0][1], base + prefix + route).href, base + prefix + guide);
@@ -145,14 +155,26 @@ for (const prefix of ['', zh]) {
     for (const slug of ['data/', 'product/', 'eval/', 'suite/'])
       assert.ok(hasLink(block, prefix + route, base + prefix + slug + (slug === 'product/' ? '#capabilities' : '')), prefix + route + ' project link ' + slug);
   }
+  assert.ok(data.indexOf('id="coverage"') < data.indexOf('id="install"'));
+  assert.match(data, /id="coverage"[\s\S]+HiThink|id="coverage"[\s\S]+同花顺/);
+  for (const [mode, size] of [['local', 1], ['key', 4], ['free', 3]]) {
+    assert.ok(data.includes('name="access" type="radio" value="' + mode + '"'));
+    assert.equal(data.split('<tr class="' + mode + '">').length - 1, size);
+  }
+  for (const source of ['IEX', 'Alpaca', 'EDGAR', 'DGS10', 'SOFR', 'CPI-U', 'MCP.md', 'Wind'])
+    assert.ok(data.includes(source), 'coverage: ' + source);
   const evalPage = prefix + 'eval/';
   const productPage = prefix + 'product/';
   const suitePage = prefix + 'suite/';
   const evalHtml = docs.get(evalPage);
   const productHtml = docs.get(productPage);
   const suiteHtml = docs.get(suitePage);
-  for (const fragment of ['npm install --save-exact @fundlix/eval@0.4.0', 'npx fundlix-eval pilot demo', 'npx fundlix-eval batch demo demo-cli-batch', 'href="https://www.npmjs.com/package/@fundlix/eval"'])
+  for (const fragment of ['npm install --save-exact @fundlix/eval@0.5.0', 'npx fundlix-eval pilot demo', 'npx fundlix-eval batch demo demo-cli-batch', 'href="https://www.npmjs.com/package/@fundlix/eval"'])
     assert.ok(evalHtml.includes(fragment), evalPage + ' missing ' + fragment);
+  assert.ok(evalHtml.indexOf('id="casebook"') < evalHtml.indexOf('id="offline-demo"'));
+  for (const fact of ['>8/30<','>10/30<','>25/30<','>2.329 s<','>4.819 s<','>64<','>8<','3 + 3 + 4','/v0.5.0/pilot/results','/docs/roadmap-2.0.md','/docs/agent-matrix.md'])
+    assert.ok(evalHtml.includes(fact), evalPage + ' study and casebook: ' + fact);
+  assert.ok(suiteHtml.indexOf('id="module-guide"') < suiteHtml.indexOf('id="quick-demo"'));
   const suiteRoot = 'https://github.com/hpoenixf/agent-engineering-suite';
   for (const id of ['quick-demo', 'module-guide', 'suite-roadmap', 'suite-commands', 'release-example'])
     assert.equal(suiteHtml.split('id="' + id + '"').length - 1, 1, suitePage + ' unique ' + id);
@@ -170,7 +192,7 @@ for (const prefix of ['', zh]) {
   assert.ok(suiteHtml.includes('evidence lint') && suiteHtml.includes('1.1') && suiteHtml.includes('structuralOnly'));
   assert.ok(data.includes('fundlix-data/issues/7') && data.includes('fundlix-data/blob/v1.3.0/RELEASE.md'));
   assert.ok(evalHtml.includes('npx fundlix-eval</code>'));
-  assert.ok(evalHtml.includes('fundlix-eval/blob/v0.4.0/docs/cli' + (prefix ? '.zh-CN' : '') + '.md#'));
+  assert.ok(evalHtml.includes('fundlix-eval/blob/v0.5.0/docs/cli' + (prefix ? '.zh-CN' : '') + '.md#'));
   assert.ok(evalHtml.includes('npm run demo:batch'), evalPage + ' runnable offline sample');
   assert.ok(evalHtml.includes('result.md') && evalHtml.includes('result.json'), evalPage + ' what to open');
   assert.ok(evalHtml.includes('href="https://github.com/hpoenixf/fundlix-eval"'), evalPage + ' public Eval');
@@ -243,22 +265,23 @@ for (const [home, trial, readme] of [
 ]) {
   const homeHtml = docs.get(home);
   const trialHtml = docs.get(trial);
-  assert.ok(
-    [...homeHtml.matchAll(/href="([^"]+)" class="button primary"/g)].some(
-      ([, href]) => new URL(href, base + home).href === base + trial + '#' + trialRoute
-    ),
-    home + ' primary button opens the fund benchmark example in its own language'
-  );
+  assert.ok(homeHtml.includes('href="#investing-questions" class="button primary"'));
+  assert.ok(homeHtml.includes(trial + '#' + trialRoute));
+  for (const label of ['+20%', '−10%', '−20%', '¥240,000', '¥276,000', '¥14,000'])
+    assert.ok(homeHtml.includes(label) || (label === '¥14,000' && homeHtml.includes('14,000 元')), home + label);
+  assert.equal(homeHtml.split('name="metric"').length - 1, 2);
+  assert.equal(homeHtml.split('name="topic"').length - 1, 4);
+  assert.ok(homeHtml.includes(trial + '#retirement'));
   const localizedCases = cases[home ? 'zh' : 'en'];
   const homeCards = homeHtml.match(/id="investing-questions">([\s\S]*?)<\/section>/)?.[1];
   assert.ok(homeCards);
-  assert.equal((homeCards.match(/<article class="card">/g) ?? []).length, 5);
+  assert.equal((homeCards.match(/<article class="scene"/g) ?? []).length, 4);
   assert.ok(homeCards.includes(trial + '#more-browser-examples'));
   assert.ok(!homeCards.includes('#' + feeRoute));
   const trialSections = localizedCases.map(([id]) => {
     const html = trialHtml.match(new RegExp('<section class="section" id="' + id + '">([^]*?)</section>'))?.[1];
     assert.ok(html, trial + ' trial section ' + id);
-    if (id !== feeRoute) assert.ok(homeCards.includes(trial + '#' + id), trial + ' main card links to ' + id);
+    if (id !== feeRoute) assert.ok(homeHtml.includes(trial + '#' + id), trial + ' home links to ' + id);
     assert.doesNotMatch(html, /<(?:form|input|iframe|script)\b|\bfetch\(/, trial + ' static example ' + id);
     return html;
   });

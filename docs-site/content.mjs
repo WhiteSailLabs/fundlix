@@ -1,14 +1,14 @@
-export const packages = { data: '1.3.0', eval: '0.4.0' };
+export const packages = { data: '1.3.0', eval: '0.5.0', suite: '0.2.0' };
 
 export const copy = {
   en: {
     language: 'en',
-    labels: ['Home', 'Product', 'Try it', 'Roadmap', 'Reading', 'Eval', 'Suite', 'Data'],
+    labels: ['Home', 'Fundlix Agent', 'Try & docs', 'Roadmap', 'Articles', 'Fundlix Eval', 'Engineering Suite', 'Fundlix Data'],
     skip: 'Skip to content',
     nav: 'Product navigation',
     docs: 'Fundlix · Open-source product',
     switch: '简体中文',
-    about: 'Open-source research workspace',
+    about: 'Open-source wealth workspace',
     github: 'GitHub',
     footer: 'Product site · not investment advice',
     techSite: 'Engineering articles',
@@ -16,8 +16,8 @@ export const copy = {
     stage: ['Available', 'Pilot / optional mode', 'Planned'],
     headings: [
       [
-        'Research you can check again.',
-        'Fundlix is a self-hosted workspace for investment and wealth research. Trace a claim to its source and reopen the saved result without doing the work again.',
+        'Your 24/7 AI family office',
+        'See where your funds overlap, compare retirement plans and trace each finding back to its source. Run Fundlix on your own machine.',
         'Investment research workspace'
       ],
       [
@@ -26,8 +26,8 @@ export const copy = {
         'Fundlix product'
       ],
       [
-        'Run your first Fundlix example.',
-        'Start the local workbench or run the offline CLI. Both trial paths use synthetic materials and require no model key.',
+        'Follow the numbers behind a decision.',
+        'Explore examples here or try the local workspace and CLI. Synthetic demos need no model key.',
         'Fundlix trial and docs'
       ],
       [
@@ -41,8 +41,8 @@ export const copy = {
         'Fundlix reading list'
       ],
       [
-        'How do we know an Agent answer is good?',
-        'Start with six examples, then score a ten-question batch and see what still needs a reviewer.',
+        'Did your agent get better?',
+        'Compare agents and models on the same financial questions. Keep failures visible and rescore original answers with new rubrics.',
         'Fundlix Eval: offline demo and real-run evaluation'
       ],
       [
@@ -51,31 +51,13 @@ export const copy = {
         'Engineering with AI'
       ],
       [
-        'Where did this number come from?',
-        'Fundlix Data keeps the date, unit and source with each observation. Try a public exchange rate, then check how a fund’s unit NAV differs from its closing price.',
+        'Financial data you can trace.',
+        'From fund NAV to reference rates, keep the date, unit and source together. Compare feeds and check what was disclosed by a given date.',
         'Fundlix Data · @fundlix/data'
       ]
     ],
     mascot: 'Xiaoling, the Fundlix mascot',
     demoLine: 'Try investing, retirement and household protection examples right in the browser. No key, account or personal data needed.',
-    homeTitle: 'Three ways to get to know Fundlix',
-    homeChoices: [
-      [
-        'Start with the product',
-        'See evidence, report readback and the boundary between local trials and optional integrations.',
-        'View product'
-      ],
-      [
-        'Try without your own data',
-        'Start with a bundled synthetic example. Follow a citation and see what a saved result looks like.',
-        'Open the trial guide'
-      ],
-      [
-        'See where it is going',
-        'Understand the long-term wealth and life questions we want to support, without confusing them with shipped features.',
-        'Explore the roadmap'
-      ]
-    ],
     proofTitle: 'What you should be able to check',
     proof: [
       'Open a report from a completed run.',
@@ -122,7 +104,7 @@ export const copy = {
       steps: [
         'Before submitting, freeze the case, rubric version and exact question bytes. Run each case through your own authorized Fundlix CLI and keep the original run report private.',
         'Import the saved reports into Fundlix Eval. Missing, failed and pending answers stay unscored and remain in the denominator. Never infer model use or cost from the answer or score alone.',
-        'For reasoning that exact rules cannot assess, the planned next step is a model judge against the frozen rubric. A person decides disagreements and ambiguous evidence, records the reason separately, and keeps the original answer intact.'
+        'Import external model judgments when rules alone are insufficient. Record human reviews separately and preserve disagreements alongside the original answer.'
       ],
       realGuide: 'See how to score saved CLI reports',
       unavailableTitle: 'Not offered on this site',
@@ -162,7 +144,7 @@ export const copy = {
       requirements:
         'Run from the Suite source checkout with Node.js 26 (26.11.1 or newer). The example needs no keys or npm install. It checks evidence structure; it does not judge the quality of the change.',
       distribution:
-        'For a read-only example of an engineering check, run npx @fundlix/suite@0.2.0 demo. The first run downloads the public npm package; it needs no model key or Fundlix installation. To work offline, follow the local package guide.',
+        'For a read-only example of an engineering check, run npx @fundlix/suite@' + packages.suite + ' demo. The first run downloads the public npm package; it needs no model key or Fundlix installation. To work offline, follow the local package guide.',
       pass: 'An empty issues list means task 1.1 has a matching observation and local file. The flag structuralOnly is true. The content still needs a reviewer.',
       missing: 'What if the evidence disappears?',
       scratch: 'In a POSIX shell, copy only the change records into a fresh temporary directory. Leave check.txt in the original checkout.',
@@ -236,7 +218,7 @@ export const copy = {
     ],
     scenario: [
       'What if I pause saving for a year?',
-      'A planning example for a future phase: compare the two cash-flow paths, show months where the gap changes, and keep the original plan untouched. This planning work is not part of the current trial.'
+      'Compare saving CNY 3,000 a month with pausing for the first year. Inspect the difference in the retirement shortfall month by month.'
     ],
     labLinks: ['Workspace roadmap', 'Wealth and life proposal', 'Memory import proposal'],
     readingTitle: 'Four chapters to start with',
@@ -262,12 +244,12 @@ export const copy = {
   },
   zh: {
     language: 'zh-CN',
-    labels: ['首页', '产品能力', '试用与文档', '愿景与路线', '精选阅读', '评测', '研发套件', '数据层'],
+    labels: ['首页', 'Fundlix Agent', '试用与文档', '路线图', '技术文章', 'Fundlix Eval', '研发套件', 'Fundlix Data'],
     skip: '跳到正文',
     nav: '产品导航',
     docs: 'Fundlix · 开源产品',
     switch: 'English',
-    about: '开源投资研究工作台',
+    about: '开源财富管理工作台',
     github: 'GitHub',
     footer: '产品站 · 不提供投资建议',
     techSite: '技术文章站',
@@ -275,8 +257,8 @@ export const copy = {
     stage: ['现在可用', '试点 / 可选配置', '规划中'],
     headings: [
       [
-        '做一次研究，之后还能核对。',
-        'Fundlix 是可自部署的投资与财富研究工作台。沿报告引用找到原文，再打开同一份结果，不必重新做一遍。',
+        '你的 24 小时 AI 私人家办',
+        '基金买重了多少？晚两年退休，资金缺口能少多少？用 Fundlix 比较方案，沿着报告里的引用核对原始资料。',
         '投资研究工作台'
       ],
       [
@@ -285,8 +267,8 @@ export const copy = {
         'Fundlix 产品能力'
       ],
       [
-        '先跑一份报告，再核一条引用。',
-        '浏览器工作台和离线命令行都可以试。两条试用路径使用合成资料，不需要模型密钥。',
+        '选一个问题，看看怎么算。',
+        '先在浏览器里看案例，或在本机启动工作台与命令行。合成演示无需模型密钥。',
         'Fundlix 试用与文档'
       ],
       [
@@ -300,8 +282,8 @@ export const copy = {
         'Fundlix 精选阅读'
       ],
       [
-        '怎么知道 Agent 的回答真的变好了？',
-        '先看六道离线样题，再读一批十题的评分结果，了解真实运行还要留下哪些证据。',
+        '升级后，回答更好了吗？',
+        '用同一组金融问题比较不同 Agent 和模型。保留原答、评分依据和失败记录，换一套规则也能复评。',
         'Fundlix Eval：离线试跑与真实评测'
       ],
       [
@@ -310,27 +292,13 @@ export const copy = {
         'Agent Engineering Suite'
       ],
       [
-        '这个数字从哪来？',
-        'Fundlix Data 把日期、单位和出处留在每条记录里。先查一次公开汇率，再看如何区分基金单位净值和场内收盘价。',
+        '每个数字，都有来处。',
+        '从基金净值到海外利率，按来源、日期和单位核对每条记录。支持双源比较，历史复盘只使用当时已披露的数据。',
         'Fundlix Data · @fundlix/data'
       ]
     ],
     mascot: 'Fundlix 吉祥物小翎',
     demoLine: '投资、退休和家庭保障，在浏览器里直接试。不用密钥、登录或上传个人资料。',
-    homeTitle: '按你想做的事进入',
-    homeChoices: [
-      [
-        '先了解产品',
-        '看当前支持的核对证据、报告回读，以及本机试用与可选集成的区别。',
-        '看产品能力'
-      ],
-      ['不带个人数据试一次', '用项目自带的合成例子，走一遍报告、引用和原文。', '打开试用文档'],
-      [
-        '看看后面往哪里走',
-        '了解财富计划和人生选择为什么放在一起，以及哪些只是后续设想。',
-        '看愿景与路线'
-      ]
-    ],
     proofTitle: '拿到报告，至少能做这三件事',
     proof: [
       '打开一次已完成的研究报告。',
@@ -373,7 +341,7 @@ export const copy = {
       steps: [
         '发题前，先固定题目、评分规则版本和问题原文。经自己授权的 Fundlix CLI 逐题真跑，原始报告留在本机。',
         '把保存的报告交给 Fundlix Eval。缺失、失败、等待中的题仍留在总数里，标为未评分，不记 0 分。有没有实际调用、用了多少，都不能从答复或分数推算。',
-        '精确规则判不了的推理，计划再让模型按固定规则给理由。遇到判分冲突或证据不清，由人裁决、单独记理由，不改原答。'
+        '规则无法判断的推理，可导入外部模型的评判。人工复核时独立记录理由，保留分歧和原答。'
       ],
       realGuide: '查看如何给已有 CLI 报告评分',
       unavailableTitle: '目前没有上线什么？',
@@ -413,7 +381,7 @@ export const copy = {
       requirements:
         '在 Suite 源码目录用 Node.js 26（至少 26.11.1）直接跑。不用密钥，不用 npm install。它检查证据结构是否齐全，不替评审人判断改动质量。',
       distribution:
-        '只想看一次检查结果，可在终端运行 npx @fundlix/suite@0.2.0 demo。首次运行会从 npm 下载公开包，不需要模型 Key，也不必安装 Fundlix。需要离线安装时，再看本地包说明。',
+        '只想看一次检查结果，可在终端运行 npx @fundlix/suite@' + packages.suite + ' demo。首次运行会从 npm 下载公开包，不需要模型 Key，也不必安装 Fundlix。需要离线安装时，再看本地包说明。',
       pass: 'issues 为空，说明任务 1.1 能对应到观察记录和本地文件。structuralOnly 为 true，证据的内容仍需人来判断。',
       missing: '如果证据文件缺失，会发生什么？',
       scratch: '在 POSIX 终端中，只复制变更记录到新的临时目录。原仓库里的 check.txt 保持原样。',
@@ -487,7 +455,7 @@ export const copy = {
     ],
     scenario: [
       '如果我有一年不存钱呢？',
-      '未来试算的一个例子：对比两条现金流路径，指出是哪些月份改变了差额，并保持原方案不变。这项规划还不在当前试用里。'
+      '对比每月存入 3,000 元和首年暂停储蓄的两条路径，逐月核对退休缺口的差额。'
     ],
     labLinks: ['工作台路线', '财富与人生提案', '记忆迁移提案'],
     readingTitle: '先读四篇',
@@ -513,7 +481,7 @@ export const copy = {
   }
 };
 export const slugs = ['', 'product/', 'try/', 'roadmap/', 'reading/', 'eval/', 'suite/', 'data/'];
-export const navOrder = [0, 1, 7, 5, 6, 2, 3, 4];
+export const navOrder = [0, 1, 7, 5, 6, 2, 4, 3];
 export const chapters = [
   'open-etf-agent-verify-and-reopen-research',
   'agent-independent-evolution-panorama',
@@ -525,7 +493,7 @@ export const chapters = [
 export const matrix = {
   en: {
     title: 'The Fundlix ecosystem',
-    relation: 'Choose the task you have now; there is no need to install all four. The Fundlix app includes Data by default. Eval and Suite are optional and also work without Fundlix.',
+    relation: 'Fundlix includes Data by default. Data, Eval and Suite can each be used independently.',
     roles: [
       ['Look up a number', '@fundlix/data returns the date, unit and source. Try its offline ETF example: the unit NAV and closing price are different fields.', 'Try the Data example'],
       ['Research a question', 'Use the workspace to follow a citation, or try @fundlix/cli in a terminal. The CLI demo needs no key; live model research uses your own credentials.', 'Explore the research tools'],
@@ -551,7 +519,7 @@ export const matrix = {
       ['Disclosed holdings', 'Check the reporting period and publication date. A top holdings list is partial. A historical view excludes disclosures that were late or could not be dated.']
     ],
     guide: 'Provider setup and usage',
-    status: 'What is ready for 2.0?',
+    status: 'How was the NAV checked?',
     progress: 'Fundlix installs Data by default as an optional dependency. Check the host lockfile for its version. In the Fundlix checkout, run npm run data for the offline example. In one authorized comparison, the HiThink unit NAV for share class 110020 A on 18 Dec 2026 matched the manager’s disclosure to four decimals. This check covered one date and no model answer.',
     comparison: 'See the dated comparison',
     roadmap: 'Track the data roadmap',
@@ -559,7 +527,7 @@ export const matrix = {
   },
   zh: {
     title: 'Fundlix 产品矩阵',
-    relation: '按手头的任务选，不用把四个都装上。Fundlix 应用默认带 Data；只想取数时，Data 也能单用。Eval 和 Suite 按需使用，不要求先安装 Fundlix。',
+    relation: 'Fundlix 默认集成 Data。数据、评测和研发工具都可以独立使用。',
     roles: [
       ['我想查一个数', '用 @fundlix/data 查数值、日期、单位和出处。离线 ETF 样例会把单位净值与场内收盘价分开列。', '试数据样例'],
       ['我想研究一个问题', '在工作台沿报告引用核对原文，也可在终端使用 @fundlix/cli。CLI 演示不用 Key，真实模型研究用自己的凭据。', '看研究入口'],
@@ -585,7 +553,7 @@ export const matrix = {
       ['披露持仓', '先看报告期，再看披露日。重仓名单只覆盖部分持仓。历史复盘会排除当时尚未披露或披露日期不明的记录。']
     ],
     guide: '查看数据源配置与用法',
-    status: '数据层离 2.0 还有多远？',
+    status: '基金净值怎样核对？',
     progress: 'Fundlix 默认安装 Data 这个可选依赖，随应用安装的版本以锁文件为准。在 Fundlix 源码目录运行 npm run data 可试用离线样例。一次获授权的核对显示，110020 A 类在 2026 年 12 月 18 日的单位净值，同花顺与基金管理人披露值保留四位小数后一致。此次仅核对一个份额、一个日期，未评测模型回答。',
     comparison: '查看这次净值核对记录',
     roadmap: '跟踪数据层路线图',
