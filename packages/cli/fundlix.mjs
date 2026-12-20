@@ -81,7 +81,8 @@ try {
     case undefined:
     case '--help':
       console.log(`Fundlix CLI ${version}
-  demo [--case ID | --observe DIR]     Run an offline example
+  demo --list                          List example IDs as JSON
+  demo [--case ID | --observe DIR]     Run or inspect an offline example
   doctor                               Check Node and Data availability
   data [FILE] | read ID                Save or read a local observation
   init --project DIR [--config FILE]   Create a research project
@@ -90,6 +91,10 @@ try {
   report --project DIR --run ID        Read a saved research result
   export ID CASE_ID CASE_VERSION RUBRIC_VERSION [--project DIR]
   research --help                      Advanced commands and Eval batch handoff
+
+Try a synthetic example offline (no API key, database or model needed)
+  fundlix demo --list
+  fundlix demo --case document-compare
 
 Ask can incur charges. Use ETF_OPENAI_API_KEY for the default project.
 Use --key-stdin only with a question file. Research results are JSON by default.`);

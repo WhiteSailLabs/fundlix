@@ -21,6 +21,21 @@ Pin a version to reproduce a run. To upgrade, install the next verified version
 explicitly; existing saved reports do not require a new model call.
 固定安装版本便于复现。升级时明确安装下一已验证版本；读回原报告不会重跑模型。
 
+## Find an offline example / 查找离线示例
+
+After installation, list the example IDs in the JSON `cases` array. Pick
+`document-compare` to compare synthetic documents offline. This example
+needs no API key, database or model.
+
+安装后，第一条命令会列出示例 ID，结果在 JSON 的 `cases` 数组中。
+从中选取 `document-compare`，用第二条命令离线比较合成文档。
+这个示例无需 API 密钥、数据库或模型。
+
+```sh
+fundlix demo --list
+fundlix demo --case document-compare
+```
+
 ## Try a reviewed local tarball / 试用本地验收包
 
 ```sh

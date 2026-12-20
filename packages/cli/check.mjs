@@ -53,9 +53,22 @@ const cli = 'node_modules/.bin/fundlix';
 run('npm', ...install, './' + pack.filename);
 const json = (...args) => JSON.parse(run(cli, ...args));
 const save = (path, value) => writeFileSync(path, JSON.stringify(value, null, 2));
+const help = run(cli, '--help');
+const readme = readFileSync('node_modules/@fundlix/cli/README.md', 'utf8');
+for (const guide of [help, readme]) {
+  assert.match(guide, /fundlix demo --list/);
+  assert.match(guide, /fundlix demo --case document-compare/);
+}
+const { cases } = json('demo', '--list');
+assert(Array.isArray(cases));
+const example = cases.find((id) => id === 'document-compare');
+assert(example, 'The documented demo must be listed');
+const selected = json('demo', '--case', example);
+assert.equal(selected.mode, 'fixture');
+assert(selected.cases.length > 0);
 const demo = json('demo');
 assert.equal(demo.cases.length, 4);
-for (const item of demo.cases) {
+for (const item of [...selected.cases, ...demo.cases]) {
   assert.equal(item.status, 'completed');
   assert(existsSync(join(item.directory, 'report.md')));
   assert.match(
