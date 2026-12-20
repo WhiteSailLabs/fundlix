@@ -1,9 +1,10 @@
 # Daily Watch scheduled grant: migration checklist
 
-Issue #663 is not implemented end to end. The pure policy and optional ledger
-capability do not authorize provider traffic. The existing Worker does not yet
-request the scheduled route or consume its dispatch reservation; no migration
-is applied by ordinary startup.
+This capability is disabled by default. The policy and optional ledger do not
+alone authorize provider traffic. The first supported host is an existing
+authenticated Owner Responses workspace with one allowed model request per Run
+and no owner data or tool connectivity. The grant binds its already configured
+model; no model route or credential is set by the request.
 
 The historical reference at `d08c27b01895216350aef105e26acab3033a4814`
 has the optional SQL migration, Watch approval/revocation, an occurrence
@@ -24,8 +25,33 @@ Do not copy the whole host or reintroduce a fixed provider.
 serialized grant readback. The PostgreSQL Daily Watch ledger suite additionally
 checks the guarded legacy claim, one atomic ordinal, pre-dispatch scope and
 revocation, two competing consumers, cold ledger reopen and digest exclusion.
-The optional SQL is applied only to the qualification database by
-`scripts/acceptance/v118-postgres.sh`. The ledger tests do not establish actual
-Worker transport or mail adapter behavior; those remain unverified until the
-Worker is wired to this policy. Never apply the migration as a workaround on a
-running service: it must be introduced through the normal controlled deployment.
+The optional SQL is applied to the qualification database by
+`scripts/acceptance/v118-postgres.sh`. The hosted Owner fixture in
+`test/postgres-runtime-owner-openai-primary.test.mjs` exercises the API and
+Worker against a synthetic Responses adapter, without an external model or mail.
+Run the PostgreSQL qualification and check its result rather than treating
+locally skipped database tests as passed. Never apply the migration as a
+workaround on a running service.
+
+## Opt-in API
+
+For the qualified profile, set `ETF_GUI_DAILY_WATCH_RESEARCH_GRANTS=1` on both
+the authenticated Owner Web and the single scheduled Worker. A GET on
+`/api/daily-watch/<watch-id>/research-grant` returns the effective route, the
+Watch revision, the current active grant ID and the current Owner confirmation
+token. The feature does not add a public endpoint or read credentials.
+
+An authenticated same-origin POST to that path must include `consentToken`,
+`watchRevision`, `activeGrantId` and `approval`. An approval contains a new
+opaque `grantId`, `startsAtMs` and `expiresAtMs` as Unix milliseconds, and
+`maxCalls` (at most 30 across its Watch occurrences). Start and end must be
+future, bounded times; a Watch with email/digest enabled is not eligible.
+Submit `approval: null` with the current revision and active ID to revoke.
+Renewal uses a distinct grant ID and the current confirmation state. Turning
+the feature off or revoking an opted-in Watch never resumes its unbound route.
+
+The Worker stores exactly one immutable occurrence identity and checks the
+current grant through the native admission hook before provider dispatch.
+Research-only occurrences are excluded from both direct and digest mail.
+Their completed answers remain available in the Owner workspace. A manually
+reopened Run without the original Worker callback cannot dispatch again.

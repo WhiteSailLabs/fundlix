@@ -6,6 +6,7 @@ import {
   validateFrozenResearchMethod
 } from '../research-suite/template-store.mts';
 import type { DailyOpenAIBinding } from '../gui-host/daily-openai-permit.mts';
+import { validScheduledWatchRun } from '../gui-host/daily-scheduled-grant-binding.mts';
 import { recentContextForTask } from '../recent-context/dispatch.mts';
 import type { ScheduleReference, ControlFact, ControlOptions } from '../session/contracts.mts';
 import type { ReportReceipt } from '../artifacts/report.mts';
@@ -1405,6 +1406,31 @@ function validateFrozenMemory(definition: FrozenTask) {
   )
     fail('PROJECT_MEMORY_CHANGED');
 }
+function validateScheduledWatchTask(d: FrozenTask) {
+  const binding = d.authorization?.scheduledWatchRun;
+  if (binding === undefined) return;
+  if (
+    !validScheduledWatchRun(binding) ||
+    d.config.openAIResponsesProfile !== OWNER_OPENAI_PRIMARY_PROFILE ||
+    d.config.gateway.mode !== 'live' ||
+    binding.model !== d.config.gateway.model ||
+    binding.configRevision !== hash(d.config) ||
+    d.config.limits.model !== 1 ||
+    Object.values(d.config.ownerConnectivity ?? {}).some(Boolean) ||
+    d.sourceManifestSha256 !== null ||
+    d.authorization?.dailyOpenAIPrimary ||
+    d.chatFirstHop ||
+    d.geminiPublicSha256 ||
+    d.ownerMemoryCaptureBinding ||
+    d.memorySelection ||
+    d.schedule ||
+    d.visualPdf ||
+    d.ownerClarification ||
+    d.ownerLinkedPdfRevision ||
+    d.chartSkill
+  )
+    fail('PROJECT_SCHEDULED_WATCH_AUTHORITY_REQUIRED');
+}
 async function readTask(projectDir: string, runId: string): Promise<FrozenTask> {
   id(runId);
   await safeDirectory(projectDir);
@@ -1446,8 +1472,10 @@ async function readTask(projectDir: string, runId: string): Promise<FrozenTask> 
     d.ownerEvidenceReadRevision,
     d.skillId,
     d.geminiPublicSha256,
-    d.authorization?.dailyOpenAIPrimary
+    d.authorization?.dailyOpenAIPrimary,
+    d.authorization?.scheduledWatchRun
   ]);
+  validateScheduledWatchTask(d);
   validateChartSkill(record.definition);
   validateDailyBriefBudget(record.definition);
   validateChatFirstHop(record.definition);
@@ -1910,7 +1938,8 @@ async function assemble(
     ownerMemoryCapture,
     ownerRecentContext,
     ownerMemoryRecall,
-    confirmDailyOpenAI
+    confirmDailyOpenAI,
+    confirmScheduledWatch
   }: Controls = {},
   allowSessionCreation = false
 ) {
@@ -1927,6 +1956,9 @@ async function assemble(
   )
     fail('PROJECT_OWNER_ADMISSION_UNSUPPORTED');
   const dailyPrimary: DailyOpenAIBinding | undefined = definition.authorization?.dailyOpenAIPrimary;
+  const scheduledWatch = definition.authorization?.scheduledWatchRun;
+  if (scheduledWatch && dispatch && (!binding || typeof confirmScheduledWatch !== 'function'))
+    fail('PROJECT_SCHEDULED_WATCH_AUTHORITY_REQUIRED');
   if (
     dailyPrimary &&
     dispatch &&
@@ -2395,16 +2427,29 @@ async function assemble(
       ...(independentFallback && goHealth
         ? { shouldUseDirect: (signal: AbortSignal) => goHealth.outage(signal) }
         : {}),
-      ...(publicSofrRun
+      ...(scheduledWatch
         ? {
-            beforeDispatch: async (input, ticket) =>
-              verifySofrModelReservation(ticket, input.signal)
+            beforeDispatch: async (input, ticket) => {
+              input.signal?.throwIfAborted();
+              if (
+                ticket.rootId !== runId ||
+                ticket.runId !== runId ||
+                ticket.modelOrdinal !== 1 ||
+                !(await confirmScheduledWatch?.(scheduledWatch, runId))
+              )
+                fail('PROJECT_SCHEDULED_WATCH_AUTHORITY_REQUIRED');
+            }
           }
-        : selectedImage
-          ? { beforeDispatch: async (input, ticket) => confirmScan(ticket, input.signal) }
-          : definition.memoryMode === SELECTED_MEMORY_MODE || projectMemoryEnabled(definition)
-            ? { beforeDispatch: memoryGate }
-            : {})
+        : publicSofrRun
+          ? {
+              beforeDispatch: async (input, ticket) =>
+                verifySofrModelReservation(ticket, input.signal)
+            }
+          : selectedImage
+            ? { beforeDispatch: async (input, ticket) => confirmScan(ticket, input.signal) }
+            : definition.memoryMode === SELECTED_MEMORY_MODE || projectMemoryEnabled(definition)
+              ? { beforeDispatch: memoryGate }
+              : {})
     });
     if (dispatch && definition.chatFirstHop) {
       // Bind the existing admitted adapter directly; never manufacture an outage.
@@ -3472,7 +3517,10 @@ export async function submitResearchTask({
             ...(config.ownerOpenAIResponses && authorization!.openAIApproved === true
               ? { openAIApproved: true }
               : {}),
-            ...(dailyPrimary ? { dailyOpenAIPrimary: structuredClone(dailyPrimary) } : {})
+            ...(dailyPrimary ? { dailyOpenAIPrimary: structuredClone(dailyPrimary) } : {}),
+            ...(authorization?.scheduledWatchRun !== undefined
+              ? { scheduledWatchRun: structuredClone(authorization.scheduledWatchRun) }
+              : {})
           }
         : null,
     ...(memoryMode === undefined ? {} : { memoryMode }),
@@ -3500,6 +3548,7 @@ export async function submitResearchTask({
   };
   if (ownerEvidenceReadRevision !== undefined)
     definition.ownerEvidenceReadRevision = ownerEvidenceReadRevision;
+  validateScheduledWatchTask(definition);
   validateChatFirstHop(definition);
   validateScan(definition);
   let confirmMethod: (() => Promise<void>) | undefined;
