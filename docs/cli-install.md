@@ -62,6 +62,15 @@ By default it lives under `~/.local/share/fundlix/vVERSION/bin/fundlix` (or
 not the install directory. To type `fundlix` without a path, add that version's
 `bin` directory to PATH yourself; the preview does not change it for you.
 
+To see the recorded identity of one installed CLI, run its **absolute**
+launcher path with `--release-info --json` on installations made by an
+installer that supports it. This reports version, source commit, source tree,
+and the recorded archive SHA-256. It checks that both metadata files still
+match this launcher, without running Node, reading a remote release, or
+rechecking the installed files. A matching digest does not authenticate the
+publisher or prove the runtime still matches the archive. A missing, changed,
+or linked metadata file is refused.
+
 Install another explicit version alongside the old one and run its own
 launcher. Reinstalling the same version does not overwrite any files. To
 uninstall, remove only the chosen version's install directory; your Projects,
