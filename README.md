@@ -24,12 +24,21 @@
   <img src="docs/assets/fundlix-report-readback.gif" alt="Three steps: open a synthetic financial report, inspect the cited PDF page, and reopen the same report" width="900" />
 </picture>
 
+## The Fundlix ecosystem
+
+| Tool | What it helps you do | Start here |
+| --- | --- | --- |
+| **Fundlix Agent / CLI** | Ask a research question, check the cited sources, and reopen the same report. | [CLI guide](packages/cli/README.md) |
+| **Fundlix Data** | Read financial data with its date, source, and units. The standard Fundlix installation includes it, and you can use it on its own. | [Data guide](https://github.com/hpoenixf/fundlix-data/blob/main/README.md) |
+| **Fundlix Eval** | Grade saved answers without asking the same question again. Use model or human review when a rule alone is not enough. | [Eval guide](https://github.com/hpoenixf/fundlix-eval/blob/main/README.md) |
+| **Agent Engineering Suite** | Check that development tasks link to their acceptance evidence. It checks structure, not answer quality. | [Suite guide](https://github.com/hpoenixf/agent-engineering-suite/blob/main/README.md) |
+
 <a id="quickstart"></a>
 ## Quickstart
 
 For the offline CLI, use **Node.js 22.23.2+ within Node 22** or **24.12.0+ within Node 24** (both verified on Linux), or **26.15.1+ within Node 26**, plus npm. The demo needs no model key after installation. The Node 22 and 24 lanes are for offline CLI only. Use patched Node 26 for self-hosting, account setup, and other non-CLI paths; the [reproducible release build](scripts/deploy/build-open-release.sh) and optional [pinned web proxy profile](src/web/platform-profile.mts) are pinned to **26.15.1**.
 
-POSIX shell:
+Try the [standalone CLI](packages/cli/README.md) in an empty directory with `npx --yes @fundlix/cli@1.9.0 demo`. It writes four synthetic reports under `runs/`. To run from source, use the following POSIX shell commands.
 
 ```sh
 # Clone main for current development; use a release tag for a fixed version
@@ -40,9 +49,13 @@ npm run build
 npm run agent -- --case document-compare
 ```
 
+Run `npm run data` for an offline ETF example or [use your own data source](docs/fund-data.md).
+
 The [synthetic report](docs/financial-report.en.md#run-the-offline-example) links back to the original sample PDF pages.
 
 <a id="try-workspace"></a>
+Optional BYOK: [local pipe and OpenBao example](docs/research-project.md#optional-byok-through-a-local-pipe).
+
 ## Try the research workspace
 
 From the checkout, run `docker compose up --build --wait` and open the [local workspace](http://127.0.0.1:19876). Requires Docker Engine 28+ and Compose v2 with `--wait`. Its own PostgreSQL has no published database port. The sample uses no live model, email or real account data; it is not a shared hosted demo.
@@ -61,7 +74,7 @@ Without Docker, [prepare PostgreSQL](docs/local-gui.md#start), then run `npm run
 <a id="module-map"></a>
 ## What is here, and how far does it go?
 
-**Reviewed version: v1.4.0** · [Modules, source & evidence](docs/module-status.md) · [Interactive map](https://hpoenixf.com/eff-agent-article/en/open-etf-agent#module-map) · [Full matrix](docs/assets/module-map.svg) · [Six-layer article](https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md) · [Version evidence](docs/verification/README.md)
+**Reviewed version: v2.0.1** · [Modules, source & evidence](docs/module-status.md) · [Interactive map](https://hpoenixf.com/eff-agent-article/en/open-etf-agent#module-map) · [Full matrix](docs/assets/module-map.svg) · [Six-layer article](https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md) · [Version evidence](docs/verification/README.md)
 
 These six layers map the public implementation, not a completion percentage.
 <!-- module-map:end -->
@@ -72,9 +85,9 @@ These six layers map the public implementation, not a completion percentage.
 
 **Three recent GitHub releases**
 
-- **[v1.4.0](https://github.com/hpoenixf/fundlix/releases/tag/v1.4.0) · Research CLI diagnostics and offline Eval.** Inspect what direct Responses reported about token usage without altering the saved answer or guessing missing values. [Score saved CLI answers offline](https://github.com/hpoenixf/fundlix-eval/tree/835f25606173fb33803b2909d09a762d53244f2b). [Scope and verification](docs/handoffs/v1.4.0-cli-usage-diagnostics.md)
-- **[v1.3.14](https://github.com/hpoenixf/fundlix/releases/tag/v1.3.14) · Optional official sources and offline verification.** An opt-in Fed snapshot, offline portfolio export checks, and Markdown for saved Eval comparisons.
-- **[v1.3.13](https://github.com/hpoenixf/fundlix/releases/tag/v1.3.13) · Workspace recovery, tool controls, and request usage.** Resume only eligible original runs, narrow the tools exposed to a turn, and see provider-reported usage without treating missing receipts as zero.
+- **[v2.0.1](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.1) · Verify the Linux package before installation and its recorded identity afterward.** [Scope and verification](docs/handoffs/v2.0.1-release-preflight.md)
+- **[v2.0.0](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.0) · Compare a career break with continued retirement saving.** [Scope and verification](docs/handoffs/v2.0.0-release-preflight.md)
+- **[v1.9.0](https://github.com/hpoenixf/fundlix/releases/tag/v1.9.0) · Offline examples and workspace upgrade checks.** [Scope and verification](docs/handoffs/v1.9.0-release-preflight.md)
 
 GitHub releases cover the open-source project; hosted environments roll out separately.
 

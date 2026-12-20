@@ -22,7 +22,7 @@ export type GatewayConfig = { provider: string; model: string; stream?: boolean 
       protocol: 'responses';
       endpoint: string;
       apiKeyEnv: string;
-      maxOutputTokens: number;
+      maxOutputTokens?: number;
     }
   | { mode: 'fixture'; protocol: 'fixture@1'; endpoint?: never; apiKeyEnv?: never }
 );
@@ -79,7 +79,13 @@ export type ProjectConfig = {
     linkedPdf?: boolean;
     evidenceReadOutcomes?: boolean;
   };
-  openAIResponsesProfile?: 'text-only@1' | 'text-only-pinned@1';
+  openAIResponsesProfile?:
+    | 'text-only@1'
+    | 'text-only-pinned@1'
+    | 'text-only-astra@1'
+    | 'text-only-comparison@1'
+    | 'astra-public-sofr@1';
+  publicSofrDate?: string;
   ownerOpenAIResponses?: SecretNames;
   ownerGeminiFree?: SecretNames;
   ownerReasoningEffort?: string;
@@ -205,6 +211,7 @@ export type Controls = {
     typeof import('../gui-host/owner-web.mts').openOwnerWeb
   >[0]['searchSettings'];
   ownerWindFetch?: typeof fetch;
+  publicSofrHost?: object;
   observeGuiRun?: (event: unknown) => unknown;
   observeOpenAIResponsesUsage?: DirectOptions['observeUsageShape'];
   ownerAdmission?: boolean;
@@ -284,8 +291,9 @@ export type ChatOptions = ProjectTransport & {
 };
 export type DirectOptions = ProjectTransport & {
   pinnedTextModel?: string;
+  comparisonTextModel?: string;
   selectedImage?: import('../providers/visual-page-request.mts').SelectedImage;
-  maxOutputTokens: number;
+  maxOutputTokens?: number;
   maxInputBytes: number;
   ownerRecentContext?: RecentContextProjector;
   observeUsageShape?: (fact: OpenAIResponsesUsageDiagnostic) => void;

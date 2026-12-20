@@ -405,3 +405,49 @@ test('9.2 Worker observes committed answer success without inventing optional Re
     f.store.close();
   }
 });
+
+test('a worker losing the claim to a completed Run reads the winning receipt without redispatch', async () => {
+  const f = await fixture();
+  try {
+    const admitted = await submit(f.options);
+    const winner = await work(f.options);
+    let claims = 0;
+    // Replay the losing worker's active admission until it reaches the real SQLite claim.
+    const store = {
+      ...f.store,
+      inspect: (id) => (claims === 0 ? admitted : f.store.inspect(id)),
+      claim(...args) {
+        claims++;
+        return f.store.claim(...args);
+      }
+    };
+    const observed = await work({ ...f.options, durable: { ...f.options.durable, store } });
+    assert.equal(claims, 1);
+    assert.equal(observed.workerStatus, 'settled');
+    assert.deepEqual(observed.run, winner.run);
+    assert.deepEqual(observed.publication, winner.publication);
+    assert.equal(f.calls(), 1);
+  } finally {
+    f.store.close();
+  }
+});
+
+test('a terminal claim error without a settled original Run still fails closed', async () => {
+  const f = await fixture();
+  try {
+    const saved = await submit(f.options);
+    const store = {
+      ...f.store,
+      claim() {
+        throw Object.assign(new Error('RUN_TERMINAL'), { code: 'RUN_TERMINAL' });
+      }
+    };
+    await assert.rejects(work({ ...f.options, durable: { ...f.options.durable, store } }), {
+      code: 'RUN_TERMINAL'
+    });
+    assert.deepEqual(f.store.inspect(saved.runId), saved);
+    assert.equal(f.calls(), 0);
+  } finally {
+    f.store.close();
+  }
+});

@@ -1,16 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, rm, writeFile, symlink } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, rm, writeFile, symlink, unlink } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 const cliPath = resolve('src/deploy-doctor-cli.mjs');
 const execute = promisify(execFile);
-const cli = async (...args) => {
+const runCli = async (entry, ...args) => {
   try {
-    const { stdout, stderr } = await execute(process.execPath, [cliPath, ...args], {
+    const { stdout, stderr } = await execute(process.execPath, [entry, ...args], {
       encoding: 'utf8',
       timeout: 10000,
       env: { ...process.env, ETF_GUI_PROVIDER_KEY: '' }
@@ -20,6 +21,9 @@ const cli = async (...args) => {
     return { code: e.code, stdout: e.stdout, stderr: e.stderr };
   }
 };
+const cli = (...args) => runCli(cliPath, ...args);
+const sourceAliases = { gui: 'node src/gui-cli.mjs', workspace: 'node src/gui-cli.mjs' };
+const archiveAliases = { gui: 'node dist/src/gui-cli.mjs', workspace: 'node dist/src/gui-cli.mjs' };
 async function fixture(t) {
   await mkdir('test-output', { recursive: true });
   const root = await mkdtemp(resolve('test-output/doctor-'));
@@ -65,6 +69,7 @@ test('doctor accepts only a complete union of bounded Node ranges', async (t) =>
       JSON.stringify({
         name: 'open-etf-agent',
         version: '1.3.13',
+        scripts: sourceAliases,
         engines: { node },
         dependencies: {}
       })
@@ -137,6 +142,7 @@ test('uninstalled dependencies are reported independently, and unsafe options ar
     JSON.stringify({
       name: 'open-etf-agent',
       version: '0.51.0',
+      scripts: sourceAliases,
       engines: { node: '>=26.8.1 <27' },
       dependencies: { zod: '4.6.7' }
     })
@@ -202,4 +208,100 @@ test('missing launch environment and redirects are reported without disclosing v
   assert.equal(JSON.parse(result.stdout).checks.health.code, 'UNEXPECTED_HTTP_RESPONSE');
   assert.deepEqual(requests, ['/']);
   assert.doesNotMatch(result.stdout, /example\.com|secret/);
+});
+
+async function archiveFixture(t) {
+  const root = await fixture(t),
+    node = process.versions.node;
+  const version = '2.0.1',
+    name = 'open-etf-agent';
+  const pkg = {
+    name,
+    version,
+    scripts: archiveAliases,
+    engines: { node: `>=${node} <${Number(node.split('.')[0]) + 1}` },
+    dependencies: {}
+  };
+  const lock = JSON.stringify({ lockfileVersion: 3, packages: { '': { name, version } } });
+  const receipt = [
+    'version=' + version,
+    'commit=' + '1'.repeat(40),
+    'tree=' + '2'.repeat(40),
+    'node=' + node,
+    'npm=11.21.3',
+    'platform=linux/x64',
+    'lock_sha256=' + createHash('sha256').update(lock).digest('hex'),
+    ''
+  ].join('\n');
+  const entry = join(root, 'dist/src/deploy-doctor-cli.mjs');
+  await mkdir(join(root, 'dist/src/deploy'), { recursive: true });
+  await copyFile(cliPath, entry);
+  await copyFile(
+    resolve('src/deploy/doctor-cli.mts'),
+    join(root, 'dist/src/deploy/doctor-cli.mts')
+  );
+  await copyFile(resolve('src/deploy/doctor.mts'), join(root, 'dist/src/deploy/doctor.mts'));
+  await writeFile(join(root, 'package.json'), JSON.stringify(pkg));
+  await writeFile(join(root, 'package-lock.json'), lock);
+  await writeFile(join(root, 'release.receipt'), receipt);
+  await writeFile(
+    join(root, 'dist/src/gui-cli.mjs'),
+    'throw Error("doctor must not launch the GUI");\n'
+  );
+  return { root, entry, lock, receipt, pkg };
+}
+
+test('the shipped command detects an archive with or without explicit --root', async (t) => {
+  const { root, entry, pkg } = await archiveFixture(t);
+  for (const args of [[], ['--root', root]]) {
+    const result = await runCli(entry, '--json', '--expect-version', pkg.version, ...args);
+    assert.equal(result.code, 0, result.stderr);
+    const report = JSON.parse(result.stdout);
+    assert.equal(report.checks.installation.code, 'READY');
+    assert.equal(report.checks.runtime.app, pkg.version);
+    assert.equal(report.checks.health.code, 'PROBE_NOT_REQUESTED');
+  }
+});
+
+test('a staged manifest does not allow mixed, missing, tampered or linked archive layout', async (t) => {
+  for (const kind of [
+    'no receipt',
+    'no entry',
+    'wrong version',
+    'wrong lock bytes',
+    'mixed launcher aliases',
+    'mixed source tree',
+    'linked entry',
+    'linked receipt'
+  ]) {
+    await t.test(kind, async (t) => {
+      const { root, entry, lock, receipt, pkg } = await archiveFixture(t);
+      const receiptPath = join(root, 'release.receipt');
+      const gui = join(root, 'dist/src/gui-cli.mjs');
+      if (kind === 'no receipt') await unlink(receiptPath);
+      if (kind === 'no entry') await unlink(gui);
+      if (kind === 'wrong version') await writeFile(receiptPath, receipt.replace('2.0.1', '2.0.2'));
+      if (kind === 'wrong lock bytes')
+        await writeFile(join(root, 'package-lock.json'), lock + '\n');
+      if (kind === 'mixed launcher aliases')
+        await writeFile(
+          join(root, 'package.json'),
+          JSON.stringify({
+            ...pkg,
+            scripts: { ...archiveAliases, gui: sourceAliases.gui }
+          })
+        );
+      if (kind === 'mixed source tree') await mkdir(join(root, 'src'));
+      if (kind === 'linked entry' || kind === 'linked receipt') {
+        const path = kind === 'linked entry' ? gui : receiptPath;
+        const target = path + '.original';
+        await copyFile(path, target);
+        await unlink(path);
+        await symlink(target, path);
+      }
+      const result = await runCli(entry, '--json');
+      assert.equal(result.code, 1);
+      assert.equal(JSON.parse(result.stdout).checks.installation.code, 'INSTALLATION_INCOMPLETE');
+    });
+  }
 });

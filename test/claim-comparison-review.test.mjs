@@ -41,7 +41,8 @@ const call = (id, name, args) => ({ kind: 'calls', calls: [{ id, name, arguments
 async function fixture(t, { question, method = CLAIM_COMPARISON_METHOD }) {
   await mkdir('test-output', { recursive: true });
   const directory = await mkdtemp(resolve('test-output/comparison-review-'));
-  const store = await openSession({ directory });
+  // This fixture checks comparison handoff, not a one-second lease under CI load.
+  const store = await openSession({ directory, leaseMs: 5000 });
   t.after(async () => {
     store.close();
     await rm(directory, { recursive: true, force: true });
@@ -113,6 +114,7 @@ async function fixture(t, { question, method = CLAIM_COMPARISON_METHOD }) {
       onClaim: (v) => (token = v)
     }
   });
+  assert.equal(result.status, 'completed', 'Comparison fixture failed: ' + result.code);
   return { result, store, selected, seen, childPrompt, mainDescriptions };
 }
 
@@ -143,7 +145,6 @@ for (const question of [
       question,
     async (t) => {
       const h = await fixture(t, { question });
-      assert.equal(h.result.status, 'completed');
       assert.ok(
         h.mainDescriptions.every(
           (d) =>
@@ -174,7 +175,6 @@ test('22.comparison old method identity remains readable only under its original
     question: 'Read the original legacy comparison.',
     method: legacyMethod
   });
-  assert.equal(h.result.status, 'completed');
   const original = await readChildExecutionHandoff({
     store: h.store,
     parentRunId: h.result.runId,
