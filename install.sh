@@ -124,19 +124,64 @@ for file in dist/src/agent/cli.mjs dist/src/research-cli.mjs dist/src/finance/ca
   [[ -f "$work/payload/$file" && ! -L "$work/payload/$file" ]] || fail 'CLI entry is missing.'
 done
 mkdir -- "$work/payload/bin"
-cat > "$work/payload/bin/fundlix" <<'LAUNCHER'
-#!/usr/bin/env bash
-set -euo pipefail
+# Bind the installed metadata pair at install time; no new receipt file or claim
+# of signed origin. Each versioned launcher gets its own expected bytes.
+receipt_digest=$(sha256sum -- "$work/payload/release.receipt")
+receipt_digest=${receipt_digest%% *}
+{
+  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail'
+  printf "expected_receipt='%s'\nexpected_archive='%s'\n" "$receipt_digest" "$digest"
+  cat <<'LAUNCHER'
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+release_info() {
+  local LC_ALL=C snapshot size metadata actual field value version='' commit='' tree=''
+  [[ $# == 1 && "$1" == --json ]] || { printf '%s\n' 'FUNDLIX_RELEASE_INFO_USAGE' >&2; return 2; }
+  read_metadata() {
+    local file=$1
+    [[ -f "$file" && ! -L "$file" ]] || return 1
+    size=$(stat -c %s -- "$file" 2>/dev/null) || return 1
+    (( size > 0 && size <= 4096 )) || return 1
+    snapshot=''
+    # A successful read reached a NUL delimiter or the bound, not expected EOF.
+    if IFS= read -r -d '' -n 4097 snapshot 2>/dev/null < "$file"; then return 1; fi
+    [[ ${#snapshot} == "$size" ]]
+  }
+  invalid_metadata() { printf '%s\n' 'FUNDLIX_RELEASE_INFO_INVALID_METADATA' >&2; return 1; }
+  read_metadata "$root/release.receipt" || { invalid_metadata; return 1; }
+  metadata=$snapshot
+  actual=$(printf '%s' "$metadata" | sha256sum) || { invalid_metadata; return 1; }
+  [[ ${actual%% *} == "$expected_receipt" ]] || { invalid_metadata; return 1; }
+  read_metadata "$root/install.sha256" || { invalid_metadata; return 1; }
+  [[ "$snapshot" == "$expected_archive  fundlix-linux-x64.tar.gz"$'\n' ]] || { invalid_metadata; return 1; }
+  while IFS='=' read -r field value; do
+    case "$field" in
+      version)
+        [[ -z "$version" && "$value" =~ ^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$ ]] ||
+          { invalid_metadata; return 1; }
+        version=$value ;;
+      commit)
+        [[ -z "$commit" && "$value" =~ ^[0-9a-f]{40}$ ]] || { invalid_metadata; return 1; }
+        commit=$value ;;
+      tree)
+        [[ -z "$tree" && "$value" =~ ^[0-9a-f]{40}$ ]] || { invalid_metadata; return 1; }
+        tree=$value ;;
+    esac
+  done <<< "$metadata"
+  [[ -n "$version" && -n "$commit" && -n "$tree" ]] || { invalid_metadata; return 1; }
+  printf '{"schema":"fundlix-installed-release@1","version":"%s","commit":"%s","tree":"%s","archiveSha256":"%s"}\n' \
+    "$version" "$commit" "$tree" "$expected_archive"
+}
 case "${1:---help}" in
   agent) shift; exec node "$root/dist/src/agent/cli.mjs" "$@" ;;
   research) shift; exec node "$root/dist/src/research-cli.mjs" "$@" ;;
   cashfloor) shift; exec node "$root/dist/src/finance/cashfloor-cli.mts" "$@" ;;
   --version) sed -n 's/^version=/Fundlix /p' "$root/release.receipt" ;;
-  --help) printf 'Usage: fundlix {agent|research|cashfloor} [args]\n' ;;
+  --release-info) shift; release_info "$@" ;;
+  --help) printf 'Usage: fundlix {agent|research|cashfloor} [args]\n       fundlix --release-info --json\n' ;;
   *) printf 'Unknown Fundlix command. See --help.\n' >&2; exit 2 ;;
 esac
 LAUNCHER
+} > "$work/payload/bin/fundlix"
 chmod u+x -- "$work/payload/bin/fundlix"
 printf '%s  %s\n' "$digest" "$asset" > "$work/payload/install.sha256"
 # Keep versions side by side. A concurrent install cannot replace the winner.
