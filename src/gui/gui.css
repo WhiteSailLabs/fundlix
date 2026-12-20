@@ -318,6 +318,15 @@ dialog::backdrop{background:#14282480}
 .memory-page-list .memory-badge{font-size:.83rem;font-weight:650;color:var(--muted);margin:0}
 .memory-page-list .memory-copy,#owner-memory-page pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin-block:.4rem .65rem}
 #owner-memory-page [data-memory=editor] h2{font-size:1.1rem;margin:.1rem 0 .45rem}
+#owner-memory-page [data-import=launch]{margin-block-start:.65rem}
+#owner-memory-page [data-import=panel]{margin-block:.8rem;overflow-wrap:anywhere}
+#owner-memory-page [data-import=panel] fieldset{min-inline-size:0;margin:0 0 .7rem;padding:.8rem;border-radius:.75rem;border:1px solid var(--line);background:var(--paper)}
+#owner-memory-page [data-import=panel] legend{font-weight:650;color:var(--primary)}
+#owner-memory-page [data-import=panel] label{display:inline-flex;gap:.35rem;align-items:center;margin:0 .6rem .55rem 0}
+#owner-memory-page [data-import=panel] label:has(textarea){display:block;margin:.4rem 0}
+#owner-memory-page [data-import=panel] textarea{display:block;margin-block:.3rem;padding:.55rem}
+#owner-memory-page [data-import=panel] p{font-size:.9rem;margin-block:.5rem;color:var(--muted)}
+#owner-memory-page [data-import=undo]:not(:empty){margin-top:.65rem}
 #owner-memory-page form{display:grid;gap:.65rem}
 #owner-memory-page textarea{width:100%;resize:vertical;line-height:1.5}
 #owner-memory-page [data-memory=conflict]{border-block-start:1px solid var(--line);margin-top:.7rem;padding-top:.25rem}

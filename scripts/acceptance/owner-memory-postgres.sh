@@ -36,4 +36,4 @@ SQL
 node scripts/build.mjs
 # A test-only URL for the disposable database; this is not a platform DSN.
 env -i PATH="$PATH" LANG=C OPEN_ETF_OWNER_MEMORY_TEST_PG_URL="postgresql://$role:$password@127.0.0.1:$port/$database" \
-  node --test --test-reporter=spec test/owner-memory-postgres.test.mjs
+  node --test --test-reporter=spec test/owner-memory-postgres.test.mjs test/owner-memory-import-postgres.test.mjs

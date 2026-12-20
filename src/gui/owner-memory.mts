@@ -1,9 +1,14 @@
 type MemoryMethod = 'GET' | 'DELETE' | 'PATCH' | 'POST';
 type Version = string | number;
 type MemoryText = { body: string; enabled: boolean };
-type MemoryRow = MemoryText & { id: string; version: Version };
+type MemoryRow = MemoryText & {
+  id: string;
+  version: Version;
+  source?: { kind: string; ref: string };
+};
 type MemoryEditor = MemoryRow | (MemoryText & { id: null; version?: never });
-type MemoryPayload = (MemoryText & { version?: Version }) | { version: Version };
+type MemoryPayload =
+  Record<string, unknown> | (MemoryText & { version?: Version }) | { version: Version };
 type MemoryPageOptions = {
   root: HTMLElement;
   navigate: (open: boolean) => void;
@@ -48,6 +53,34 @@ const markup = `
   <button type="button" data-memory="refresh" class="secondary">刷新列表</button>
 </div>
 <p data-memory="status" role="status" class="muted"></p>
+<button type="button" class="secondary" data-import="launch" hidden>发起记忆迁移</button>
+<section data-import="panel" aria-label="记忆迁移" hidden>
+  <fieldset data-import="controls">
+    <legend>从其他助手带来长期偏好</legend>
+    <fieldset data-import="setup">
+      <legend>提取范围</legend>
+      <label><input type="checkbox" value="investment" checked> 投资偏好</label>
+      <label><input type="checkbox" value="communication" checked> 沟通方式</label>
+      <label><input type="checkbox" value="career"> 职业与学习</label>
+      <label><input type="checkbox" value="life"> 生活与家庭规划</label>
+      <label>请求<textarea data-import="intent" rows="2" maxlength="160"></textarea></label>
+      <button type="button" data-import="send">发送请求</button>
+    </fieldset>
+    <div data-import="prompt-card" hidden>
+      <label>提取提示词<textarea data-import="prompt" rows="5" readonly></textarea></label>
+      <button type="button" class="secondary" data-import="copy">复制提示词</button>
+      <p>请先移除真实持仓、账号、联系方式和凭据。预览由当前工作台处理，勾选并确认后才保存。</p>
+      <label>来源<select data-import="source"><option>其他助手</option><option>ChatGPT</option><option>Claude</option><option>Gemini</option></select></label>
+      <label>外部回复<textarea data-import="paste" rows="5" maxlength="8192" autocomplete="off"></textarea></label>
+      <button type="button" data-import="preview">预览记忆</button>
+    </div>
+    <p data-import="result" role="status"></p>
+    <div data-import="cards"></div>
+    <button type="button" data-import="save" hidden>确认保存所选记忆</button>
+    <button type="button" class="secondary" data-import="close">取消迁移</button>
+  </fieldset>
+</section>
+<div class="memory-page-actions" data-import="undo"></div>
 <section data-memory="editor" aria-labelledby="memory-editor-title" hidden>
   <h2 id="memory-editor-title" data-memory="editor-title"></h2>
   <form data-memory="form">
@@ -131,7 +164,277 @@ export function mountOwnerMemory({
       (Number.isSafeInteger(row.version) || typeof row.version === 'string')
     );
   }
+  const widget = <T extends HTMLElement>(name: string) =>
+    root.querySelector<T>('[data-import="' + name + '"]')!;
+  const launch = widget<HTMLButtonElement>('launch'),
+    panel = widget('panel'),
+    result = widget('result'),
+    intent = widget<HTMLTextAreaElement>('intent'),
+    paste = widget<HTMLTextAreaElement>('paste'),
+    prompt = widget<HTMLTextAreaElement>('prompt'),
+    cards = widget('cards'),
+    save = widget<HTMLButtonElement>('save'),
+    source = widget<HTMLSelectElement>('source'),
+    promptCard = widget('prompt-card'),
+    undoList = widget('undo'),
+    setup = widget<HTMLFieldSetElement>('setup'),
+    controls = widget<HTMLFieldSetElement>('controls');
+  let ticket = '',
+    batch = '',
+    importAvailable = false;
+  const clearCards = () => {
+    batch = '';
+    cards.replaceChildren();
+    save.hidden = true;
+  };
+  function resetImport() {
+    ticket = '';
+    intent.value = paste.value = prompt.value = result.textContent = '';
+    source.value = '其他助手';
+    for (const box of setup.querySelectorAll<HTMLInputElement>('input'))
+      box.checked = box.defaultChecked;
+    setup.disabled = false;
+    panel.hidden = promptCard.hidden = true;
+    launch.hidden = !importAvailable;
+    clearCards();
+  }
+  function renderBatches() {
+    undoList.replaceChildren();
+    if (!importAvailable) return;
+    const groups = new Map<string, number>();
+    for (const row of rows) {
+      const ref = row.source?.kind === 'import' ? row.source.ref : '';
+      const id = /^import:([a-f0-9-]{36}):\d+$/.exec(ref)?.[1];
+      if (id) groups.set(id, (groups.get(id) ?? 0) + 1);
+    }
+    for (const [id, count] of groups) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'secondary';
+      button.textContent = '撤销迁移 ' + id.slice(0, 8) + '（' + count + ' 条）';
+      button.disabled = busy || !!editor;
+      button.onclick = () => {
+        if (!window.confirm('只撤销本批未被修改的记忆，保留后来改过的条目。')) return;
+        transfer({ action: 'memory_import.undo', batch: id }, (data) => {
+          if (!Array.isArray(data.removed) || !Array.isArray(data.conflicts)) throw Error();
+          const removed = data.removed;
+          rows = rows.filter((r) => !removed.includes(r.id));
+          status(
+            '已撤销 ' + data.removed.length + ' 条，保留有冲突的 ' + data.conflicts.length + ' 条。'
+          );
+          resetImport();
+        });
+      };
+      undoList.append(button);
+    }
+  }
+  function transfer(
+    payload: Record<string, unknown>,
+    apply: (data: Record<string, unknown>) => void
+  ) {
+    if (!importAvailable || editor || !ready || busy) return;
+    void perform(async (active) => {
+      try {
+        const data = await request('POST', PATH + '/import', payload);
+        if (!active() || !visible) return;
+        if (!isRecord(data)) throw Error();
+        apply(data);
+      } catch (error) {
+        if (active()) {
+          const prefix =
+            typeof payload.batch === 'string' ? '批次 ' + payload.batch.slice(0, 8) + ' · ' : '';
+          const message = prefix + '未收到有效回执。请刷新列表核对，过期的预览需要重新生成。';
+          result.textContent = message;
+          failure(error, message);
+        }
+      }
+    });
+  }
+  launch.onclick = () => {
+    resetImport();
+    panel.hidden = false;
+    launch.hidden = true;
+    intent.value = '帮我生成一段可复制的记忆提取提示词';
+    intent.focus();
+  };
+  widget('close').onclick = () => {
+    resetImport();
+    launch.focus();
+  };
+  widget('send').onclick = () => {
+    const scopes = Array.from(
+      setup.querySelectorAll<HTMLInputElement>('input:checked'),
+      (el) => el.value
+    );
+    if (!scopes.length || !intent.value.trim()) {
+      result.textContent = '请填写请求并选择范围。';
+      return;
+    }
+    transfer(
+      { action: 'memory_import.generate_prompt', intent: intent.value.trim(), scopes },
+      (data) => {
+        if (typeof data.ticket !== 'string' || typeof data.prompt !== 'string') throw Error();
+        ticket = data.ticket;
+        prompt.value = data.prompt;
+        setup.disabled = true;
+        promptCard.hidden = false;
+        result.textContent = '提取提示词已生成。请自行在其他助手中使用，再把回复贴回这里。';
+      }
+    );
+  };
+  widget('copy').onclick = async () => {
+    const revision = epoch;
+    prompt.select();
+    try {
+      await navigator.clipboard.writeText(prompt.value);
+      if (epoch === revision && ticket) result.textContent = '已复制提示词。';
+    } catch {
+      if (epoch === revision && ticket) result.textContent = '请手动复制已选中的提示词。';
+    }
+  };
+  paste.oninput = source.onchange = () => {
+    clearCards();
+    result.textContent = '请预览修改后的内容。';
+  };
+  widget('preview').onclick = () => {
+    clearCards();
+    // Drop obvious secrets in the browser before sending anything to the owner host.
+    const cleaned = paste.value
+      .split(/[\r\n]+/)
+      .map((line) =>
+        /[\p{Cc}\p{Cf}@<>]|https?:|\d{6}|(?:\d[ -]?){10}|[A-Za-z0-9_-]{28}|账户|账号|银行卡|身份证|证件|护照|验证码|助记词|私钥|密钥|密码|口令|地址|住址|邮箱|电话|微信|手机|联系|余额|持仓|持有|交易明细|api.?key|secret|password|passcode|token|bearer|passport|account|holdings?|balance|credential|phone|address|email|credit card|seed phrase|ssn|private.?key/iu.test(
+          line.normalize('NFKC')
+        )
+          ? '敏感资料已过滤'
+          : line
+      )
+      .join('\n');
+    if (new TextEncoder().encode(cleaned).length > LIMIT) {
+      result.textContent = '回复超过 8 KiB，请分批预览。';
+      return;
+    }
+    if (!cleaned.trim()) {
+      result.textContent = '请先贴入回复。';
+      return;
+    }
+    paste.value = cleaned;
+    transfer(
+      { action: 'memory_import.preview', ticket, paste: cleaned, assistant: source.value },
+      (data) => {
+        if (!Array.isArray(data.cards) || typeof data.batch !== 'string') throw Error();
+        batch = data.batch;
+        const labels = { add: '可新增', supplement: '可补充', review: '需要确认', skip: '已跳过' };
+        const editable: HTMLTextAreaElement[] = [];
+        for (const [index, card] of data.cards.entries()) {
+          const field = document.createElement('fieldset'),
+            heading = document.createElement('legend');
+          heading.textContent = labels[card.status as keyof typeof labels];
+          field.append(heading);
+          if (card.existing) {
+            const prior = document.createElement('p');
+            prior.textContent = '已有记忆：' + card.existing;
+            field.append(prior);
+          }
+          if (card.body) {
+            const input = document.createElement('textarea');
+            input.value = card.body;
+            input.setAttribute('aria-label', '候选 ' + (index + 1));
+            editable.push(input);
+            input.oninput = () => {
+              batch = '';
+              save.hidden = true;
+              paste.value = editable.map((e) => e.value).join('\n');
+              result.textContent = '候选已改写，请重新预览后再勾选。';
+            };
+            field.append(input);
+          }
+          const reason = document.createElement('p');
+          reason.textContent = card.reason;
+          field.append(reason);
+          if (card.status === 'add' || card.status === 'supplement') {
+            const select = document.createElement('input'),
+              label = document.createElement('label');
+            select.type = 'checkbox';
+            select.checked = true;
+            select.value = String(index);
+            label.append(select, ' 保存这条');
+            field.append(label);
+          }
+          cards.append(field);
+        }
+        paste.value = editable.map((e) => e.value).join('\n');
+        save.hidden = !cards.querySelector('input');
+        result.textContent =
+          '已生成 ' + data.cards.length + ' 项，尚未保存。推断和冲突请先改写再预览。';
+      }
+    );
+  };
+  save.onclick = () => {
+    const selected = Array.from(cards.querySelectorAll<HTMLInputElement>('input:checked'), (el) =>
+      Number(el.value)
+    );
+    if (!selected.length || !batch) {
+      result.textContent = '未选择可保存的条目。';
+      return;
+    }
+    save.hidden = true;
+    transfer({ action: 'memory_import.confirm', batch, selected }, (data) => {
+      if (data.batch !== batch) throw Error();
+      if (data.replay === true) {
+        result.textContent = '本批已受理，请刷新列表核对。';
+        return;
+      }
+      if (!Array.isArray(data.items) || data.items.length !== cards.childElementCount)
+        throw Error();
+      const counts = { saved: 0, review: 0, unsaved: 0, skipped: 0 };
+      const learned: string[] = [],
+        errors: string[] = [];
+      const confirmed: MemoryRow[] = [];
+      for (const [index, item] of data.items.entries()) {
+        if (item.index !== index || !Object.hasOwn(counts, item.status)) throw Error();
+        if (selected.includes(index) !== (item.status === 'saved' || item.status === 'unsaved'))
+          throw Error();
+        counts[item.status as keyof typeof counts]++;
+        if (item.status === 'saved') {
+          const row = {
+            ...item,
+            enabled: true,
+            source: { kind: 'import', ref: 'import:' + batch + ':' + item.index }
+          };
+          if (
+            !valid(row) ||
+            row.version !== 1 ||
+            row.body !== cards.children[index].querySelector('textarea')?.value
+          )
+            throw Error();
+          confirmed.push(row);
+          learned.push(row.body);
+        } else if (item.status === 'unsaved')
+          errors.push('第 ' + (item.index + 1) + ' 条：' + item.reason);
+      }
+      for (const row of confirmed) update(row);
+      const short = batch.slice(0, 8);
+      resetImport();
+      status(
+        '批次 ' +
+          short +
+          ' · 已保存 ' +
+          counts.saved +
+          ' 条，仍需确认 ' +
+          counts.review +
+          ' 条，未保存 ' +
+          counts.unsaved +
+          ' 条，已跳过 ' +
+          counts.skipped +
+          ' 条。' +
+          errors.join(' ') +
+          (learned.length ? ' 本次记住了：' + learned.join('；') : '')
+      );
+    });
+  };
   function unavailable() {
+    importAvailable = false;
+    resetImport();
     status('暂时无法访问记忆管理，请返回并重新登录。');
     rows = [];
     editor = null;
@@ -147,7 +450,11 @@ export function mountOwnerMemory({
     render();
   }
   function failure(error: unknown, text: string) {
-    if (errorStatus(error) === 401 || errorStatus(error) === 403) {
+    if (
+      errorStatus(error) === 401 ||
+      errorStatus(error) === 403 ||
+      (importAvailable && errorStatus(error) === 404)
+    ) {
       unavailable();
       return;
     }
@@ -170,6 +477,9 @@ export function mountOwnerMemory({
   }
   function render(redraw = true) {
     root.setAttribute('aria-busy', String(busy));
+    launch.hidden = !importAvailable || !panel.hidden;
+    launch.disabled = controls.disabled = busy || !scope || !!editor;
+    renderBatches();
     node('refresh').disabled = busy || !scope;
     node('add').disabled = busy || !ready || Boolean(editor);
     node('editor').hidden = !editor;
@@ -254,6 +564,8 @@ export function mountOwnerMemory({
         )
           throw Error('INVALID_MEMORY_LIST');
         rows = data.memories;
+        importAvailable = data.memoryImport === true;
+        if (!importAvailable) resetImport();
         ready = true;
         status(rows.length ? `共 ${rows.length} 条记忆。` : '还没有保存的记忆。');
       } catch (error) {
@@ -389,6 +701,7 @@ export function mountOwnerMemory({
   });
   function hide() {
     if (!visible) return;
+    resetImport();
     visible = false;
     root.hidden = true;
     navigate(false);
@@ -396,6 +709,8 @@ export function mountOwnerMemory({
   return {
     setScope(next: string | null) {
       if (next === scope) return;
+      importAvailable = false;
+      resetImport();
       scope = next;
       epoch++;
       rows = [];

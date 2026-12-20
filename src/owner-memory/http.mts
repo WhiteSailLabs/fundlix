@@ -1,4 +1,5 @@
 // Workspace identity is the trusted host's owner-dedicated partition.
+import { createMemoryImport, type ImportHost } from './import.mts';
 import { OWNER_MEMORY_BODY_LIMIT, ownerMemoryId } from './pg.mts';
 import type { OwnerMemoryStore } from './pg.mts';
 const privateHeaders = {
@@ -44,16 +45,18 @@ async function payload(request: Request): Promise<Record<string, unknown>> {
 export function createOwnerMemoryHandler({
   trustedOrigin,
   resolveSession,
+  memoryImport,
   store
 }: {
   trustedOrigin: string;
   resolveSession: (
     request: Request
   ) =>
-    | Promise<{ role: string; workspaceId?: string } | null>
-    | { role: string; workspaceId?: string }
+    | Promise<{ role: string; workspaceId?: string; temporary?: boolean } | null>
+    | { role: string; workspaceId?: string; temporary?: boolean }
     | null;
   store: OwnerMemoryStore;
+  memoryImport?: ImportHost;
 }) {
   if (
     !/^https?:\/\//.test(trustedOrigin) ||
@@ -62,10 +65,12 @@ export function createOwnerMemoryHandler({
     !store
   )
     throw new TypeError('Invalid memory route');
+  const transfer = memoryImport ? createMemoryImport(memoryImport) : undefined;
   return async (request: Request): Promise<Response | null> => {
     const url = new URL(request.url),
       match = route.exec(url.pathname);
-    if (!match) return null;
+    const importing = url.pathname === '/api/owner/memories/import';
+    if (!match && !(transfer && importing)) return null;
     if (
       url.origin !== trustedOrigin ||
       (request.headers.has('origin') && request.headers.get('origin') !== trustedOrigin) ||
@@ -80,9 +85,11 @@ export function createOwnerMemoryHandler({
         !session.workspaceId
       )
         return error(404, 'NOT_FOUND');
+      if (importing && session.temporary !== false) return error(404, 'NOT_FOUND');
+      if (importing && request.method !== 'POST') return error(405, 'METHOD_NOT_ALLOWED');
       if (url.search) return error(400, 'BAD_REQUEST');
-      const id = match[1]?.toLowerCase(),
-        detail = match[2]?.toLowerCase(),
+      const id = match?.[1]?.toLowerCase(),
+        detail = match?.[2]?.toLowerCase(),
         method = request.method;
       if (id && !ownerMemoryId(id)) return error(404, 'NOT_FOUND');
       if (
@@ -93,7 +100,11 @@ export function createOwnerMemoryHandler({
         return error(405, 'METHOD_NOT_ALLOWED');
       const w = session.workspaceId;
       if (method === 'GET') {
-        if (!id) return ok({ memories: await store.list(w) });
+        if (!id)
+          return ok({
+            memories: await store.list(w),
+            ...(transfer && session.temporary === false ? { memoryImport: true } : {})
+          });
         if (detail === 'source') {
           const source = await store.source(w, id!);
           return source ? ok(source) : error(404, 'NOT_FOUND');
@@ -124,6 +135,16 @@ export function createOwnerMemoryHandler({
         (typeof p.body !== 'string' || Buffer.byteLength(p.body) > OWNER_MEMORY_BODY_LIMIT)
       )
         return error(400, 'BAD_REQUEST');
+      if (importing && transfer) {
+        return ok(
+          await transfer(w, p, async () => {
+            const current = await resolveSession(request);
+            return (
+              current?.role === 'owner' && current.temporary === false && current.workspaceId === w
+            );
+          })
+        );
+      }
       const keys = Object.keys(p).sort().join(',');
       if (method === 'POST' && ['body', 'body,enabled'].includes(keys))
         return ok(await store.create(w, p.body, { enabled: p.enabled }), 201);
