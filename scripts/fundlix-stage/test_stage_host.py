@@ -44,9 +44,20 @@ class Preflight(unittest.TestCase):
                 patch.object(s.os,"geteuid",return_value=11),patch.object(s.sys,"stdout",new_callable=io.StringIO) as out:
             self.assertEqual(s.main(["read","cli","research","run","report"]),0)
             self.assertEqual(out.getvalue(),"")
-    def test_bad_broker_signal_blocks_without_stdout(self):
-        with patch.object(s,"strict",side_effect=lambda x:x),patch.object(s,"run",return_value=(0,b"not a trusted result")):
-            with self.assertRaisesRegex(s.H.Block,"EXISTING_STAGE_AUTH_REQUIRED"):s.open_bao_check(dict(python="a",officialRunner="b"))
+    def test_exact_legacy_broker_protocol_checks_stage_prod_metadata_and_final_marker(self):
+        good=(b"SSH_OK CLI_090200f_OK TLS_OK OPENBAO_UNSEALED\n"
+              b"STAGE_READ_200 PROD_READ_403 METADATA_403 CERT_LOGIN_OK\nAUTH_CHECK_OK\n")
+        opts=dict(python="a",officialRunner="b")
+        with patch.object(s,"strict",side_effect=lambda x:x):
+            with patch.object(s,"run",return_value=(0,good)):s.open_bao_check(opts)
+            for code,body in ((1,good),(0,b"AUTH_CHECK_OK"),(0,b"not a trusted result"),
+                    (0,good.replace(b"PROD_READ_403",b"PROD_READ_200")),
+                    (0,good.replace(b"METADATA_403",b"METADATA_200")),
+                    (0,good.replace(b"TLS_OK",b"TLS_FAIL")),
+                    (0,good.replace(b"OPENBAO_UNSEALED",b"OPENBAO_SEALED")),
+                    (0,good+b"AUTH_CHECK_OK\n"),(0,good+b"PROD_READ_200\n")):
+                with patch.object(s,"run",return_value=(code,body)):
+                    with self.assertRaisesRegex(s.H.Block,"^EXISTING_STAGE_AUTH_REQUIRED$"):s.open_bao_check(opts)
     def test_broker_key_is_never_traversed_via_argv_env_or_stdout(self):
         from cryptography.hazmat.primitives import hashes,serialization
         from cryptography.hazmat.primitives.asymmetric import padding

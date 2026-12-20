@@ -108,7 +108,11 @@ def inspect(cfg,app,node,env,project_id):
 
 def open_bao_check(cfg):
     rc,body=run([strict(cfg["python"]),strict(cfg["officialRunner"]),"check"])
-    check(rc==0 and body.strip()==b"AUTH CHECK OK","EXISTING_STAGE_AUTH_REQUIRED")
+    lines=body.splitlines()
+    check(rc==0 and len(lines)==3 and
+          re.fullmatch(rb"SSH_OK CLI_[a-f0-9]{7,40}_OK TLS_OK OPENBAO_UNSEALED",lines[0]) is not None
+          and lines[1]==b"STAGE_READ_200 PROD_READ_403 METADATA_403 CERT_LOGIN_OK"
+          and lines[2]==b"AUTH_CHECK_OK", "EXISTING_STAGE_AUTH_REQUIRED")
 
 def provider_key(cfg):
     from cryptography.hazmat.primitives import hashes,serialization
