@@ -38,6 +38,11 @@ on:
       - 'src/research-delivery-contract.mts'
       - 'src/research-budget-policy.mts'
       - 'test/*postgres*.test.mjs'
+      - 'test/pdf-visual-page.test.mjs'
+      - 'test/fixtures/selected-pdf-scan.mjs'
+      - 'src/pdf/**'
+      - 'src/providers/visual-page-request.mts'
+      - 'src/research-project/selected-scan.mts'
       - 'test/fixtures/workspace-postgres-startup.mjs'
       - 'package-lock.json'
   pull_request:
@@ -71,6 +76,11 @@ on:
       - 'src/research-delivery-contract.mts'
       - 'src/research-budget-policy.mts'
       - 'test/*postgres*.test.mjs'
+      - 'test/pdf-visual-page.test.mjs'
+      - 'test/fixtures/selected-pdf-scan.mjs'
+      - 'src/pdf/**'
+      - 'src/providers/visual-page-request.mts'
+      - 'src/research-project/selected-scan.mts'
       - 'test/fixtures/workspace-postgres-startup.mjs'
       - 'package-lock.json'
   workflow_dispatch:
@@ -97,6 +107,13 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Build native ESM artifacts
         run: npm run build
+      - name: Require the Linux renderer for the synthetic scan tests
+        run: |
+          if ! test -x /usr/bin/pdftoppm; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends poppler-utils
+          fi
+          test -x /usr/bin/pdftoppm && test -x /usr/bin/prlimit
       - name: Qualify isolated PostgreSQL 17 with an unprivileged application role
         run: |
           support="$RUNNER_TEMP/owner-timeline-browser"

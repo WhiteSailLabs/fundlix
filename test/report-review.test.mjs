@@ -11,10 +11,12 @@ import {
   readReportReview,
   cancelReportReview
 } from '../src/artifacts/review.mts';
-async function setup() {
+async function setup(onRequest) {
   await mkdir('test-output', { recursive: true });
   const directory = await mkdtemp(resolve('test-output/report-review-'));
-  const original = await runSpecialistDemo({ directory: directory + '/source' });
+  const original = await runSpecialistDemo({ directory: directory + '/source', onRequest });
+  assert.equal(original.status, 'completed', original.code ?? 'specialist demo did not complete');
+  assert.ok(original.receipt?.revisionId, 'specialist demo did not publish its report');
   const request = await prepareReportReview({
     sourceDirectory: original.directory,
     revisionId: original.receipt.revisionId,
@@ -30,6 +32,16 @@ const advice = {
   findings: [],
   unchecked: ['No semantic claim checking in this synthetic fixture.']
 };
+test('a brief cold-start pause still produces one reviewable original', async (t) => {
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  let requests = 0;
+  const { original, request } = await setup(() => {
+    if (++requests === 1) now += 2000;
+  });
+  assert.equal(requests, 6);
+  assert.equal(request.packet.revision.revisionId, original.receipt.revisionId);
+});
 test('review submits without dispatch, executes once, reads immutable original and never republishes', async () => {
   const { directory, original, request } = await setup();
   let calls = 0;

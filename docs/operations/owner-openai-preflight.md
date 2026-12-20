@@ -1,0 +1,9 @@
+# Hosted Owner OpenAI plan check
+
+Use this provider-free check before accepting an explicitly selected [Owner OpenAI route](../local-gui-live.md#direct-openai-in-the-authenticated-owner-workbench). The plan is **not** the service launch config. Generate the second file from the authorized existing loader's sanitized inventory, independently of the proposed config. Do not hand-copy a plan as its own verification. This check does not contact PostgreSQL, authenticate an owner, load credential values, start a service, enable trials, or write state. It is safe to run when Stage or production is not ready.
+
+Both files are ordinary bounded JSON. The plan contains exactly `schema:"owner-openai-route-plan@1"`, `environment` (`stage` or `production`), `projectId` (existing UUID), `priorConfigSha256` (existing config SHA-256), and `gateway` (the exact reviewed native Responses object shown in the launch guide, plus `mode:"live"`).
+
+The independent binding contains exactly `schema:"hosted-owner-existing-binding@1"`, `environment`, `projectId`, `configSha256`, `scope:"owner"`, `persistence:"postgres@1"`, `existingProject:true`, and `role` (`web` or `scheduled-worker`). Check both roles independently using the same proposed Project and environment. A stale digest, wrong environment, unknown role, unqualified route or extra fields fail. Never put a key, URL to a datastore, raw answers, or any other sensitive data in either file.
+
+Successful output is a redacted JSON object with `planConsistent:true`, `runtime:"not-checked"`, and `activation:"not-performed"`. It cannot prove the private hosted gate binds the real account and project, that the credential belongs to this environment, or that an existing Go-backed Workspace is safely migratable. Keep the old workspace immutable until those checks are independently complete.

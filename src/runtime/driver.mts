@@ -482,7 +482,32 @@ async function drive(
       runId = stored.runId;
       deadlineAt = stored.definition.deadlineAt;
       state = structuredClone(stored.snapshot);
-      if (['completed', 'failed', 'cancelled'].includes(stored.status)) {
+      const terminalStatuses = ['completed', 'failed', 'cancelled'];
+      if (!terminalStatuses.includes(stored.status)) {
+        try {
+          claim = asyncCheckpoint
+            ? await nativeClaim!(runId, durable.owner ?? randomUUID())
+            : durable.store.claim(runId, durable.owner ?? randomUUID());
+        } catch (error) {
+          // A peer can finish between admission and claim. Only accept a fresh,
+          // matching terminal checkpoint through the normal receipt checks below.
+          if ((error as { code?: string })?.code !== 'RUN_TERMINAL') throw error;
+          const settled = inspectPostgresRun
+            ? await inspectPostgresRun(runId)
+            : durable.store.inspect(runId);
+          if (
+            settled.runId !== runId ||
+            settled.rootId !== stored.rootId ||
+            settled.directory !== directory ||
+            !terminalStatuses.includes(settled.status)
+          )
+            throw error;
+          boundToOriginal(settled);
+          stored = settled;
+          state = structuredClone(stored.snapshot);
+        }
+      }
+      if (terminalStatuses.includes(stored.status)) {
         if (publication) {
           const nativeReadback = asyncCheckpoint
             ? durable.store.inspectWorkerCompletionAsync?.bind(durable.store)
@@ -576,9 +601,6 @@ async function drive(
           semanticStatus: 'unreviewed'
         };
       }
-      claim = asyncCheckpoint
-        ? await nativeClaim!(runId, durable.owner ?? randomUUID())
-        : durable.store.claim(runId, durable.owner ?? randomUUID());
     } else {
       const root = await ensureSafeDirectory(outputRoot);
       directory = await mkdtemp(join(root, 'run-'));

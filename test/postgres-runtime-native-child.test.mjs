@@ -389,22 +389,35 @@ test(
   }
 );
 
-test(
-  'native root cancellation fences a late Child result without another charge or publication',
-  enabled,
-  async (t) => {
+function nativeRootCancellation(pauseBeforeAdmission) {
+  return async (t) => {
     const { create, documentId } = await workspace(t);
     const target = await create('cancel-native-parent');
     const other = await create('unrelated-parent-scope');
     const entered = Promise.withResolvers(),
-      late = Promise.withResolvers();
+      late = Promise.withResolvers(),
+      reserved = Promise.withResolvers(),
+      resume = Promise.withResolvers();
     let childCalls = 0,
-      parentCalls = 0;
+      parentCalls = 0,
+      parentReservations = 0;
     const bridge = t.mock.method(Atomics, 'wait', () =>
       assert.fail('Child cancellation entered the synchronous bridge')
     );
     const pending = workResearchTask({
       ...target,
+      ...(pauseBeforeAdmission
+        ? {
+            async onCheckpoint({ phase, runId }) {
+              if (phase !== 'model-reserved' || runId !== target.runId) return;
+              if (++parentReservations !== 2) return;
+              // Session already debited the ordinal. Gateway has not entered
+              // Admission. Pause only this parent, never the Child.
+              reserved.resolve();
+              await resume.promise;
+            }
+          }
+        : {}),
       gateway: {
         mode: 'fixture',
         async next({ reservation }) {
@@ -433,13 +446,36 @@ test(
       const admitted = await inspectResearchChildren(target);
       const childRunId = admitted.items[0].runId;
       await assert.rejects(cancelResearchChild({ ...other, childRunId }), { code: 'UNKNOWN_RUN' });
-      // Root and explicit Child cancellation may win in either order. The
-      // original still-inflight provider response cannot finish this Child.
-      const [first, repeated, stopped] = await Promise.all([
+      const cancelChild = Promise.all([
         cancelResearchChild({ ...target, childRunId }),
-        cancelResearchChild({ ...target, childRunId }),
-        cancelResearchTask(target)
+        cancelResearchChild({ ...target, childRunId })
       ]);
+      let first, repeated, stopped;
+      if (pauseBeforeAdmission) {
+        [first, repeated] = await cancelChild;
+        late.resolve();
+        await Promise.race([
+          reserved.promise,
+          pending.then(() => assert.fail('parent terminated before the reserved checkpoint')),
+          delay(5000, undefined, { ref: false }).then(() =>
+            assert.fail('parent did not reach the reserved checkpoint')
+          )
+        ]);
+        const { run } = await inspectResearchTask(target);
+        assert.equal(run.snapshot.phase, 'model-reserved');
+        assert.equal(run.rootUsage.model, 3);
+        const before = await inspectResearchCapacity(target);
+        assert.deepEqual(
+          before.requests.map((ticket) => ticket?.state ?? null),
+          ['completed', 'unknown', null]
+        );
+        stopped = await cancelResearchTask(target);
+        resume.resolve();
+      } else {
+        // The concurrent variant still allows root and explicit Child
+        // cancellation to win in either order.
+        [[first, repeated], stopped] = await Promise.all([cancelChild, cancelResearchTask(target)]);
+      }
       assert.equal(first.items[0].status, 'cancelled');
       assert.equal(repeated.items[0].status, 'cancelled');
       assert.equal(stopped.status, 'cancelled');
@@ -455,24 +491,44 @@ test(
       const ledger = await inspectResearchCapacity(target);
       assert.equal(parentCalls, 1);
       assert.equal(childCalls, 1);
-      const observed = ledger.requests.map(({ runId, modelOrdinal, state }) => ({
-        runId,
-        modelOrdinal,
-        state
-      }));
-      const childLedger = observed.filter((r) => r.runId === childRunId);
-      assert.equal(childLedger.length, 1, JSON.stringify(observed));
-      assert.equal(childLedger[0].state, 'unknown');
-      const sentParent = observed.filter(
-        (r) => r.runId === target.runId && r.state === 'completed'
-      );
-      assert.equal(sentParent.length, 1, JSON.stringify(observed));
-      assert.equal(new Set(observed.map((r) => r.modelOrdinal)).size, observed.length);
-      assert.equal(finished.run.rootUsage.model, observed.length);
-      assert.ok(
-        observed.every((r) => ['unknown', 'completed', 'cancelled'].includes(r.state)),
-        JSON.stringify(observed)
-      );
+      // Blank slots are reserved debits too. Do not drop or heal them.
+      assert.equal(finished.run.rootUsage.model, ledger.requests.length);
+      assert.ok(ledger.requests.length >= 2 && ledger.requests.length <= 3);
+      const observed = ledger.requests.map((ticket, i) => {
+        if (ticket === null) return null;
+        assert.equal(ticket.rootId, finished.run.rootId);
+        assert.equal(ticket.modelOrdinal, i + 1);
+        return [ticket.runId, ticket.state];
+      });
+      assert.deepEqual(observed.slice(0, 2), [
+        [target.runId, 'completed'],
+        [childRunId, 'unknown']
+      ]);
+      if (pauseBeforeAdmission) {
+        assert.deepEqual(observed.slice(2), [null]);
+        const { stdout } = await promisify(execFile)(
+          process.execPath,
+          [
+            'src/research-cli.mjs',
+            'capacity',
+            'inspect',
+            '--project',
+            target.projectDir,
+            '--run',
+            target.runId
+          ],
+          {
+            env: {
+              OPEN_ETF_AGENT_RUNTIME_STORE: 'postgres',
+              OPEN_ETF_AGENT_RUNTIME_DATABASE_URL: connectionString
+            },
+            timeout: 10000
+          }
+        );
+        assert.deepEqual(JSON.parse(stdout), ledger);
+      } else if (observed.length === 3 && observed[2] !== null) {
+        assert.deepEqual(observed[2], [target.runId, 'cancelled']);
+      }
       const cold = await workResearchTask({
         ...target,
         gateway: {
@@ -483,15 +539,29 @@ test(
         }
       });
       assert.deepEqual(cold.run, finished.run);
+      assert.equal(cold.publication, null);
+      await assert.rejects(readResearchOutput(target), { code: 'PROJECT_REPORT_NOT_READY' });
       assert.deepEqual(await inspectResearchCapacity(target), ledger);
       assert.deepEqual(await inspectResearchChildren(target), graph);
       assert.equal(bridge.mock.callCount(), 0);
     } finally {
       late.resolve();
+      resume.resolve();
       await pending.catch(() => {});
       bridge.mock.restore();
     }
-  }
+  };
+}
+
+test(
+  'native root cancellation fences a late Child result without another charge or publication',
+  enabled,
+  nativeRootCancellation(false)
+);
+test(
+  'native cancellation retains a debited PostgreSQL ordinal without an Admission ticket',
+  enabled,
+  nativeRootCancellation(true)
 );
 
 function response(proposal) {

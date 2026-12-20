@@ -3,8 +3,9 @@ import { execFileSync } from 'node:child_process';
 import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { copy, slugs } from './content.mjs';
+import { copy, navOrder, slugs } from './content.mjs';
 import { checkedIvvDisclosure, ivvEvidenceId, ivvRoute } from './ivv-disclosure.mjs';
+import { cases, examples, feeRoute, samplePathMetrics, trialRoute } from './trial-cases.mjs';
 
 const root = fileURLToPath(new URL('public/', import.meta.url));
 const build = fileURLToPath(new URL('build.mjs', import.meta.url));
@@ -62,8 +63,8 @@ for (const [page, html] of docs) {
     );
     return destination;
   });
-  const expectedTabs = slugs.map((slug) => base + (chinese ? zh : '') + slug);
-  assert.deepEqual(tabs.sort(), expectedTabs.sort(), label + ' product destinations');
+  const expectedTabs = navOrder.map((index) => base + (chinese ? zh : '') + slugs[index]);
+  assert.deepEqual(tabs, expectedTabs, label + ' product destinations and order');
   assert.ok(html.includes('<link rel="canonical" href="' + label + '">'), label);
   assert.ok(html.includes('hreflang="en" href="' + base + route + '"'), label);
   assert.ok(html.includes('hreflang="zh-CN" href="' + base + zh + route + '"'), label);
@@ -79,7 +80,8 @@ for (const [page, html] of docs) {
     assert.ok(overview.startsWith('Fundlix · ' + localized.headings[0][0] + '\n'), label + ' text title');
     assert.ok(overview.includes('\n' + localized.headings[0][1] + '\n'), label + ' text description');
     assert.ok(overview.includes('\n' + localized.demoLine + '\n' + localized.limits + '\n'), label + ' text limits');
-    assert.ok(overview.includes(label + 'try/\n') && overview.includes(label + 'roadmap/\n'), label + ' text links');
+    for (const slug of ['try/', 'data/', 'eval/', 'suite/', 'roadmap/'])
+      assert.ok(overview.includes(label + slug + '\n'), label + ' text links: ' + slug);
     assert.ok(!/<\/?[a-z]/i.test(overview), label + ' overview is plain text');
     const images = [...html.matchAll(/<img\s+([^>]+)>/g)];
     const mascot = images.filter(([, attributes]) => {
@@ -118,6 +120,122 @@ for (const [page, html] of docs) {
   }
 }
 
+for (const prefix of ['', zh]) {
+  const hasLink = (html, page, exact) =>
+    [...html.matchAll(/\bhref="([^"]+)"/g)].some(([, href]) => new URL(href, base + page).href === exact);
+  const data = docs.get(prefix + 'data/');
+  for (const fragment of ['npm install --save-exact @fundlix/data@1.3.0', 'https://www.npmjs.com/package/@fundlix/data', 'https://github.com/hpoenixf/fundlix-data', 'npx fundlix-data --example', '--source rows.json --from', 'boc-usd-cad --on', 'check-eur-usd --on', 'id="custom-source"'])
+    assert.ok(data.includes(fragment), prefix + ' data page: ' + fragment);
+  assert.doesNotMatch(data, /尚未发布到 npm|public release pending|fundlix-data-0\.1\.0\.tgz/);
+  for (const route of ['', 'product/']) {
+    const block = docs.get(prefix + route).match(/id="ecosystem">([\s\S]*?)<\/section>/)?.[1];
+    assert.ok(block);
+    // A user's task must lead to the matching guide in the same language.
+    const projectLinks = [...block.matchAll(/<a class="project" href="([^"]+)">([\s\S]*?)<\/a>/g)];
+    for (const [packageName, guide] of [
+      ['@fundlix/cli', 'product/#capabilities'],
+      ['@fundlix/data', 'data/'],
+      ['@fundlix/eval', 'eval/'],
+      ['@fundlix/suite', 'suite/']
+    ]) {
+      const cards = projectLinks.filter(([, , label]) => label.includes(packageName));
+      assert.equal(cards.length, 1, prefix + route + ' task card for ' + packageName);
+      assert.equal(new URL(cards[0][1], base + prefix + route).href, base + prefix + guide);
+    }
+    for (const slug of ['data/', 'product/', 'eval/', 'suite/'])
+      assert.ok(hasLink(block, prefix + route, base + prefix + slug + (slug === 'product/' ? '#capabilities' : '')), prefix + route + ' project link ' + slug);
+  }
+  const evalPage = prefix + 'eval/';
+  const productPage = prefix + 'product/';
+  const suitePage = prefix + 'suite/';
+  const evalHtml = docs.get(evalPage);
+  const productHtml = docs.get(productPage);
+  const suiteHtml = docs.get(suitePage);
+  for (const fragment of ['npm install --save-exact @fundlix/eval@0.4.0', 'npx fundlix-eval pilot demo', 'npx fundlix-eval batch demo demo-cli-batch', 'href="https://www.npmjs.com/package/@fundlix/eval"'])
+    assert.ok(evalHtml.includes(fragment), evalPage + ' missing ' + fragment);
+  const suiteRoot = 'https://github.com/hpoenixf/agent-engineering-suite';
+  for (const id of ['quick-demo', 'module-guide', 'suite-roadmap', 'suite-commands', 'release-example'])
+    assert.equal(suiteHtml.split('id="' + id + '"').length - 1, 1, suitePage + ' unique ' + id);
+  for (const name of ['architecture', 'grilling', 'spec-flow', 'history', 'code-review', 'roadmap', 'maturity', 'workflow', 'docs-maintenance'])
+    assert.ok(hasLink(suiteHtml, suitePage, suiteRoot + '/blob/main/skills/aes-' + name + '/SKILL.md'), name);
+  assert.ok(hasLink(suiteHtml, suitePage, suiteRoot + '/issues/3'));
+  assert.ok(hasLink(productHtml, productPage, base + suitePage + '#suite-commands'));
+  assert.ok(hasLink(docs.get(prefix + 'roadmap/'), prefix + 'roadmap/', base + suitePage + '#suite-roadmap'));
+  for (const command of ['work', 'release', 'incident', 'recovery'])
+    assert.ok(suiteHtml.includes('>' + command + '</span>'), suitePage + ' ' + command);
+  for (const directory of ['work-overlap', 'release-evidence', 'ops', 'contribution-availability', 'review-wait'])
+    assert.ok(hasLink(suiteHtml, suitePage, suiteRoot + '/tree/main/examples/' + directory));
+  for (const expected of ['fundlix-1.4.4.json', 'report-42', 'retryAuthorized', 'different-revision', 'not-observed'])
+    assert.ok(suiteHtml.includes(expected), suitePage + ' missing ' + expected);
+  assert.ok(suiteHtml.includes('evidence lint') && suiteHtml.includes('1.1') && suiteHtml.includes('structuralOnly'));
+  assert.ok(data.includes('fundlix-data/issues/7') && data.includes('fundlix-data/blob/v1.3.0/RELEASE.md'));
+  assert.ok(evalHtml.includes('npx fundlix-eval</code>'));
+  assert.ok(evalHtml.includes('fundlix-eval/blob/v0.4.0/docs/cli' + (prefix ? '.zh-CN' : '') + '.md#'));
+  assert.ok(evalHtml.includes('npm run demo:batch'), evalPage + ' runnable offline sample');
+  assert.ok(evalHtml.includes('result.md') && evalHtml.includes('result.json'), evalPage + ' what to open');
+  assert.ok(evalHtml.includes('href="https://github.com/hpoenixf/fundlix-eval"'), evalPage + ' public Eval');
+  for (const id of ['offline-demo', 'real-runs', 'not-live', 'companions'])
+    assert.ok(evalHtml.includes('id="' + id + '"'), evalPage + ' status boundary: ' + id);
+  assert.ok(
+    hasLink(evalHtml, evalPage, base + suitePage),
+    evalPage + ' links to the Suite example in its own language'
+  );
+  assert.ok(
+    hasLink(productHtml, productPage, base + evalPage),
+    productPage + ' links back to the matching Eval'
+  );
+  assert.ok(productHtml.includes('id="developer-suite"'), productPage + ' Suite entry');
+  assert.ok(
+    hasLink(productHtml, productPage, base + suitePage) &&
+      hasLink(docs.get(prefix), prefix, base + suitePage) &&
+      hasLink(suiteHtml, suitePage, base + evalPage),
+    suitePage + ' discoverable from home and product; links to Eval in its own language'
+  );
+  assert.ok(
+    suiteHtml.includes('node bin/agent-engineering-suite.mjs demo') &&
+      suiteHtml.includes('href="https://github.com/hpoenixf/agent-engineering-suite"') &&
+      suiteHtml.includes('href="https://github.com/hpoenixf/agent-engineering-suite/blob/main/docs/npm-preview.md"'),
+    suitePage + ' runnable source demo, public repo and local package preview guide'
+  );
+  assert.match(suiteHtml, /npx @fundlix\/suite@\d+\.\d+\.\d+ demo/, suitePage + ' pinned public npm demo');
+  assert.ok(!/\bnpx\s+(?:-y\s+)?agent-engineering-suite\b/.test(suiteHtml), suitePage);
+}
+
+const localFile = (path) => fileURLToPath(new URL('../' + path, import.meta.url));
+const comparison = JSON.parse(execFileSync(process.execPath, [
+  localFile('src/etf-compare-cli.mjs'),
+  '--left', localFile('fixtures/etf-compare/alpha.json'),
+  '--right', localFile('fixtures/etf-compare/beta.csv'),
+  '--start', examples.dates[0],
+  '--end', examples.dates[1]
+], { encoding: 'utf8' }));
+assert.deepEqual(
+  [comparison.returns.status, comparison.returns.left, comparison.returns.right, comparison.returns.difference],
+  ['ok', 0.08, 0.03, 0.05],
+  'default examples must still match the provider-free CLI fixture'
+);
+assert.deepEqual([comparison.holdings.status, comparison.holdings.value], ['ok', 8000]);
+assert.deepEqual(examples.paths.map(samplePathMetrics), [{ total: 0.2, drawdown: 0.1 }, { total: 0.2, drawdown: 0.2 }]);
+
+const retirementBase = {
+  schemaVersion: 'retirement-gap@1', currency: 'CNY',
+  annualNetReturnBps: 0, annualInflationBps: 0,
+  currentAge: 50, planThroughAge: 70,
+  availableRetirementPrincipal: '180000.00',
+  monthlySaving: '3000.00', monthlySpending: '8000.00',
+  pension: { kind: 'specified', startsAtAge: 65, monthlyAmount: '3000.00' }
+};
+for (const [age, projected, required, gap] of [
+  [60, '54000000', '78000000', '24000000'],
+  [62, '61200000', '58800000', '0']
+]) {
+  const result = JSON.parse(execFileSync(process.execPath, [
+    localFile('src/finance/planning/retirement-gap-cli.mts'), '--input', '-'
+  ], { encoding: 'utf8', input: JSON.stringify({ ...retirementBase, stopWorkAge: age }) }));
+  assert.deepEqual([result.projectedPrincipalCents, result.requiredPrincipalCents, result.gapCents],
+    [projected, required, gap], 'retirement age ' + age + ' reproduces the website table');
+}
+
 const publicIvv = checkedIvvDisclosure();
 for (const [home, trial, readme] of [
   ['', 'try/', 'README.md'],
@@ -126,11 +244,40 @@ for (const [home, trial, readme] of [
   const homeHtml = docs.get(home);
   const trialHtml = docs.get(trial);
   assert.ok(
-    [...homeHtml.matchAll(/href="([^"]+)"/g)].some(
-      ([, href]) => new URL(href, base + home).href === base + trial + '#' + ivvRoute
+    [...homeHtml.matchAll(/href="([^"]+)" class="button primary"/g)].some(
+      ([, href]) => new URL(href, base + home).href === base + trial + '#' + trialRoute
     ),
-    home + ' links to IVV demo'
+    home + ' primary button opens the fund benchmark example in its own language'
   );
+  const localizedCases = cases[home ? 'zh' : 'en'];
+  const homeCards = homeHtml.match(/id="investing-questions">([\s\S]*?)<\/section>/)?.[1];
+  assert.ok(homeCards);
+  assert.equal((homeCards.match(/<article class="card">/g) ?? []).length, 5);
+  assert.ok(homeCards.includes(trial + '#more-browser-examples'));
+  assert.ok(!homeCards.includes('#' + feeRoute));
+  const trialSections = localizedCases.map(([id]) => {
+    const html = trialHtml.match(new RegExp('<section class="section" id="' + id + '">([^]*?)</section>'))?.[1];
+    assert.ok(html, trial + ' trial section ' + id);
+    if (id !== feeRoute) assert.ok(homeCards.includes(trial + '#' + id), trial + ' main card links to ' + id);
+    assert.doesNotMatch(html, /<(?:form|input|iframe|script)\b|\bfetch\(/, trial + ' static example ' + id);
+    return html;
+  });
+  assert.match(trialSections[0], /3%/);
+  assert.match(trialSections[0], /8%/);
+  assert.match(trialSections[1], /<td>20%<\/td><td>20%<\/td>/);
+  assert.match(trialSections[1], /<td>10%<\/td><td>20%<\/td>/);
+  assert.match(trialSections[2], /80%/);
+  assert.match(trialSections[2], /https:\/\/indexes\.nasdaqomx\.com\/docs\/Methodology_NDX\.pdf#page=1/);
+  assert.match(trialSections[3], home ? /61\.2 万[\s\S]*58\.8 万/ : /612,000[\s\S]*588,000/);
+  assert.match(trialSections[4], /14,000/);
+  assert.ok(trialHtml.includes('id="more-browser-examples"') && trialHtml.includes('href="#' + feeRoute + '"'));
+  const fundFees = trialSections[5];
+  assert.ok(fundFees.includes('https://www.sse.com.cn/disclosure/fund/announcement/c/new/2026-11-24/510300_20261124_2XJH.pdf#page=3'));
+  assert.match(fundFees, /510300[\s\S]*2026-11-24/);
+  assert.match(fundFees, /(?:管理费|Management fee)<\/th><td>0\.15%<\/td>/);
+  assert.match(fundFees, /(?:托管费|Custody fee)<\/th><td>0\.05%<\/td>/);
+  assert.doesNotMatch(fundFees, /0\.20%/);
+  assert.ok(trialHtml.includes('href="#' + ivvRoute + '"'), trial + ' keeps the advanced IVV entry');
   assert.ok(
     readFileSync(new URL('../' + readme, import.meta.url), 'utf8').includes(
       base + trial + '#' + ivvRoute
@@ -182,5 +329,6 @@ assert.match(
   /<title[^>]*>Fundlix<\/title>/
 );
 console.log(
-  '10 canonical pages, 16 allowlisted files, reciprocal locales, plain-text overviews, nested links, legacy anchors, sitemap and assets verified'
+  pages.length + ' canonical pages, ' + expectedFiles.length +
+    ' allowlisted files, reciprocal locales, plain-text overviews, nested links, Data, Eval and Suite, legacy anchors, sitemap and assets verified'
 );

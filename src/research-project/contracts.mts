@@ -3,7 +3,10 @@ import type {
   RecentContextProjector
 } from '../recent-context/dispatch.mts';
 import type { DailyOpenAIBinding } from '../gui-host/daily-openai-permit.mts';
-import type { OpenAIResponsesUsageDiagnostic } from '../providers/openai-responses.mts';
+import type {
+  OpenAIResponsesUsageDiagnostic,
+  OWNER_OPENAI_PRIMARY_PROFILE
+} from '../providers/openai-responses.mts';
 import type { Gateway as RuntimeGateway } from '../runtime/contracts.mts';
 export type ProjectRef = { projectDir: string };
 export type TaskRef = ProjectRef & { runId: string };
@@ -22,7 +25,7 @@ export type GatewayConfig = { provider: string; model: string; stream?: boolean 
       protocol: 'responses';
       endpoint: string;
       apiKeyEnv: string;
-      maxOutputTokens: number;
+      maxOutputTokens?: number;
     }
   | { mode: 'fixture'; protocol: 'fixture@1'; endpoint?: never; apiKeyEnv?: never }
 );
@@ -79,7 +82,14 @@ export type ProjectConfig = {
     linkedPdf?: boolean;
     evidenceReadOutcomes?: boolean;
   };
-  openAIResponsesProfile?: 'text-only@1' | 'text-only-pinned@1';
+  openAIResponsesProfile?:
+    | 'text-only@1'
+    | 'text-only-pinned@1'
+    | 'text-only-astra@1'
+    | 'text-only-comparison@1'
+    | 'astra-public-sofr@1'
+    | typeof OWNER_OPENAI_PRIMARY_PROFILE;
+  publicSofrDate?: string;
   ownerOpenAIResponses?: SecretNames;
   ownerGeminiFree?: SecretNames;
   ownerReasoningEffort?: string;
@@ -189,6 +199,7 @@ export type MemoryIntent = ProjectRef & {
 export type Controls = {
   gateway?: Gateway;
   apiKey?: string;
+  expectedLiveConfigSha256?: string;
   openAIKey?: string;
   geminiFreeKey?: string;
   goHealth?: { outage(signal?: AbortSignal): Promise<boolean>; observe(fact: unknown): void };
@@ -205,6 +216,7 @@ export type Controls = {
     typeof import('../gui-host/owner-web.mts').openOwnerWeb
   >[0]['searchSettings'];
   ownerWindFetch?: typeof fetch;
+  publicSofrHost?: object;
   observeGuiRun?: (event: unknown) => unknown;
   observeOpenAIResponsesUsage?: DirectOptions['observeUsageShape'];
   ownerAdmission?: boolean;
@@ -284,8 +296,9 @@ export type ChatOptions = ProjectTransport & {
 };
 export type DirectOptions = ProjectTransport & {
   pinnedTextModel?: string;
+  comparisonTextModel?: string;
   selectedImage?: import('../providers/visual-page-request.mts').SelectedImage;
-  maxOutputTokens: number;
+  maxOutputTokens?: number;
   maxInputBytes: number;
   ownerRecentContext?: RecentContextProjector;
   observeUsageShape?: (fact: OpenAIResponsesUsageDiagnostic) => void;

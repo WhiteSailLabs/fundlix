@@ -6,13 +6,14 @@ import type {
   SubmitTask
 } from './contracts.mts';
 import type { OpenAIResponsesUsageDiagnostic } from '../providers/openai-responses.mts';
+import { readProviderKey, type KeyInput } from '../providers/byok-input.mts';
 
 type Sink = { write(text: string): unknown };
 type Signals = {
   on(signal: 'SIGINT' | 'SIGTERM', listener: () => void): unknown;
   off(signal: 'SIGINT' | 'SIGTERM', listener: () => void): unknown;
 };
-type ResearchIO = { stdout?: Sink; stderr?: Sink; signals?: Signals };
+type ResearchIO = { stdout?: Sink; stderr?: Sink; signals?: Signals; stdin?: KeyInput };
 import { openResearchMaterials as openResearchMaterialsImpl } from './materials.mts';
 import {
   confirmScheduledTask,
@@ -24,6 +25,7 @@ import {
 import { open, constants } from 'node:fs/promises';
 import { resolve, dirname, join } from 'node:path';
 import { safeDirectory } from '../storage/files.mts';
+import { handoffOriginal } from './eval-handoff.mts';
 import {
   openProjectSpecialists,
   maintainResearchUnknownCapacity,
@@ -31,6 +33,7 @@ import {
   createResearchProject,
   updateResearchProject,
   inspectResearchProject,
+  liveCredentialBinding,
   isOpenAITextOnly,
   readProjectJson,
   submitResearchTask,
@@ -128,12 +131,14 @@ Usage: node src/research-cli.mjs <group> <command> [options]
   schedule list --project DIR
   schedule inspect|cancel --project DIR --run ID
   schedule run-due --project DIR --project-id UUID [--limit NUMBER (1..32)]
-  run ask --project DIR --run NEW_ID --question TEXT_FILE --approve-provider --approve-data --approve-cost
+  run ask --project DIR --run NEW_ID --question TEXT_FILE|- --approve-provider --approve-data --approve-cost [--key-stdin]
       Submit and execute one new source-free direct Responses Run. No fixture or fallback.
       A failed or ambiguous call is not retried; inspect/read back the original Run.
-  run work --project DIR --run ID [--embedding-runtime JSON_FILE] [--usage-diagnostics]
+  run work --project DIR --run ID [--embedding-runtime JSON_FILE] [--usage-diagnostics] [--eval-batch DIR] [--key-stdin]
       Usage diagnostics are opt-in for direct Responses. Shows only new responses' usage
       field states and parsed token counts; null means unknown, not unbilled.
+      Comparison mode also reports the validated model and request digests, never raw inputs.
+  Optional --eval-batch DIR on run ask/work/report saves the verified original for a pre-bound local Eval batch.
   run inspect|cancel --project DIR --run ID
   child list --project DIR --run ID
   child cancel --project DIR --run ID --child ID
@@ -193,12 +198,15 @@ vectors. knowledge read-page uses a hit's documentId, revision, page and SHA256.
 --query accepts up to 512 UTF-8 bytes. These commands write no Run or report.
 Submit does not call a model. Live submit requires all three explicit approvals:
 configured provider, selected source/question/Memory data, and configured cost limit.
-Work uses only the environment variable named by gateway.apiKeyEnv. Fixture projects
+Work normally uses the environment variable named by gateway.apiKeyEnv. Explicit
+--key-stdin on run ask/work accepts one credential from a local pipe instead,
+without reading the environment variable or falling back if stdin is invalid. Fixture projects
 cannot be executed by this CLI. Repeat work to resume the SAME run; do not resubmit.
 Ctrl-C/SIGTERM stops the Host cooperatively, not the task. Only cancel cancels a run.
 Reader serves verified persisted artifacts on 127.0.0.1 and never runs a model.
 --manifest none selects a separately configured source-free mode. The native
-OpenAI text-only Project uses openAIResponsesProfile "text-only@1" or "text-only-pinned@1" and capabilities
+OpenAI text-only Project uses an explicit openAIResponsesProfile
+("text-only@1", "text-only-pinned@1", "text-only-astra@1", or "text-only-comparison@1") and capabilities
 ["report"]; no PDF, public fetch, memory, tools, or report artifact is attached.
 The OpenCode owner mode remains separate. Both require the usual live approvals.
 approve-intent returns an unconsumed intent; put it in an explicit JSON array file
@@ -306,13 +314,29 @@ const specifications = {
     'knowledge-vectors?',
     'skill?'
   ],
-  'run ask': ['project', 'run', 'question', 'approve-provider', 'approve-data', 'approve-cost'],
-  'run work': ['project', 'run', 'embedding-runtime?', 'usage-diagnostics?'],
+  'run ask': [
+    'project',
+    'run',
+    'question',
+    'approve-provider',
+    'approve-data',
+    'approve-cost',
+    'eval-batch?',
+    'key-stdin?'
+  ],
+  'run work': [
+    'project',
+    'run',
+    'embedding-runtime?',
+    'usage-diagnostics?',
+    'eval-batch?',
+    'key-stdin?'
+  ],
   'run inspect': ['project', 'run'],
   'run memory': ['project', 'run'],
   'run cancel': ['project', 'run'],
   'run respond': ['project', 'run', 'question-id', 'response-id', 'text'],
-  'run report': ['project', 'run'],
+  'run report': ['project', 'run', 'eval-batch?'],
   'run serve': ['project', 'run', 'port?'],
   'report compare-etf': ['project', 'run', 'start', 'as-of'],
   'report read-etf': ['project', 'run', 'digest'],
@@ -349,7 +373,8 @@ const flagNames = [
   'approve-public-fetch',
   'confirm-owner',
   'approve-due-read',
-  'usage-diagnostics'
+  'usage-diagnostics',
+  'key-stdin'
 ] as const;
 const flags = new Set<string>(flagNames);
 type Command = keyof typeof specifications;
@@ -421,6 +446,27 @@ export function parseResearchArguments(args: readonly string[]): Parsed {
     fail(options.manifest ? 'CLI_SOURCE_SCOPE_CONFLICT' : 'CLI_REQUIRED_OPTION');
   return { command, options } as Invocation;
 }
+function decodeText(bytes: Uint8Array) {
+  let text;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    fail('CLI_INVALID_UTF8');
+  }
+  if (!text.trim() || text.includes('\0')) fail('CLI_EMPTY_OR_BINARY_TEXT');
+  return text;
+}
+async function questionPipe(input: KeyInput) {
+  if (input.isTTY) fail('CLI_QUESTION_PIPE_REQUIRED');
+  const bytes = Buffer.alloc(16000);
+  let count = 0;
+  for await (const chunk of input) {
+    if (chunk.byteLength > bytes.length - count) fail('CLI_UNSAFE_TEXT_FILE');
+    bytes.set(chunk, count);
+    count += chunk.byteLength;
+  }
+  return decodeText(bytes.subarray(0, count));
+}
 async function textFile(path: string, limit: number) {
   await safeDirectory(dirname(resolve(path)));
   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -435,14 +481,7 @@ async function textFile(path: string, limit: number) {
       count += bytesRead;
     }
     if (count > limit) fail('CLI_UNSAFE_TEXT_FILE');
-    let text;
-    try {
-      text = new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, count));
-    } catch {
-      fail('CLI_INVALID_UTF8');
-    }
-    if (!text.trim() || text.includes('\0')) fail('CLI_EMPTY_OR_BINARY_TEXT');
-    return text;
+    return decodeText(bytes.subarray(0, count));
   } finally {
     await file.close();
   }
@@ -561,7 +600,12 @@ function redact(text: string, secret?: string) {
 }
 export async function runResearchCli(
   args: readonly string[],
-  { stdout = process.stdout, stderr = process.stderr, signals = process }: ResearchIO = {}
+  {
+    stdout = process.stdout,
+    stderr = process.stderr,
+    signals = process,
+    stdin = process.stdin
+  }: ResearchIO = {}
 ) {
   let secret: string | undefined;
   const emit = (v: unknown) => stdout.write(redact(JSON.stringify(v), secret) + '\n');
@@ -572,6 +616,19 @@ export async function runResearchCli(
       return 0;
     }
     const { command, options: o } = parsed;
+    async function offerToEval(projectDir: string, runId: string, output: unknown) {
+      if (typeof o['eval-batch'] !== 'string') return;
+      try {
+        const { definition } = await inspectResearchTask({ projectDir, runId });
+        await handoffOriginal(o['eval-batch'], runId, definition.question, output, (s) =>
+          redact(s, secret)
+        );
+      } catch (e) {
+        stderr.write(
+          'Eval handoff unavailable: ' + researchError(e).error + '; original run unchanged.\n'
+        );
+      }
+    }
     if (command.startsWith('action ')) {
       if (typeof o.store !== 'string' || typeof o.conversation !== 'string')
         fail('CLI_REQUIRED_OPTION');
@@ -1000,10 +1057,10 @@ export async function runResearchCli(
     if (command === 'run work' || command === 'run ask') {
       const ask = command === 'run ask';
       const project = ask ? await inspectResearchProject({ projectDir }) : null;
-      const config = project
-        ? project.config
-        : (await inspectResearchTask({ projectDir, runId })).definition.config;
-      if (config.gateway.mode !== 'live') fail('CLI_LIVE_WORK_REQUIRED');
+      const definition = ask ? null : (await inspectResearchTask({ projectDir, runId })).definition;
+      const config = project?.config ?? definition?.config;
+      if (config?.gateway.mode !== 'live') fail('CLI_LIVE_WORK_REQUIRED');
+      const expectedLiveConfigSha256 = await liveCredentialBinding(projectDir, config);
       if (
         ask &&
         (config.gateway.protocol !== 'responses' ||
@@ -1016,12 +1073,26 @@ export async function runResearchCli(
         ask || o['usage-diagnostics'] ? [] : null;
       if (diagnostics && config.gateway.protocol !== 'responses')
         fail('CLI_USAGE_DIAGNOSTICS_RESPONSES_ONLY');
-      secret = process.env[config.gateway.apiKeyEnv];
-      if (!secret) fail('CLI_API_KEY_ENV_REQUIRED');
+      let localQuestion: string | undefined;
+      if (o['key-stdin']) {
+        if (Object.hasOwn(process.env, config.gateway.apiKeyEnv))
+          fail('CLI_API_KEY_SOURCE_CONFLICT');
+        if (ask) {
+          if (o.question === '-') fail('CLI_QUESTION_FILE_REQUIRED');
+          localQuestion = await textFile(o.question!, 16000);
+        }
+        secret = await readProviderKey(stdin);
+        if (definition?.question.includes(secret)) fail('CLI_API_KEY_IN_QUESTION');
+      } else {
+        secret = process.env[config.gateway.apiKeyEnv];
+        if (!secret) fail('CLI_API_KEY_ENV_REQUIRED');
+      }
       if (ask && project) {
         if (!secret.trim() || secret !== secret.trim() || /[\r\n]/.test(secret))
           fail('CLI_API_KEY_ENV_INVALID');
-        const question = await textFile(o.question!, 16000);
+        const question =
+          localQuestion ??
+          (o.question === '-' ? await questionPipe(stdin) : await textFile(o.question!, 16000));
         if (question.includes(secret)) fail('CLI_API_KEY_IN_QUESTION');
         await submitResearchTask({
           projectDir,
@@ -1046,6 +1117,7 @@ export async function runResearchCli(
           projectDir,
           runId,
           apiKey: secret,
+          expectedLiveConfigSha256,
           hostSignal: host.signal,
           ...(diagnostics
             ? {
@@ -1060,6 +1132,7 @@ export async function runResearchCli(
         });
         const result = await readableWorkResult(projectDir, runId);
         emit(diagnostics ? { ...result, usageDiagnostics: diagnostics } : result);
+        await offerToEval(projectDir, runId, result.output);
         if (
           ask &&
           (result.run?.status !== 'completed' ||
@@ -1106,7 +1179,9 @@ export async function runResearchCli(
       return 0;
     }
     if (command === 'run report' || command === 'report inspect') {
-      emit(await readResearchOutput({ projectDir, runId }));
+      const output = await readResearchOutput({ projectDir, runId });
+      emit(output);
+      await offerToEval(projectDir, runId, output);
       return 0;
     }
     if (command.endsWith(' serve')) {

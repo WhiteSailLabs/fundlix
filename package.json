@@ -1,6 +1,6 @@
 {
   "name": "open-etf-agent",
-  "version": "1.4.0",
+  "version": "2.0.2",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -22,6 +22,7 @@
     "wealth:cashfloor": "node src/finance/cashfloor-cli.mts",
     "portfolio:scenario": "node src/portfolio-scenario-cli.mjs",
     "research": "node src/research-cli.mjs",
+    "data": "fundlix-data",
     "wind:fund": "node src/wind-fund-cli.mjs",
     "docs:sync": "node scripts/sync-module-map.mjs",
     "docs:check": "node scripts/sync-module-map.mjs --check && node scripts/check-readme-release.mjs && node docs-site/check.mjs",
@@ -31,7 +32,8 @@
     "format": "prettier --write \"src/**/*.{mjs,cjs,js,mts}\" \"test/**/*.{mjs,cjs,js}\"",
     "format:check": "prettier --check \"src/**/*.{mjs,cjs,js,mts}\" \"test/**/*.{mjs,cjs,js}\"",
     "lint": "eslint \"src/**/*.{mjs,cjs,js,mts}\" \"test/**/*.{mjs,cjs,js}\"",
-    "typecheck": "tsc --project tsconfig.json --noEmit"
+    "typecheck": "tsc --project tsconfig.json --noEmit",
+    "data:bridge": "node packages/data-bridge/cli.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
@@ -41,6 +43,9 @@
     "pg": "8.23.1",
     "robots-parser": "3.0.1",
     "zod": "4.6.7"
+  },
+  "optionalDependencies": {
+    "@fundlix/data": "1.3.0"
   },
   "devDependencies": {
     "@types/node": "24.10.1",
