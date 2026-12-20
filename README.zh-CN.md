@@ -84,9 +84,9 @@ npm run agent -- --case document-compare
 
 **最近三个 GitHub 正式发布**
 
+- **[v2.0.3](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.3) · 账号 Web 接入 Fundlix Data，养老练习可读回已确认的结果。** [查询说明](docs/account-postgres-qualification.md#multiple-owner-data-sources)
 - **[v2.0.2](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.2) · 增加不依赖 Go 的 Owner 工具入口和可选账户安装器。** [范围与验收](docs/handoffs/v2.0.2-release-preflight.md)
 - **[v2.0.1](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.1) · 安装前验包，安装后核对版本与摘要。** [范围与验收](docs/handoffs/v2.0.1-release-preflight.md)
-- **[v2.0.0](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.0) · 比较职业暂停与持续储蓄的养老缺口。** [范围与验收](docs/handoffs/v2.0.0-release-preflight.md)
 
 上述发布指 GitHub 开源项目；托管预发和正式环境单独升级。
 
