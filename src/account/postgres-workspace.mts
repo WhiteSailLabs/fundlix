@@ -1,6 +1,10 @@
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { createLocalGuiWorkspace } from '../gui-host/server.mts';
+import { parseGuiLiveProjectConfig } from '../gui-host/live-config.mts';
+import { OWNER_OPENAI_PRIMARY_PROFILE } from '../providers/openai-responses.mts';
 import { configuredProjectPostgresUrl } from '../research-project/persistence.mts';
+import { inspectResearchProject } from '../research-project/project.mts';
 import { safeDirectory } from '../storage/files.mts';
 import { fail, privateRead } from './auth-engine.mts';
 import { openPostgresBetterAuth, type PostgresAccountDatabaseOptions } from './postgres.mts';
@@ -13,10 +17,16 @@ import {
 } from './site.mts';
 
 type Owner = Readonly<{ subject: string; projectId: string }>;
+type LiveOwner = Readonly<{
+  environment: 'stage' | 'production';
+  configSha256: string;
+  liveConfigFile: string;
+}>;
 interface PostgresAccountSiteOptions extends PostgresAccountDatabaseOptions {
   readonly projectRoot: string;
   readonly port: number;
   readonly owners: readonly Owner[];
+  readonly ownerOpenAI?: LiveOwner;
 }
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -26,7 +36,9 @@ function parse(value: unknown): PostgresAccountSiteOptions {
   if (
     !isObject(value) ||
     Object.keys(value).sort().join(',') !==
-      'databaseUrlFile,origin,owners,port,projectRoot,secretFile,storeId' ||
+      (Object.hasOwn(value, 'ownerOpenAI')
+        ? 'databaseUrlFile,origin,ownerOpenAI,owners,port,projectRoot,secretFile,storeId'
+        : 'databaseUrlFile,origin,owners,port,projectRoot,secretFile,storeId') ||
     typeof value.origin !== 'string' ||
     typeof value.projectRoot !== 'string' ||
     typeof value.secretFile !== 'string' ||
@@ -42,6 +54,26 @@ function parse(value: unknown): PostgresAccountSiteOptions {
     value.owners.length > MAX_ACCOUNT_WORKSPACES
   )
     fail('ACCOUNT_PG_SITE_CONFIG');
+  let ownerOpenAI: LiveOwner | undefined;
+  if (Object.hasOwn(value, 'ownerOpenAI')) {
+    const route = value.ownerOpenAI;
+    if (
+      value.owners.length !== 1 ||
+      !isObject(route) ||
+      Object.keys(route).sort().join(',') !== 'configSha256,environment,liveConfigFile' ||
+      (route.environment !== 'stage' && route.environment !== 'production') ||
+      typeof route.liveConfigFile !== 'string' ||
+      !isAbsolute(route.liveConfigFile) ||
+      typeof route.configSha256 !== 'string' ||
+      !/^[a-f0-9]{64}$/.test(route.configSha256)
+    )
+      fail('ACCOUNT_OWNER_OPENAI_CONFIG');
+    ownerOpenAI = {
+      environment: route.environment,
+      configSha256: route.configSha256,
+      liveConfigFile: route.liveConfigFile
+    };
+  }
   const owners: Owner[] = [];
   const subjects = new Set<string>(),
     ids = new Set<string>();
@@ -68,18 +100,58 @@ function parse(value: unknown): PostgresAccountSiteOptions {
     databaseUrlFile: value.databaseUrlFile,
     storeId: value.storeId,
     port: value.port,
-    owners
+    owners,
+    ...(ownerOpenAI ? { ownerOpenAI } : {})
   };
 }
 
 export async function readPostgresAccountSiteConfig(
   path: string
 ): Promise<PostgresAccountSiteOptions> {
+  let value: unknown;
   try {
-    return parse(JSON.parse(await privateRead(path, 8192)));
+    value = JSON.parse(await privateRead(path, 8192));
   } catch {
     fail('ACCOUNT_PG_SITE_CONFIG');
   }
+  return parse(value);
+}
+
+async function existingOwnerOpenAIMount(route: LiveOwner, projectDir: string, projectId: string) {
+  const current = await inspectResearchProject({
+    projectDir,
+    expectedPostgresProjectId: projectId
+  });
+  if (
+    current.configSha256 !== route.configSha256 ||
+    current.config.openAIResponsesProfile !== OWNER_OPENAI_PRIMARY_PROFILE
+  )
+    fail('ACCOUNT_OWNER_OPENAI_PROJECT');
+  let liveConfig: unknown;
+  try {
+    liveConfig = JSON.parse(await privateRead(route.liveConfigFile, 8192));
+    if (!isDeepStrictEqual(parseGuiLiveProjectConfig(liveConfig), current.config))
+      fail('ACCOUNT_OWNER_OPENAI_PROJECT');
+  } catch {
+    fail('ACCOUNT_OWNER_OPENAI_PROJECT');
+  }
+  // Never read the process's ambient OpenAI/Go keys. Only this exact systemd
+  // delivery slot is admitted, after auth subject/Project/config verification.
+  let key: string;
+  try {
+    const directory = process.env.CREDENTIALS_DIRECTORY;
+    if (typeof directory !== 'string' || !isAbsolute(directory))
+      fail('ACCOUNT_OWNER_OPENAI_CREDENTIAL');
+    const path = join(
+      await safeDirectory(directory),
+      'fundlix-owner-openai-' + route.environment + '.key'
+    );
+    key = (await privateRead(path, 4096)).replace(/\r?\n$/, '');
+    if (!key || key !== key.trim() || /[\r\n\0]/.test(key)) fail('ACCOUNT_OWNER_OPENAI_CREDENTIAL');
+  } catch {
+    fail('ACCOUNT_OWNER_OPENAI_CREDENTIAL');
+  }
+  return { liveConfig, env: Object.freeze({ ETF_OPENAI_API_KEY: key }) };
 }
 
 // The existing subject slug is still the only path. An operator additionally
@@ -88,6 +160,11 @@ export async function readPostgresAccountSiteConfig(
 export async function startPostgresAccountSite(input: PostgresAccountSiteOptions) {
   const config = parse(input);
   canonicalAccountOrigin(config.origin);
+  if (
+    config.ownerOpenAI &&
+    process.env.FUNDLIX_OWNER_ENVIRONMENT !== config.ownerOpenAI.environment
+  )
+    fail('ACCOUNT_OWNER_OPENAI_ENVIRONMENT');
   if (!configuredProjectPostgresUrl()) fail('ACCOUNT_PG_RUNTIME_REQUIRED');
   const auth = await openPostgresBetterAuth(
     config,
@@ -98,11 +175,14 @@ export async function startPostgresAccountSite(input: PostgresAccountSiteOptions
     const root = await safeDirectory(config.projectRoot);
     for (const { subject, projectId } of config.owners) {
       const key = accountProjectBasename(subject);
+      const projectDir = join(root, key);
       const mounted = await createLocalGuiWorkspace({
-        projectDir: join(root, key),
+        projectDir,
         expectedExistingProjectId: projectId,
         origin: config.origin,
-        env: Object.freeze({}),
+        ...(config.ownerOpenAI
+          ? await existingOwnerOpenAIMount(config.ownerOpenAI, projectDir, projectId)
+          : { env: Object.freeze({}) }),
         processRole: 'web'
       });
       workspaces.set(key, mounted);
@@ -117,6 +197,7 @@ export async function startPostgresAccountSite(input: PostgresAccountSiteOptions
     return Object.freeze({
       port: site.port,
       origin: site.origin,
+      mode: config.ownerOpenAI ? 'postgres-owner-openai' : 'postgres-fixture-accounts',
       close() {
         return (closing ??= site.close().finally(() => auth.close()));
       }
