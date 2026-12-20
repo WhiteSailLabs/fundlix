@@ -192,12 +192,18 @@ async function exerciseHostedOpenAI({ admin, at, getRuntimeOptions, users, subje
     owners: [{ subject: subjects[0], projectId: project.projectId }],
     ownerOpenAI: { environment: 'stage', configSha256: project.configSha256, liveConfigFile },
     ownerData: {
-      profile: 'fundlix-public-sofr@1',
+      profile: 'fundlix-owner-sources@1',
       environment: 'stage',
       projectId: project.projectId,
       configSha256: project.configSha256
     }
   };
+  await writeFile(join(credentials, 'fundlix-data-fred-stage.key'), 'synthetic-no-paid-fred', {
+    mode: 0o400
+  });
+  await writeFile(join(credentials, 'fundlix-data-wind-production.key'), 'synthetic-no-paid-wind', {
+    mode: 0o400
+  });
   const tracePath = join(at, 'owner-data-fetch-trace.jsonl');
   const preloadPath = join(at, 'owner-data-test-preload.mjs');
   await writeFile(
@@ -212,6 +218,11 @@ async function exerciseHostedOpenAI({ admin, at, getRuntimeOptions, users, subje
       if (url.startsWith('https://markets.newyorkfed.org/api/rates/secured/sofr/search.json?')) {
         log({ kind: 'sofr', url, method: init?.method });
         return Response.json({ refRates: [{ type: 'SOFR', effectiveDate: '2026-12-19', percentRate: 5.31 }] });
+      }
+      if(url.startsWith('https://api.stlouisfed.org/fred/series/observations?')){
+        if(new URL(url).searchParams.get('api_key')!=='synthetic-no-paid-fred')throw Error();
+        log({kind:'fred'});
+        return Response.json({count:1,observations:[{date:'2025-01-03',value:'4.5',realtime_start:'2025-01-03',realtime_end:'2025-01-03'}]});
       }
       if (url === ${JSON.stringify(OPENAI_RESPONSES_ENDPOINT)}) {
         const body = JSON.parse(init.body);
@@ -313,6 +324,22 @@ async function exerciseHostedOpenAI({ admin, at, getRuntimeOptions, users, subje
       assert.deepEqual((await call(app, '/api/daily-watch', { cookie: owner })).data.items, []);
     };
     await readOwner(true);
+    const dataPath = '/api/owner/data/query';
+    const workspace = (await call(app, '/api/workspace', { cookie: owner })).data;
+    assert.deepEqual(
+      workspace.dataSources.map((row) => row.handle),
+      ['nyfed-sofr', 'bls-cpi-u', 'fred-dgs10', 'boc-usd-cad', 'ecb-eur-usd']
+    );
+    const query = { handle: 'fred-dgs10', on: '2025-01-03' };
+    const headers = { 'x-owner-timeline-workspace': workspace.usageScope };
+    assert.equal((await call(app, dataPath, { body: query, headers })).status, 401);
+    assert.equal((await call(app, dataPath, { body: query, cookie: owner })).status, 412);
+    const privateQuery = (body) => call(app, dataPath, { body, cookie: owner, headers });
+    assert.equal((await privateQuery({ ...query, apiKey: 'x' })).status, 400);
+    const fred = await privateQuery(query);
+    assert.equal(fred.status, 200, fred.text);
+    assert.equal(fred.data.value, '4.5');
+    assert.doesNotMatch(fred.text, /synthetic-no-paid/);
     const conversation = await call(app, '/api/conversations', { body: {}, cookie: owner });
     assert.equal(conversation.status, 201, conversation.text);
     const messageId = 'owner-data-' + randomUUID();
@@ -370,6 +397,7 @@ async function exerciseHostedOpenAI({ admin, at, getRuntimeOptions, users, subje
     await writeFile(launchPath, JSON.stringify(withoutData), { mode: 0o600 });
     app = await open();
     await readOwner(false);
+    assert.equal((await privateQuery(query)).status, 404);
     const cold = await call(app, path + '/body', { cookie: owner });
     assert.equal(cold.status, 200);
     assert.deepEqual(cold.data, body.data);

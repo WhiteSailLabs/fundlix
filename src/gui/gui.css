@@ -391,3 +391,9 @@ dialog::backdrop{background:#14282480}
 #planning-panel :is(input,textarea,select){display:block;margin:.25rem 0 .45rem;padding:.45rem;width:100%;min-width:0;font-size:1rem;border:1px solid var(--line);border-radius:.45rem}
 #planning-panel summary{cursor:pointer;color:#1a5f4c;font-size:.9rem;margin:.5rem 0}
 #planning-panel small{display:block;color:var(--muted)}
+
+#owner-direct-data :is(label, input, select) { display: block; width: 100%; font-size: .83rem; margin-block: .3rem; }
+#owner-direct-data button { margin: .4rem .4rem .4rem 0; }
+#owner-direct-data [role=status] { font-size: .86rem; overflow-wrap: anywhere; }
+#owner-direct-data p { margin: .3rem 0; }
+#owner-direct-data pre { white-space: pre-wrap; font-size: .75rem; }

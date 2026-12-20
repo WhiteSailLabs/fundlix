@@ -110,7 +110,7 @@ export type ProjectRecord = {
 };
 export type Group = { policy: string; groupId: string };
 export type Approval = {
-  ownerData?: 'fundlix-public-sofr@1';
+  ownerData?: 'fundlix-public-sofr@1' | 'fundlix-owner-sources@1';
   syntheticDataApproved?: boolean;
   providerApproved?: boolean;
   dataApproved?: boolean;

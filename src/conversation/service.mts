@@ -13,7 +13,7 @@ import type { DailyContext } from './daily-context.mts';
 import type { DailyOpenAIBinding } from '../gui-host/daily-openai-permit.mts';
 import { dailySlot } from '../gui-host/daily-watch.mts';
 type Approval = {
-  ownerData?: 'fundlix-public-sofr@1';
+  ownerData?: 'fundlix-public-sofr@1' | 'fundlix-owner-sources@1';
   syntheticDataApproved?: boolean;
   providerApproved?: boolean;
   dataApproved?: boolean;
