@@ -1,10 +1,10 @@
 # Verified Fundlix CLI installation preview
 
-**Not a public download yet.** The
-[official v1.5.0 asset list](https://github.com/hpoenixf/fundlix/releases/expanded_assets/v1.5.0)
-contains only GitHub's generated source archives. Those are not prebuilt
-Fundlix packages. The ordinary [source-checkout Quickstart](../README.md#quickstart)
-is the published install path today.
+Install from an exact release that lists both the prebuilt Linux bundle and
+`SHA256SUMS`. GitHub's generated source archives are not prebuilt Fundlix
+packages. For example, [v1.5.0's asset list](https://github.com/hpoenixf/fundlix/releases/expanded_assets/v1.5.0)
+only contains source archives; follow the [source Quickstart](../README.md#quickstart)
+for releases that do not include the pair.
 
 This preview targets Linux x86-64 with Bash, GNU tar/coreutils and Node.js
 26.15.1. It installs under a user-owned, versioned directory. It does not need
@@ -34,6 +34,24 @@ fresh environment and run the offline smoke before advertising a copyable
 public command. No npm registry, GitHub Packages or container publication is
 configured by this preview.
 
+## Verify before installing
+
+With an installer that supports `--verify-only`, check one tagged package
+without setting up Node or creating an installation:
+
+```sh
+bash install.sh --version "$version" --verify-only
+# Or use a directory that already holds the matching archive and SHA256SUMS:
+bash install.sh --version "$version" --verify-only --from-local ./release-assets
+```
+
+The command checks the SHA-256, archive layout, CLI entries, and matching
+version/platform receipt, then prints the verified digest and exits. It uses
+temporary scratch space (removed on exit), not the installation prefix. It
+does not extract the full bundle, run Node, start Fundlix, or test Workspace
+and Worker readiness. For a local pair, the digest only establishes that
+those two files agree. Obtain the checksum from a release channel you trust.
+
 ## Install from a release that lists both assets
 
 Use a tag whose Release displays both `fundlix-linux-x64.tar.gz` and
@@ -62,6 +80,15 @@ By default it lives under `~/.local/share/fundlix/vVERSION/bin/fundlix` (or
 not the install directory. To type `fundlix` without a path, add that version's
 `bin` directory to PATH yourself; the preview does not change it for you.
 
+To see the recorded identity of one installed CLI, run its **absolute**
+launcher path with `--release-info --json` on installations made by an
+installer that supports it. This reports version, source commit, source tree,
+and the recorded archive SHA-256. It checks that both metadata files still
+match this launcher, without running Node, reading a remote release, or
+rechecking the installed files. A matching digest does not authenticate the
+publisher or prove the runtime still matches the archive. A missing, changed,
+or linked metadata file is refused.
+
 Install another explicit version alongside the old one and run its own
 launcher. Reinstalling the same version does not overwrite any files. To
 uninstall, remove only the chosen version's install directory; your Projects,
@@ -75,8 +102,9 @@ no automatic PATH changes from [pnpm](https://pnpm.io/installation).
 
 ## 中文
 
-当前 v1.5.0 的公开 Assets 只有源码包，不能当成免构建版本安装。先用
-[源码 Quickstart](../README.zh-CN.md#quickstart)。预览流程面向 Linux x86-64，
+若正式版本的 Assets 没有同时列出预构建包和 SHA256SUMS（例如 v1.5.0），请用
+[源码 Quickstart](../README.zh-CN.md#quickstart)，不要拿源码包代替。支持
+`--verify-only` 的安装脚本可以先验包，不需要 Node、不建立安装目录。安装面向 Linux x86-64，
 使用已装的 Node.js 26.15.1，将已校验的归档放在用户目录下的独立版本目录。
 不需要 sudo，不修改 PATH、数据库或已有项目。
 
