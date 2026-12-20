@@ -150,14 +150,20 @@ class HostedRehearsalTests(unittest.TestCase):
     def configuration(self, stage, production):
         policy, inventory = {}, {}
         for name, env in (("stage", stage), ("production", production)):
-            policy[name] = dict(features=dict(web=[], worker=[]), businessParityRequired=False)
+            policy[name] = dict(features=dict(web=[], worker=[]), businessParityRequired=False,
+                                kvSelectionRevision="synthetic-kv-metadata-rev-1")
             roles = {role: dict(binding="verified", nativeModelRoute="verified-native",
                                 slots={"native-model": "verified-present"})
                      for role in ("web", "worker")}
             inventory[name] = dict(source="trusted-local-inventory", environment=name,
-                                   identity=self.release, binding=env["binding"],
-                                   ownerProject="verified", roles=roles, parity="unknown")
+                                   identity=dict(self.release), binding=dict(env["binding"]),
+                                   ownerProject="verified", roles=roles, parity="unknown",
+                                   selection=json.loads(json.dumps(policy[name])))
         return dict(policy=policy, inventory=inventory)
+
+    def refresh_config_selection(self, name):
+        cfg = self.profile["configuration"]
+        cfg["inventory"][name]["selection"] = json.loads(json.dumps(cfg["policy"][name]))
 
     @staticmethod
     def identity(version, digest):
@@ -307,6 +313,8 @@ class HostedRehearsalTests(unittest.TestCase):
         roles = cfg["inventory"]["production"]["roles"]
         self.assertEqual(self.check()["production"]["code"], "HOSTED_ACTIVATION_READY")
         features.update(web=["wind", "paid-search"], worker=["mail"])
+        self.assertEqual(self.check()["production"]["code"], "HOSTED_CONFIG_SELECTION_STALE")
+        self.refresh_config_selection("production")
         for role, feature in (("web", "wind"), ("web", "paid-search"), ("worker", "mail")):
             denied = self.check()["production"]
             self.assertEqual((denied["component"], denied["slot"]), (role, feature))
@@ -322,6 +330,7 @@ class HostedRehearsalTests(unittest.TestCase):
         cfg = self.profile["configuration"]
         prod = cfg["inventory"]["production"]
         cfg["policy"]["production"]["businessParityRequired"] = True
+        self.refresh_config_selection("production")
         for state, code in (("unknown", "HOSTED_BUSINESS_PARITY_UNKNOWN"),
                             ("mismatch", "HOSTED_BUSINESS_PARITY_MISMATCH")):
             with patch.dict(prod, {"parity": state}):
@@ -350,6 +359,77 @@ class HostedRehearsalTests(unittest.TestCase):
         cfg["policy"]["stage"]["features"]["worker"] = ["PRIVATE_ALIAS"]
         with self.assertRaisesRegex(drill.RehearsalError, "HOSTED_CONFIG_PREFLIGHT_POLICY_REQUIRED"):
             self.check()
+
+    def test_both_environments_report_all_mixed_blocks_before_stage_acceptance(self):
+        self.profile["acceptance"] = None
+        self.profile["production"]["observation"]["legacyServices"] = 1
+        cfg = self.profile["configuration"]
+        inv = cfg["inventory"]["production"]
+        cfg["policy"]["production"].update(features={"web": [], "worker": ["mail"]},
+                                          businessParityRequired=True)
+        self.refresh_config_selection("production")
+        class Unselected:
+            def __eq__(self, _other):
+                raise AssertionError("an unselected Wind row must not be inspected")
+        inv["roles"]["web"]["slots"].update({"native-model": "missing", "wind": Unselected()})
+        inv["roles"]["worker"]["slots"]["mail"] = "empty"
+        cfg["inventory"]["stage"]["roles"]["worker"]["slots"]["native-model"] = "permission-unverified"
+        output = self.check()
+        diag = output["configurationDiagnostics"]
+        self.assertEqual([(row["code"], row.get("component"), row.get("slot"), row.get("parity"))
+                          for row in diag["production"]], [
+            ("HOSTED_REQUIRED_SLOT_MISSING", "web", "native-model", None),
+            ("HOSTED_REQUIRED_SLOT_EMPTY", "worker", "mail", None),
+            ("HOSTED_BUSINESS_PARITY_UNKNOWN", None, None, "unknown"),
+        ])
+        self.assertEqual([row["code"] for row in diag["stage"]], ["HOSTED_REQUIRED_SLOT_PERMISSION_UNVERIFIED"])
+        self.assertFalse(output["stageAccepted"])
+        self.assertFalse(output["willMutate"])
+        self.assertEqual(output["production"]["state"], "blocked")
+        self.assertEqual(output["production"]["code"], "HOSTED_REQUIRED_SLOT_MISSING")
+        self.assertNotIn("wind", json.dumps(output))
+        self.assertNotIn("STOP_LEGACY", json.dumps(output))
+        self.assertNotIn("ACTIVATION_READY", json.dumps(output))
+        self.assertEqual(output, self.check())
+
+    def test_untrusted_or_stale_inventory_never_consults_role_or_slot_details(self):
+        cfg = self.profile["configuration"]
+        inv = cfg["inventory"]["production"]
+        class Hidden:
+            def __eq__(self, _other):
+                raise AssertionError("unbound rows must not be compared")
+        with patch.dict(inv, {"source": "untrusted", "environment": Hidden(), "parity": Hidden(),
+                             "roles": Hidden(), "ownerProject": Hidden()}):
+            result = self.check()["configurationDiagnostics"]["production"]
+            self.assertEqual([row["code"] for row in result], ["HOSTED_CONFIG_INVENTORY_UNBOUND"])
+        cfg["policy"]["production"]["kvSelectionRevision"] = "synthetic-kv-metadata-rev-2"
+        with patch.dict(inv, {"ownerProject": Hidden(), "roles": {"web": Hidden(), "worker": Hidden()}}):
+            result = self.check()["configurationDiagnostics"]["production"]
+            self.assertEqual([row["code"] for row in result], ["HOSTED_CONFIG_SELECTION_STALE"])
+            self.assertNotIn("synthetic-kv-metadata-rev", json.dumps(result))
+        self.refresh_config_selection("production")
+        self.assertEqual(self.check()["configurationDiagnostics"]["production"], [])
+        self.profile["production"]["binding"]["configuration"] = "9"*64
+        self.assertEqual([row["code"] for row in self.check()["configurationDiagnostics"]["production"]],
+                         ["HOSTED_CONFIG_INVENTORY_UNBOUND"])
+
+    def test_configuration_diagnostics_are_bounded_and_order_independent(self):
+        cfg = self.profile["configuration"]
+        env = cfg["policy"]["production"]
+        env.update(features={role: list(reversed(drill.OPTIONAL_SLOTS)) for role in drill.HOSTED_ROLES},
+                   businessParityRequired=True)
+        self.refresh_config_selection("production")
+        inv = cfg["inventory"]["production"]
+        inv["ownerProject"] = "unverified"
+        for row in inv["roles"].values():
+            row.update(nativeModelRoute="unverified", slots={})
+        expected_slots = [(role, slot) for role in drill.HOSTED_ROLES
+                          for slot in ("native-model", *drill.OPTIONAL_SLOTS)]
+        before = self.check()["configurationDiagnostics"]["production"]
+        self.assertEqual(len(before), 12)
+        self.assertEqual([(row["component"], row["slot"]) for row in before if "slot" in row], expected_slots)
+        env["features"] = {role: list(drill.OPTIONAL_SLOTS) for role in reversed(drill.HOSTED_ROLES)}
+        self.assertEqual(self.check()["configurationDiagnostics"]["production"], before)
 
     def test_business_compare_reads_only_approved_alias_and_compares_key_and_value_in_memory(self):
         row = dict(kind="approved-business-kv", verified=True, name=b"PRIVATE_NAME", value=b"PRIVATE_VALUE")

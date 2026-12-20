@@ -118,8 +118,14 @@ The existing trusted local inventory collector, not a release bundle, must
 produce a status-only preflight for the exact environment, approved package
 and environment binding. Do this before stopping, enabling or starting any
 service; check it again if an interrupted operation is being inspected. The
-synthetic `fundlix-hosted-deployment-rehearsal@2` profile exercises this
+synthetic `fundlix-hosted-deployment-rehearsal@3` profile exercises this
 ordering, but is not a credential reader or a live deployment authorization.
+The existing per-environment `code` and `next` show the first blocker;
+`configurationDiagnostics.stage` and `configurationDiagnostics.production`
+report all independently verified setup blockers in fixed order, even if
+Stage acceptance itself is incomplete. Only selected feature slots are
+inspected. An untrusted or unbound inventory produces a single safe reason
+instead of reading its role or slot statuses.
 
 The operator's policy selects the features for Web and Worker independently.
 Both need their registered native model route in the correct environment.
@@ -131,6 +137,13 @@ or a denied read is not proof that a slot is missing. A named blocked code
 and safe next step distinguish these situations; no raw values, paths, actual
 OpenBao role names, tokens or credential fingerprints belong in the output.
 Presence does not prove a successful live model, tool or mail call.
+
+Bind the status snapshot's `selection` to the current approved feature and
+parity policy, and use `kvSelectionRevision` as a non-secret generation based
+on selected KV **metadata revisions**, never on values or a reusable value
+hash. If those revisions, the required selection, or the actual environment
+configuration binding changes, read again with the same authorized identity
+before acting; old status or comparison evidence cannot clear the blocker.
 
 Where the owner has explicitly approved parity for selected **business KV**
 entries, compare their key names and values only inside the existing trusted

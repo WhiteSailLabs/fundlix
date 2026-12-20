@@ -20,7 +20,7 @@ import tempfile
 
 
 PINNED_NODE = "26.15.1"
-HOSTED_PROFILE = "fundlix-hosted-deployment-rehearsal@2"
+HOSTED_PROFILE = "fundlix-hosted-deployment-rehearsal@3"
 INSTALLED_RELEASE = "fundlix-installed-release@1"
 STABLE_VERSION = r"(?:0|[1-9][0-9]{0,5})(?:\.(?:0|[1-9][0-9]{0,5})){2}"
 HOSTED_ROLES = ("web", "worker")
@@ -335,40 +335,69 @@ def compare_approved_business_entries(approved, read_stage, read_production):
 
 
 def valid_config_policy(value):
-    return (fields(value, "features", "businessParityRequired")
+    return (fields(value, "features", "businessParityRequired", "kvSelectionRevision")
             and type(value["businessParityRequired"]) is bool
+            and type(value["kvSelectionRevision"]) is str
+            and re.fullmatch(r"[A-Za-z0-9._-]{1,80}", value["kvSelectionRevision"]) is not None
             and fields(value["features"], *HOSTED_ROLES)
             and all(type(features) is list and len(features) <= len(OPTIONAL_SLOTS)
                     and all(feature in OPTIONAL_SLOTS for feature in features)
                     and len(set(features)) == len(features) for features in value["features"].values()))
 
 
-def configuration_block(name, env, expected, policy, inventory):
-    if not fields(inventory, "source", "environment", "identity", "binding", "ownerProject", "roles", "parity"):
-        return "HOSTED_CONFIG_INVENTORY_UNAVAILABLE", "READ_AUTHORIZED_CONFIGURATION_INVENTORY", {}
+def configuration_diagnostics(name, env, expected, policy, inventory):
+    result = []
+    def record(code, next_step, **details):
+        result.append({"code": code, "next": next_step, **details})
+        return result
+
+    if env["supervisor"] != "fixed":
+        record("HOSTED_SUPERVISOR_REQUIRED", "REGISTER_EXISTING_SUPERVISOR")
+    if env["binding"] is None:
+        record("HOSTED_CONFIGURATION_MISSING", "CHECK_ENVIRONMENT_CONFIGURATION")
+    if result:
+        return result
+    if not fields(inventory, "source", "environment", "identity", "binding", "selection",
+                  "ownerProject", "roles", "parity"):
+        return record("HOSTED_CONFIG_INVENTORY_UNAVAILABLE", "READ_AUTHORIZED_CONFIGURATION_INVENTORY")
+    if inventory["source"] != "trusted-local-inventory":
+        return record("HOSTED_CONFIG_INVENTORY_UNBOUND", "READ_CONFIGURATION_FOR_EXACT_RELEASE")
     if inventory["environment"] != name:
-        return "HOSTED_CONFIG_WRONG_ENVIRONMENT", "SELECT_THIS_ENVIRONMENT_INVENTORY", {}
-    if (inventory["source"] != "trusted-local-inventory" or inventory["identity"] != expected
-            or inventory["binding"] != env["binding"] or not fields(inventory["roles"], *HOSTED_ROLES)
-            or inventory["parity"] not in PARITY_STATUS):
-        return "HOSTED_CONFIG_INVENTORY_UNBOUND", "READ_CONFIGURATION_FOR_EXACT_RELEASE", {}
+        return record("HOSTED_CONFIG_WRONG_ENVIRONMENT", "SELECT_THIS_ENVIRONMENT_INVENTORY")
+    if (inventory["identity"] != expected or inventory["binding"] != env["binding"]
+            or not fields(inventory["roles"], *HOSTED_ROLES)):
+        return record("HOSTED_CONFIG_INVENTORY_UNBOUND", "READ_CONFIGURATION_FOR_EXACT_RELEASE")
+    # Exact selected features, parity scope and current non-secret KV metadata
+    # revision must have been read together. Do not inspect stale role/slot rows.
+    selection = inventory["selection"]
+    if (not valid_config_policy(selection)
+            or selection["kvSelectionRevision"] != policy["kvSelectionRevision"]
+            or selection["businessParityRequired"] != policy["businessParityRequired"]
+            or any(set(selection["features"][role]) != set(policy["features"][role]) for role in HOSTED_ROLES)):
+        return record("HOSTED_CONFIG_SELECTION_STALE", "REOBSERVE_SELECTED_CONFIGURATION")
     if inventory["ownerProject"] != "verified":
-        return "HOSTED_OWNER_PROJECT_UNVERIFIED", "VERIFY_EXISTING_OWNER_AND_PROJECT", {}
+        record("HOSTED_OWNER_PROJECT_UNVERIFIED", "VERIFY_EXISTING_OWNER_AND_PROJECT")
     for role in HOSTED_ROLES:
         row = inventory["roles"][role]
         if not fields(row, "binding", "nativeModelRoute", "slots") or row["binding"] != "verified":
-            return "HOSTED_ROLE_BINDING_UNVERIFIED", "VERIFY_EXISTING_SERVICE_BINDING", {"component": role}
+            record("HOSTED_ROLE_BINDING_UNVERIFIED", "VERIFY_EXISTING_SERVICE_BINDING", component=role)
+            continue
         if row["nativeModelRoute"] != "verified-native":
             code = ("HOSTED_NATIVE_MODEL_ROUTE_WRONG_ENVIRONMENT" if row["nativeModelRoute"] == "wrong-environment"
                     else "HOSTED_NATIVE_MODEL_ROUTE_UNVERIFIED")
-            return code, "CHECK_REGISTERED_NATIVE_MODEL_ROUTE", {"component": role}
+            record(code, "CHECK_REGISTERED_NATIVE_MODEL_ROUTE", component=role)
         slots = row["slots"]
-        if (type(slots) is not dict or not all(slot in ("native-model", *OPTIONAL_SLOTS)
-                and state in SLOT_STATUS for slot, state in slots.items())):
-            return "HOSTED_CONFIG_SLOT_STATUS_INVALID", "READ_AUTHORIZED_CONFIGURATION_INVENTORY", {}
-        for slot in ("native-model", *policy["features"][role]):
+        if type(slots) is not dict or not all(slot in ("native-model", *OPTIONAL_SLOTS) for slot in slots):
+            record("HOSTED_CONFIG_SLOT_STATUS_INVALID", "READ_AUTHORIZED_CONFIGURATION_INVENTORY", component=role)
+            continue
+        selected = ("native-model", *(feature for feature in OPTIONAL_SLOTS if feature in policy["features"][role]))
+        for slot in selected:
             status = slots.get(slot, "permission-unverified")
             if status == "verified-present":
+                continue
+            if status not in SLOT_STATUS:
+                record("HOSTED_CONFIG_SLOT_STATUS_INVALID", "READ_AUTHORIZED_CONFIGURATION_INVENTORY",
+                       component=role, slot=slot)
                 continue
             code, next_step = {
                 "missing": ("HOSTED_REQUIRED_SLOT_MISSING", "CONFIGURE_MISSING_AUTHORIZED_SLOT"),
@@ -377,15 +406,15 @@ def configuration_block(name, env, expected, policy, inventory):
                 "permission-unverified": ("HOSTED_REQUIRED_SLOT_PERMISSION_UNVERIFIED", "VERIFY_EXISTING_READ_AUTHORITY"),
             }[status]
             # Only fixed publicly known role/feature aliases, never inventory names.
-            return code, next_step, {"component": role, "slot": slot}
+            record(code, next_step, component=role, slot=slot)
     if policy["businessParityRequired"] and inventory["parity"] != "match":
-        parity = inventory["parity"]
+        parity = inventory["parity"] if inventory["parity"] in PARITY_STATUS else "unknown"
         code = "HOSTED_BUSINESS_PARITY_MISMATCH" if parity == "mismatch" else "HOSTED_BUSINESS_PARITY_UNKNOWN"
-        return code, "CHECK_APPROVED_BUSINESS_PARITY_LOCALLY", {"parity": parity}
-    return None
+        record(code, "CHECK_APPROVED_BUSINESS_PARITY_LOCALLY", parity=parity)
+    return result
 
 
-def assess_hosted_environment(name, env, expected, policy, inventory):
+def assess_hosted_environment(name, env, expected, policy, diagnostics):
     obs = env["observation"]
     web, worker = (obs[key] for key in ("web", "worker"))
     verified_config = {}
@@ -401,13 +430,9 @@ def assess_hosted_environment(name, env, expected, policy, inventory):
                 "expected": {"version": expected["version"], "archiveSha256": expected["archiveSha256"]},
                 "actual": actual, **verified_config, **(extra or {})}
 
-    if env["supervisor"] != "fixed":
-        return decision("blocked", "HOSTED_SUPERVISOR_REQUIRED", "REGISTER_EXISTING_SUPERVISOR")
-    if env["binding"] is None:
-        return decision("blocked", "HOSTED_CONFIGURATION_MISSING", "CHECK_ENVIRONMENT_CONFIGURATION")
-    config_stop = configuration_block(name, env, expected, policy, inventory)
-    if config_stop is not None:
-        return decision("blocked", *config_stop)
+    if diagnostics:
+        first = diagnostics[0]
+        return decision("blocked", first["code"], first["next"], first)
     if policy["businessParityRequired"]:
         verified_config["parity"] = "match"
     if not obs["complete"]:
@@ -469,7 +494,9 @@ def assess_hosted_rehearsal(profile):
                     for key in ("configuration", "project", "database")),
                 "HOSTED_ENVIRONMENTS_NOT_ISOLATED")
     expected = release["identity"]
-    st = assess_hosted_environment("stage", stage, expected, policy["stage"], inventory["stage"])
+    diagnostics = {name: configuration_diagnostics(name, profile[name], expected, policy[name], inventory[name])
+                   for name in ("stage", "production")}
+    st = assess_hosted_environment("stage", stage, expected, policy["stage"], diagnostics["stage"])
     proof = profile["acceptance"]
     accepted = st["state"] == "applied" and (
         fields(proof, "environment", "identity", "configuration", "project", "database", "activation",
@@ -487,15 +514,14 @@ def assess_hosted_rehearsal(profile):
     if st["state"] == "applied" and not accepted:
         st.update(state="blocked", code="HOSTED_STAGE_ACCEPTANCE_REQUIRED",
                   next="VERIFY_LOGIN_MODEL_TOOL_DATA_AND_NO_MAIL_SCHEDULE")
-    if accepted or (prod["binding"] is not None and configuration_block(
-            "production", prod, expected, policy["production"], inventory["production"]) is not None):
-        production = assess_hosted_environment("production", prod, expected, policy["production"], inventory["production"])
+    if accepted or diagnostics["production"]:
+        production = assess_hosted_environment("production", prod, expected, policy["production"], diagnostics["production"])
     else:
         production = {"environment": "production", "state": "blocked", "code": "HOSTED_STAGE_NOT_ACCEPTED",
                       "next": "WAIT_FOR_EXACT_STAGE_ACCEPTANCE", "expected": st["expected"],
                       "actual": {"web": None, "worker": None}}
     return {"schema": HOSTED_PROFILE, "evidence": "synthetic", "willMutate": False,
-            "stageAccepted": accepted, "stage": st, "production": production}
+            "stageAccepted": accepted, "configurationDiagnostics": diagnostics, "stage": st, "production": production}
 
 
 def strict_fields(pairs):
