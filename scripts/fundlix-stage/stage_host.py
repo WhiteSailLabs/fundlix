@@ -1,5 +1,5 @@
 """Private Stage adapter. Fixed wrappers receive only stage_run's documented argv."""
-import base64, datetime as dt, hashlib, io, json, os, re, shlex, subprocess, sys, tarfile, tempfile
+import base64, datetime as dt, hashlib, io, json, os, re, shlex, stat, subprocess, sys, tarfile, tempfile
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 import stage_handoff as H
@@ -127,6 +127,19 @@ def provider_key(cfg):
     check(re.fullmatch(rb"[!-~]{12,1024}",k) is not None,"EXISTING_STAGE_KEY_INVALID")
     return k+b"\n"
 
+def ensure_reports(batch):
+    """Recover a transfer-omitted output directory, never create or replace evidence."""
+    fd=os.open(strict(batch),os.O_DIRECTORY|os.O_NOFOLLOW)
+    try:
+        created=False
+        try: os.mkdir("reports",mode=0o700,dir_fd=fd);created=True
+        except FileExistsError: pass
+        info=os.stat("reports",dir_fd=fd,follow_symlinks=False)
+        check(stat.S_ISDIR(info.st_mode) and info.st_uid==os.geteuid() and
+              info.st_mode&0o777==0o700,"OBSERVER_REPORT_DIRECTORY_UNSAFE")
+        if created: os.fsync(fd)
+    finally: os.close(fd)
+
 def atomic_observation(ctrl,value):
     fd,p=tempfile.mkstemp(prefix=".stage-observation-",dir=ctrl)
     try:
@@ -156,6 +169,7 @@ def prepare(cfg,args,env):
             if os.path.lexists(f) and r["state"]=="not_sent": r["state"]="unknown"
         r["caseId"]=t["caseId"]
     if all(r["state"]=="not_sent" for r in rows): open_bao_check(cfg)
+    ensure_reports(batch)
     now=dt.datetime.now(dt.timezone.utc)
     atomic_observation(strict(cfg["control"]),dict(schema="fundlix.stage-observation/v1",binding=binding,
         scope="observe-frozen-batch",stageOnly=True,isolated=True,productionAccess=False,mailEnabled=False,

@@ -26,6 +26,7 @@ class Wire(unittest.TestCase):
             self.cfg["observerFiles"][fn]=prior.sha(file.read_bytes())
         self.config=h.scratch/"managed.json";self.config.write_text(json.dumps(self.cfg));self.config.chmod(0o600)
         self.tasks=json.loads((h.root/"tasks.json").read_bytes())["tasks"]
+        (h.root/"reports").mkdir(mode=0o700)
         self.seen=[];self.received={};self.fault=None;self.log=[];self.bad_project=False
     def snapshot(self):
         self.obs.write_text(json.dumps(self.h.payload));self.obs.chmod(0o600)
@@ -71,6 +72,7 @@ class Wire(unittest.TestCase):
         for f in ("actions.zip","fundlix-linux-x64.tar.gz","plan.json","tasks.json","manifest.json","release-casebook.json"):
             shutil.copyfile(src/f,dest/f)
         (dest/"questions").mkdir()
+        (dest/"reports").mkdir(mode=0o700)
         data={k:json.loads((dest/h.bundle["files"][k]["path"]).read_bytes()) for k in ("plan","casebook","tasks","manifest")}
         sha1=hashlib.sha1(v.encode(),usedforsecurity=False).hexdigest()
         data["plan"].update(version=v,candidateSha=sha1); data["plan"]["profile"]["maxRequestsPerVersion"]=limit
@@ -172,6 +174,31 @@ class Wire(unittest.TestCase):
         self.assertEqual(len(self.asks()),10)
         self.assertEqual(self.go()["code"],"BATCH_OBSERVED")
         self.assertEqual(len(self.asks()),10)
+    def test_observer_missing_and_unsafe_report_dir_is_identifiable_without_raw_stderr(self):
+        reports=self.h.root/"reports";reports.rmdir()
+        self.assertEqual(self.go()["code"],"OBSERVER_REPORT_DIRECTORY_MISSING")
+        self.assertEqual(self.asks(),[])
+        reports.symlink_to(self.h.root/"questions",target_is_directory=True)
+        self.seen.clear()
+        self.assertEqual(self.go()["code"],"OBSERVER_REPORT_DIRECTORY_UNSAFE")
+        self.assertEqual(self.seen,[])
+    def test_observer_process_and_protocol_errors_are_stable_without_raw_details(self):
+        for value,code in ((None,"OBSERVER_PROCESS_FAILED"),({"schema":"path-or-private-answer"},"OBSERVER_PROTOCOL_INVALID")):
+            def transport(argv,*rest):
+                if str(argv[0])==self.cfg["node"]: return value
+                return self.invoke(argv,*rest)
+            r=app.safe_dispatch(self.config,self.h.bundle_path,transport,self.log.append)
+            self.assertEqual(r["code"],code)
+            self.assertNotIn("path-or-private-answer",json.dumps([r,self.log]))
+            self.assertEqual(self.asks(),[])
+            self.assertFalse(self.h.record.exists())
+        # A child may print arbitrary stderr on failure. The configured observer transport
+        # suppresses it instead of forwarding it as a diagnostic or a task answer.
+        import contextlib,io
+        err=io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertIsNone(app.call([sys.executable,"-c","import sys;sys.stderr.write('private details');sys.exit(1)"],2))
+        self.assertEqual(err.getvalue(),"")
     def test_wrong_observer_closure_blocks_before_connect(self):
         (Path(self.cfg["evaluators"])/self.cfg["observerRevision"]/"src/evaluate.mjs").write_text("changed")
         self.assertEqual(self.go()["code"],"OBSERVER_CLOSURE_MISMATCH");self.assertFalse(self.seen)

@@ -20,6 +20,28 @@ class Preflight(unittest.TestCase):
         for broken in (d.replace("127.0.0.1","production"),d.replace("/stage","/wrong"),d.replace("stage_bot","postgres"),
                        d+"?options=-csearch_path=else"):
             with self.assertRaisesRegex(s.H.Block,"STAGE_PG_ENDPOINT_SCOPE"):s.pg_environment(self.pg(broken))
+    def test_missing_report_dir_created_private_empty_and_existing_evidence_preserved(self):
+        batch=self.p/"batch";batch.mkdir()
+        frozen=batch/"tasks.json";frozen.write_bytes(b"frozen bytes")
+        s.ensure_reports(batch)
+        reports=batch/"reports"; stat=reports.stat()
+        self.assertEqual(stat.st_mode&0o777,0o700);self.assertEqual(list(reports.iterdir()),[])
+        answer=reports/"fixture.report.json";answer.write_text("original test artifact")
+        s.ensure_reports(batch)
+        self.assertEqual(answer.read_text(),"original test artifact")
+        self.assertEqual(stat.st_ino,reports.stat().st_ino)
+        self.assertEqual(frozen.read_bytes(),b"frozen bytes")
+    def test_reports_file_symlink_and_insecure_directory_never_replaced(self):
+        batch=self.p/"batch";batch.mkdir();reports=batch/"reports"
+        reports.write_bytes(b"untouched")
+        with self.assertRaisesRegex(s.H.Block,"OBSERVER_REPORT_DIRECTORY_UNSAFE"):s.ensure_reports(batch)
+        self.assertEqual(reports.read_bytes(),b"untouched");reports.unlink()
+        other=self.p/"other";other.mkdir(mode=0o700);reports.symlink_to(other,target_is_directory=True)
+        with self.assertRaisesRegex(s.H.Block,"OBSERVER_REPORT_DIRECTORY_UNSAFE"):s.ensure_reports(batch)
+        self.assertTrue(reports.is_symlink());self.assertEqual(list(other.iterdir()),[]);reports.unlink()
+        reports.mkdir(mode=0o755)
+        with self.assertRaisesRegex(s.H.Block,"OBSERVER_REPORT_DIRECTORY_UNSAFE"):s.ensure_reports(batch)
+        self.assertEqual(reports.stat().st_mode&0o777,0o755)
     def test_wrong_file_mode_denied(self):
         c=self.pg("postgresql://stage_bot:dummy@127.0.0.1/stage");c["pgEnvironment"].chmod(0o644)
         with self.assertRaises(s.H.Block):s.pg_environment(c)

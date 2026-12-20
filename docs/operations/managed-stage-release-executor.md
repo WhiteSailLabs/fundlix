@@ -25,6 +25,8 @@ FUNDLIX_STAGE_CONFIG="$MANAGED_STAGE_CONFIG" python3 -B scripts/fundlix-stage/st
 | --- | --- |
 | STAGE_CONFIGURATION_MISSING | 缺少固定登记，不是连接超时；未联系 Stage。 |
 | STAGE_CONNECT_TIMED_OUT | 本次预检连接超时，本次尝试 0；与历史 Run 是否发过分开。 |
+| OBSERVER_REPORT_DIRECTORY_MISSING / OBSERVER_REPORT_DIRECTORY_UNSAFE | 输出目录缺失（受管 prepare 没有正确初始化）或不是 Stage 用户的 0700 普通目录；不发题。 |
+| OBSERVER_PROCESS_FAILED / OBSERVER_PROTOCOL_INVALID | 已固定的开源 Eval 进程未成功运行，或未返回有效观察协议；不转发原始 stderr。 |
 | ACTIVE_EXECUTOR | 现有受管角色正处理一次事件；不再启动另一批。 |
 | ASK_TIMEOUT_RESULT_UNKNOWN / SUBMISSION_UNKNOWN | 远端可能已经收到；立刻停止新分派，绝不换 Run 或重送。 |
 | SENT_AWAITING_ORIGINAL | 已有同 Run 发送证据，原答还没回来；只读同 Run。 |

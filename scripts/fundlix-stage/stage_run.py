@@ -67,9 +67,20 @@ def immutable_snapshot(control,prefix,doc):
     fd=os.open(control,os.O_DIRECTORY);os.fsync(fd);os.close(fd)
     return key
 
+def reports_ready(batch, *, allow_missing=False):
+    path=batch/"reports"
+    try: meta=path.lstat()
+    except FileNotFoundError:
+        check(allow_missing,"OBSERVER_REPORT_DIRECTORY_MISSING")
+        return
+    check(stat.S_ISDIR(meta.st_mode) and meta.st_uid==os.geteuid() and meta.st_mode&0o777==0o700,
+          "OBSERVER_REPORT_DIRECTORY_UNSAFE")
+
 def eval_rows(cfg,observer,batch,tasks,run):
+    reports_ready(batch)
     out=run([cfg["node"],observer,"once",batch,"--casebook","release-casebook.json"],cfg["readTimeout"])
-    check(isinstance(out,dict) and out.get("schema")=="fundlix-observed-status@1","OBSERVER_NOT_READY")
+    check(out is not None,"OBSERVER_PROCESS_FAILED")
+    check(isinstance(out,dict) and out.get("schema")=="fundlix-observed-status@1","OBSERVER_PROTOCOL_INVALID")
     rows=out.get("rows"); pairs=[(x["runId"],x["caseId"]) for x in tasks]
     check(isinstance(rows,list) and len(rows)==10 and [(r.get("runId"),r.get("caseId")) for r in rows]==pairs,"OBSERVER_BATCH_MISMATCH")
     for r in rows:
@@ -133,6 +144,7 @@ def dispatch(cfg_path,bundle_path,run=call,emit=lambda x: None):
             check((root/files[slot]["path"]).parent==batch,"BATCH_LOCATION_MISMATCH")
         cli=resolve_only(cfg["installs"]/sha/"bin"/"fundlix")
         observer=resolve_only(cfg["evaluators"]/evalsha/"integrations"/"observe.mjs")
+        reports_ready(batch,allow_missing=True)
         verify_observer(cfg,evalsha)
         emit(outcome("preflight","FROZEN_PLAN_VERIFIED","VERIFY_STAGE"))
         # Only the existing, managed preflight can produce an authoritative local observation.
