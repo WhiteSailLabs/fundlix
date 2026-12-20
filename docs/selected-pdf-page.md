@@ -55,3 +55,11 @@ node src/research-cli.mjs run report --project "$DEMO/project" --run scan
 ```
 
 Page 1 of this fixture says **17**, page 2 says **42**. Check the answer, the visual warning and both digests against the submitted receipt. Reopening the report verifies the original artifact without a new model call. A different document requires a new import and a new Run. Normal text-layer extraction and table tools still apply to PDFs submitted without the visual option.
+
+## Check the synthetic page without a provider
+
+Run `node --test test/pdf-visual-page.test.mjs` on Linux with Poppler and `prlimit`. The test renders both synthetic pages locally and inspects only page 2 in the outgoing image request using a local transport stub. It reopens the saved report in a separate CLI process with provider fetches disabled. Without the renderer, only the receipt boundary test runs.
+
+The default SQLite path checks each reservation and the total call count. The isolated PostgreSQL qualification in `bash scripts/acceptance/v118-postgres.sh` also checks the three per-request token receipts. The reported usage comes from the stub. It does not measure a live provider.
+
+Importing a new PDF leaves the saved citation on the original bytes. If those retained bytes change, the CLI returns `reportStatus: "unavailable"` with no report, revision or receipt. The earlier published summary retains its visual warning.

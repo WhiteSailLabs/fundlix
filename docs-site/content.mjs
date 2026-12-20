@@ -1,3 +1,5 @@
+export const packages = { data: '1.3.0', eval: '0.4.0' };
+
 export const copy = {
   en: {
     language: 'en',
@@ -10,7 +12,7 @@ export const copy = {
     github: 'GitHub',
     footer: 'Product site · not investment advice',
     techSite: 'Engineering articles',
-    cta: ['Try without a key', 'See what Fundlix does'],
+    cta: ['Try the local demo without a key', 'Explore the workspace'],
     stage: ['Available', 'Pilot / optional mode', 'Planned'],
     headings: [
       [
@@ -40,13 +42,13 @@ export const copy = {
       ],
       [
         'How do we know an Agent answer is good?',
-        'Score ten fictional questions on your computer. Then see what it takes to evaluate a real run, and where a person still needs to decide.',
+        'Start with six examples, then score a ten-question batch and see what still needs a reviewer.',
         'Fundlix Eval: offline demo and real-run evaluation'
       ],
       [
-        'A smaller way to try Agent Engineering Suite.',
-        'Run one check on a fictional change. See what evidence a review can verify and what still calls for a human judgment.',
-        'Agent Engineering Suite: one local demo'
+        'Agent Engineering Suite',
+        'Open-source tools for developers working with coding agents. Coordinate edits, check what shipped and investigate failures from saved records. No Fundlix installation required.',
+        'Engineering with AI'
       ],
       [
         'Where did this number come from?',
@@ -55,7 +57,7 @@ export const copy = {
       ]
     ],
     mascot: 'Xiaoling, the Fundlix mascot',
-    demoLine: 'Synthetic materials · no model key needed for either trial',
+    demoLine: 'Try investing, retirement and household protection examples right in the browser. No key, account or personal data needed.',
     homeTitle: 'Three ways to get to know Fundlix',
     homeChoices: [
       [
@@ -105,9 +107,10 @@ export const copy = {
     optional:
       'Use a separate local project, your own authorized provider and a deliberate budget. The offline trial does not access your broker, place trades, send mail or read someone else’s holdings. A GitHub release is not a hosted rollout.',
     evaluation: {
-      demoTitle: 'Try ten questions without a key',
+      demoTitle: 'Start with six cases, then try a ten-question batch',
       demoDetail:
-        'Install @fundlix/eval in a Node.js 22+ project. The demo scores ten synthetic answers offline. To score your own JSON files, import evaluate and toMarkdown from the package.',
+        'Use an empty Node.js 22+ project. The standalone demo includes a pass, a failed criterion, a veto and three unscored cases. No Fundlix checkout or model key is needed.',
+      batch: 'For the Fundlix integration, use a fresh output directory for ten synthetic CLI answers.',
       npm: 'View @fundlix/eval on npm',
       pilot: 'For a larger offline exercise, compare two candidate answers on 30 fictional finance tasks. The report prints as JSON.',
       sourceDemo: 'You can also run the same demo from source without installing dependencies.',
@@ -129,16 +132,54 @@ export const copy = {
       companion:
         'Fundlix Data preserves sources. Fundlix turns research into reports, Eval checks saved answers, and Suite records how a change was verified.',
       product: 'Try Fundlix',
-      suite: 'Try one small Suite example'
+      suite: 'Explore Suite and its roadmap'
     },
     suite: {
-      title: 'For developers: try one engineering check',
+      title: 'Agent Engineering Suite for developers',
+      start: 'Try the local demo',
+      scenarios: 'Four checks for a development team',
+      demo: 'Check the evidence for one task',
+      setup: 'From the repository root, run the commands below with Node.js 26.11.1–26.x. Each example reads local records. None connects to a server, deploys a build or retries a job.',
+      snapshot: 'Sample release · fictional records',
+      question: 'Did every service update?',
+      states: ['Matches the build', 'Different revision', 'No receipt'],
+      takeaway: 'Check the worker revision and ask for the scheduler receipt before confirming the rollout.',
+      commands: [
+        ['Who edits this file first?', 'Two writers both list src/store.mts. Agree who changes it first. The second writer can draft the export guide.', 'The sample calls the same comparison as the work command. Supply two declarations in a JSON array for your own check.'],
+        ['Which build was deployed?', 'In the sample above, the web service matches the target, the worker runs a different revision and the scheduler has no receipt.', 'Look for match, different-revision and not-observed in the three service rows.'],
+        ['Which jobs still need attention?', 'Three failed attempts belong to two production jobs. One passed a recheck. The other still needs a deployment.', 'Find report-42 under outstanding. Test jobs and unknown origins are counted separately.'],
+        ['Is it safe to send the report again?', 'The saved report is readable, but delivery is uncertain. Check the outbox and the provider receipt before doing anything else.', 'The example returns retryAuthorized as false. It never sends the report.']
+      ],
+      inspect: 'Show command and expected result',
+      input: 'View the example files',
+      claims: 'Check contribution claims',
+      wait: 'Measure review wait time',
+      install: 'Install a Skill or plugin',
+      scores: 'Two Stage runs both scored 9/10. They used different commits. The release example separates them and shows where the artifact digest and production receipts are missing.',
+      caseLink: 'Inspect both runs',
       detail:
-        'Agent Engineering Suite is a separate toolkit for maintaining specs, decisions and review evidence. Run one format check on its bundled example before deciding whether to adopt more modules.',
+        'Two agents edit the same file. A worker still runs an old build. A saved report has no delivery receipt. Suite helps you decide what to check next in each case.',
       requirements:
         'Run from the Suite source checkout with Node.js 26 (26.11.1 or newer). The example needs no keys or npm install. It checks evidence structure; it does not judge the quality of the change.',
       distribution:
-        'The package is not on the npm registry. If you prefer a local package, npm run pack:preview creates one for this example module only; it is not needed for the source demo.',
+        'For a read-only example of an engineering check, run npx @fundlix/suite@0.2.0 demo. The first run downloads the public npm package; it needs no model key or Fundlix installation. To work offline, follow the local package guide.',
+      pass: 'An empty issues list means task 1.1 has a matching observation and local file. The flag structuralOnly is true. The content still needs a reviewer.',
+      missing: 'What if the evidence disappears?',
+      scratch: 'In a POSIX shell, copy only the change records into a fresh temporary directory. Leave check.txt in the original checkout.',
+      failure: 'The expected exit code is 1. Look for task 1.1 in the diagnostic. The original files remain intact.',
+      choose: 'Choose a module by question',
+      groups: [
+        ['What needs to change?', 'Clarify decisions, assign interface ownership and track the next step.', ['grilling', 'architecture', 'roadmap']],
+        ['What supports the change?', 'Trace a task to its evidence, review the diff and record the decision.', ['spec-flow', 'code-review', 'history']],
+        ['Who takes over?', 'Check the docs, assess remaining gaps and hand off the work.', ['docs-maintenance', 'maturity', 'workflow']]
+      ],
+      example: 'A real packaging failure',
+      lesson: 'Fundlix had the Data Bridge in source, yet the Compose image omitted it. The fix checked the import inside the final image with the network disabled. This showed the package could load. A live provider and a production rollout each need separate evidence.',
+      receipt: 'Read the Fundlix 1.4.4 release record',
+      roadmap: 'Follow the Suite roadmap',
+      next: 'The checkout includes the four commands above and nine independent modules. Two standalone examples cover contribution claims and time to first human review. Planned work includes comparing delays across releases and documenting use in two projects outside Fundlix.',
+      board: 'View the roadmap and tasks',
+      starter: 'Find a first issue',
       github: 'Open Agent Engineering Suite on GitHub',
       preview: 'Try the local package in an empty directory',
       explain: 'Read the engineering introduction',
@@ -221,7 +262,7 @@ export const copy = {
   },
   zh: {
     language: 'zh-CN',
-    labels: ['首页', '产品能力', '试用与文档', '愿景与路线', '精选阅读', '评测', 'Suite', '数据层'],
+    labels: ['首页', '产品能力', '试用与文档', '愿景与路线', '精选阅读', '评测', '研发套件', '数据层'],
     skip: '跳到正文',
     nav: '产品导航',
     docs: 'Fundlix · 开源产品',
@@ -230,7 +271,7 @@ export const copy = {
     github: 'GitHub',
     footer: '产品站 · 不提供投资建议',
     techSite: '技术文章站',
-    cta: ['不用密钥，先试一次', 'Fundlix 能做什么'],
+    cta: ['本机试用，不用密钥', '了解研究工作台'],
     stage: ['现在可用', '试点 / 可选配置', '规划中'],
     headings: [
       [
@@ -260,13 +301,13 @@ export const copy = {
       ],
       [
         '怎么知道 Agent 的回答真的变好了？',
-        '先在自己电脑上给十道虚构题评分，再看看真实运行需要留下什么证据、哪些判断最后还得由人做。',
+        '先看六道离线样题，再读一批十题的评分结果，了解真实运行还要留下哪些证据。',
         'Fundlix Eval：离线试跑与真实评测'
       ],
       [
-        '不用装整套，先试一次工程检查。',
-        '拿一个虚构改动走一遍：哪些证据可以自动核对，哪些判断还得留给评审人？',
-        'Agent Engineering Suite：本机试用'
+        'Agent 研发套件',
+        '给和 AI 一起写代码的开发者。动手前看谁在改同一文件，发版时核对实际运行的版本，出故障后判断能否接着做。可以独立使用，无需安装 Fundlix。',
+        'Agent Engineering Suite'
       ],
       [
         '这个数字从哪来？',
@@ -275,7 +316,7 @@ export const copy = {
       ]
     ],
     mascot: 'Fundlix 吉祥物小翎',
-    demoLine: '使用合成资料试用 · 不需要模型密钥',
+    demoLine: '投资、退休和家庭保障，在浏览器里直接试。不用密钥、登录或上传个人资料。',
     homeTitle: '按你想做的事进入',
     homeChoices: [
       [
@@ -317,9 +358,10 @@ export const copy = {
     optional:
       '用一个独立的本地项目、你有权使用的服务商和明确预算。离线试用不会连接券商、替你下单、发送邮件或读取别人的持仓。GitHub 发版与线上部署是两回事。',
     evaluation: {
-      demoTitle: '不用密钥，先跑十道题',
+      demoTitle: '先看六种结果，再试十题批次',
       demoDetail:
-        '在 Node.js 22 或更新版本的项目里安装 @fundlix/eval，就能离线评测十份合成答复。要给自己的 JSON 数据评分，可以从包中导入 evaluate 和 toMarkdown。',
+        '在空的 Node.js 22+ 项目中运行独立示例。六道合成题里，一题通过、一题未达标、一题触发否决，另外三题因执行失败、等待中或缺少答复而未评分。无需安装 Fundlix，也不用模型密钥。',
+      batch: '再用十份合成的 CLI 答复体验 Fundlix 批次评测。每次运行都要换一个新的输出目录。',
       npm: '在 npm 查看 @fundlix/eval',
       pilot: '想看两组答复的差异，可以运行 30 道虚构金融任务的离线对照。命令会输出 JSON 报告。',
       sourceDemo: '也可以直接下载源码，免装依赖跑同一组样题。',
@@ -337,20 +379,58 @@ export const copy = {
       unavailableTitle: '目前没有上线什么？',
       unavailable:
         '本站不代跑模型，不收报告上传，也没有实时排行榜。公开 Eval 尚不提供自动模型判分或在线人工复核队列。规则用于发现回归，不判断投资建议是否适合某个人。',
-      companionTitle: '三个工具，各做一件事',
+      companionTitle: '从数据出处到工程验收',
       companion:
         'Fundlix Data 保留数据出处，Fundlix 生成研究报告，Eval 核对保存的回答，Suite 记录工程改动的规格和验证过程。',
       product: '去试用 Fundlix',
-      suite: '只试 Suite 的一个小例子'
+      suite: '了解研发套件'
     },
     suite: {
-      title: '给开发者：先试一个工程检查',
+      title: '给开发者的 Agent 研发套件',
+      start: '本地试用',
+      scenarios: '研发中常遇到的四个问题',
+      demo: '先查一条已完成任务的证据',
+      setup: '在 Suite 仓库根目录，用 Node.js 26.11.1–26.x 运行下列示例。命令只读本地记录，不会连接服务器、部署版本或重试任务。',
+      snapshot: '发布核对 · 虚构样例',
+      question: '发版后，三个服务都更新了吗？',
+      states: ['与目标版本一致', '与目标版本不同', '缺少运行记录'],
+      takeaway: '先核对 Worker 的版本，再补查定时服务的运行记录，才能判断这次发布是否完成。',
+      commands: [
+        ['谁先改这份代码？', '两个 Agent 都要改 src/store.mts。先约定由谁改共享文件，另一方可以先写导出文档。', '样例调用与 work 命令相同的比较逻辑。核对自己的任务时，把两份文件清单和负责人等信息放在同一个 JSON 数组里。'],
+        ['实际运行的是哪一版？', '在页首样例里，网页服务已更新，后台进程还在用另一版，定时服务缺少记录。', '逐项查看 match、different-revision 和 not-observed，分别代表匹配、版本不同和未观察到。'],
+        ['哪些工单还没解决？', '三次失败来自两张生产工单。一张已复核通过，另一张有了修复，仍在等部署。', '在 outstanding 里找到 report-42。测试工单和来源不明的记录分开统计。'],
+        ['报告能再发一次吗？', '旧报告可以读回，但还不知道上次有没有发出去。先核对发件记录和服务商回执，避免重复投递。', '结果中的 retryAuthorized 为 false。示例不会发送报告。']
+      ],
+      inspect: '展开命令与预期结果',
+      input: '查看样例文件',
+      claims: '核对开源任务认领',
+      wait: '计算首次人工评审等待时间',
+      install: '安装独立 Skill 或插件',
+      scores: '这个版本的两次预发评测都是 9/10，对应的却是两次不同的提交。Suite 能区分两份记录，并指出公开材料中缺少的制品摘要和生产运行记录。',
+      caseLink: '对照两次预发记录',
       detail:
-        'Agent Engineering Suite 是独立的研发工具，用来维护规格、决策和评审证据。先用自带样例看一次格式检查，再决定要不要用其他模块。',
+        '两个 Agent 同时改一份代码，发版后有服务还在跑旧版本，报告已生成却查不到投递结果。遇到这些情况，可以用 Suite 核对已有记录，决定下一步该查什么。',
       requirements:
         '在 Suite 源码目录用 Node.js 26（至少 26.11.1）直接跑。不用密钥，不用 npm install。它检查证据结构是否齐全，不替评审人判断改动质量。',
       distribution:
-        'npm 包还没发到 registry。想试安装，可以用 npm run pack:preview 把这一个模块打成本地包；源码示例不需要打包。',
+        '只想看一次检查结果，可在终端运行 npx @fundlix/suite@0.2.0 demo。首次运行会从 npm 下载公开包，不需要模型 Key，也不必安装 Fundlix。需要离线安装时，再看本地包说明。',
+      pass: 'issues 为空，说明任务 1.1 能对应到观察记录和本地文件。structuralOnly 为 true，证据的内容仍需人来判断。',
+      missing: '如果证据文件缺失，会发生什么？',
+      scratch: '在 POSIX 终端中，只复制变更记录到新的临时目录。原仓库里的 check.txt 保持原样。',
+      failure: '预期退出码为 1。诊断会指出任务 1.1 缺少本地证据。原仓库不受影响。',
+      choose: '从手上的问题选模块',
+      groups: [
+        ['这次改什么？', '把方案问清楚，确认接口归属，排出下一步。', ['grilling', 'architecture', 'roadmap']],
+        ['凭什么说改好了？', '从任务找到证据，审查代码，留下决策理由。', ['spec-flow', 'code-review', 'history']],
+        ['换人后怎么继续？', '核对文档、找出仍需补证的能力、交接未完成的工作。', ['docs-maintenance', 'maturity', 'workflow']]
+      ],
+      example: '一次真实的漏打包',
+      lesson: 'Fundlix 源码里已有 Data Bridge，Compose 镜像却漏装了它。修复时，开发者在断网的成品容器里直接导入模块，确认它能加载。要证明数据源可用、生产环境已切换，还得分别取证。',
+      receipt: '查看 Fundlix 1.4.4 发版记录',
+      roadmap: 'Suite 接下来做什么？',
+      next: '源码已包含四个检查命令、九个独立模块，还有认领核对和首次人工评审等待时间两个社区示例。接下来计划比较不同版本的等待和返工时间，并在 Fundlix 以外的两个项目中验证可复用性。',
+      board: '查看路线图与任务',
+      starter: '找一项新人任务',
       github: '在 GitHub 查看 Agent Engineering Suite',
       preview: '按说明在空目录试装本地包',
       explain: '去技术站看完整介绍',
@@ -445,14 +525,14 @@ export const chapters = [
 export const matrix = {
   en: {
     title: 'The Fundlix ecosystem',
-    relation: 'Start with a dated observation, trace it through a report, then evaluate the saved answer. Suite helps developers document and verify changes across the projects. Each tool runs independently.',
+    relation: 'Choose the task you have now; there is no need to install all four. The Fundlix app includes Data by default. Eval and Suite are optional and also work without Fundlix.',
     roles: [
-      ['Data layer', 'Check a value against its source, date and unit.', 'Try @fundlix/data'],
-      ['Research workspace', 'Follow a claim back to its evidence and reopen the report.', 'Explore the workspace'],
-      ['Evaluation', 'Score saved answers and inspect the differences between runs.', 'Try @fundlix/eval'],
-      ['Engineering tools', 'Connect a change to its specification and review evidence.', 'Run a structure check']
+      ['Look up a number', '@fundlix/data returns the date, unit and source. Try its offline ETF example: the unit NAV and closing price are different fields.', 'Try the Data example'],
+      ['Research a question', 'Use the workspace to follow a citation, or try @fundlix/cli in a terminal. The CLI demo needs no key; live model research uses your own credentials.', 'Explore the research tools'],
+      ['Check an answer', 'Give @fundlix/eval a saved answer and a rubric. Its sample shows which checks passed, failed or were not scored; it does not call a model.', 'Read an example score'],
+      ['Review a software change', '@fundlix/suite checks development evidence: for example, did the worker and the web app both update? It does not grade investment research.', 'Try the Suite checks']
     ],
-    package: '1.0.0 on npm',
+    package: packages.data + ' on npm',
     github: 'View the source',
     npm: 'View @fundlix/data on npm',
     custom: 'Use your own data',
@@ -472,20 +552,21 @@ export const matrix = {
     ],
     guide: 'Provider setup and usage',
     status: 'What is ready for 2.0?',
-    progress: 'Data 1.0.0 is on npm. The Fundlix source checkout installs it automatically. Run npm run data for the offline example. We checked one share class against two disclosures from the same manager. The independent HiThink comparison still needs authorized access.',
+    progress: 'Fundlix installs Data by default as an optional dependency. Check the host lockfile for its version. In the Fundlix checkout, run npm run data for the offline example. In one authorized comparison, the HiThink unit NAV for share class 110020 A on 18 Dec 2026 matched the manager’s disclosure to four decimals. This check covered one date and no model answer.',
+    comparison: 'See the dated comparison',
     roadmap: 'Track the data roadmap',
     receipt: 'Check the installation tests'
   },
   zh: {
     title: 'Fundlix 产品矩阵',
-    relation: '从一条有出处的数据开始，在工作台生成研究报告，再用 Eval 复核保存的回答。开发者可以用 Suite 记录和验证各项目的改动。四个工具都能单独使用。',
+    relation: '按手头的任务选，不用把四个都装上。Fundlix 应用默认带 Data；只想取数时，Data 也能单用。Eval 和 Suite 按需使用，不要求先安装 Fundlix。',
     roles: [
-      ['数据层', '核对数值的来源、日期和单位，区分净值与成交价。', '试用 @fundlix/data'],
-      ['研究工作台', '从报告里的结论回到原始证据，随时重开研究结果。', '查看工作台'],
-      ['评测工具', '给保存的回答评分，查看两次运行的差异。', '试用 @fundlix/eval'],
-      ['工程工具', '把一次改动的规格、决策和评审证据放在一起。', '运行一次结构检查']
+      ['我想查一个数', '用 @fundlix/data 查数值、日期、单位和出处。离线 ETF 样例会把单位净值与场内收盘价分开列。', '试数据样例'],
+      ['我想研究一个问题', '在工作台沿报告引用核对原文，也可在终端使用 @fundlix/cli。CLI 演示不用 Key，真实模型研究用自己的凭据。', '看研究入口'],
+      ['我想核对回答', '把保存的回答和评分规则交给 @fundlix/eval。样例会区分通过、失败和未评分，不会重新调用模型。', '看一份评分结果'],
+      ['我想检查工程改动', '用 @fundlix/suite 核对开发记录，例如网页和后台任务是否都已升级。它不负责给投研回答打分。', '试研发检查']
     ],
-    package: '1.0.0 已在 npm 发布',
+    package: packages.data + ' 已在 npm 发布',
     github: '查看独立仓库',
     npm: '在 npm 查看 @fundlix/data',
     custom: '换成自己的数据',
@@ -505,7 +586,8 @@ export const matrix = {
     ],
     guide: '查看数据源配置与用法',
     status: '数据层离 2.0 还有多远？',
-    progress: 'Data 1.0.0 已在 npm 发布。安装 Fundlix 源码项目时会自动装好，运行 npm run data 即可试用。我们核对了同一管理人披露的一份日净值和一份季报。同花顺的独立核对仍需授权。',
+    progress: 'Fundlix 默认安装 Data 这个可选依赖，随应用安装的版本以锁文件为准。在 Fundlix 源码目录运行 npm run data 可试用离线样例。一次获授权的核对显示，110020 A 类在 2026 年 12 月 18 日的单位净值，同花顺与基金管理人披露值保留四位小数后一致。此次仅核对一个份额、一个日期，未评测模型回答。',
+    comparison: '查看这次净值核对记录',
     roadmap: '跟踪数据层路线图',
     receipt: '查看安装验证步骤'
   }

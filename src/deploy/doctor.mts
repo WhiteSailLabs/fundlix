@@ -1,7 +1,8 @@
 import { constants } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { access, lstat, open, realpath } from 'node:fs/promises';
 import { request, type IncomingMessage } from 'node:http';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export interface DoctorOptions {
@@ -36,9 +37,10 @@ interface PackageMetadata {
 }
 export const versionPattern = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/;
 const packageName = /^(?:@[a-z0-9_-]+\/)?[a-z0-9][a-z0-9._-]*$/;
-const defaultRoot = fileURLToPath(new URL('../..', import.meta.url));
+const moduleRoot = resolve(fileURLToPath(new URL('../..', import.meta.url)));
+const decoder = new TextDecoder('utf8', { fatal: true });
 
-async function readJson(path: string, limit: number): Promise<unknown> {
+async function readBounded(path: string, limit: number): Promise<Buffer> {
   const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const stat = await handle.stat();
@@ -51,28 +53,96 @@ async function readJson(path: string, limit: number): Promise<unknown> {
       offset += bytesRead;
     }
     if (offset > limit) throw new Error('CONFIG_FILE_UNSAFE');
-    return JSON.parse(new TextDecoder('utf8', { fatal: true }).decode(buffer.subarray(0, offset)));
+    return buffer.subarray(0, offset);
   } finally {
     await handle.close();
   }
+}
+
+const readJson = async (path: string, limit: number): Promise<unknown> =>
+  JSON.parse(decoder.decode(await readBounded(path, limit)));
+
+function launchLayout(manifest: Record<string, unknown>) {
+  const { scripts } = manifest;
+  if (!isRecord(scripts) || scripts.gui !== scripts.workspace) return undefined;
+  if (scripts.workspace === 'node src/gui-cli.mjs') return 'source';
+  if (scripts.workspace === 'node dist/src/gui-cli.mjs') return 'archive';
+}
+
+async function exists(path: string) {
+  try {
+    await lstat(path);
+    return true;
+  } catch (error) {
+    if (errorCode(error) === 'ENOENT') return false;
+    throw error;
+  }
+}
+
+async function defaultInstallRoot() {
+  if (basename(moduleRoot) !== 'dist') return moduleRoot;
+  const parent = dirname(moduleRoot);
+  // The module lives under dist/src in an archive. A source checkout whose
+  // directory happens to be named dist still uses its own source manifest.
+  try {
+    if (await exists(join(parent, 'release.receipt'))) return parent;
+    const manifest = await readJson(join(parent, 'package.json'), 65536);
+    if (isRecord(manifest) && launchLayout(manifest) === 'archive') return parent;
+  } catch {
+    // The normal installation check will report an incomplete layout. Do not
+    // search any further ancestors or execute a launcher to discover a root.
+  }
+  return moduleRoot;
+}
+
+async function regularLaunchFile(root: string, directories: string[]) {
+  let path = root;
+  // lstat each path below the root. The operator's root may be a managed release
+  // pointer, but a launcher or subdirectory inside the bundle may not be a link.
+  for (const dir of directories) {
+    path = join(path, dir);
+    if (!(await lstat(path)).isDirectory()) return false;
+  }
+  return (await lstat(join(path, 'gui-cli.mjs'))).isFile();
+}
+
+async function archiveMatches(root: string, version: string, lock: Buffer) {
+  if ((await exists(join(root, 'src'))) || !(await regularLaunchFile(root, ['dist', 'src'])))
+    return false;
+  const receipt = decoder.decode(await readBounded(join(root, 'release.receipt'), 1024));
+  const fields =
+    /^version=([^\n]+)\ncommit=([a-f0-9]{40})\ntree=([a-f0-9]{40})\nnode=([^\n]+)\nnpm=([^\n]+)\nplatform=linux\/x64\nlock_sha256=([a-f0-9]{64})\n$/.exec(
+      receipt
+    );
+  // This ties the archive layout to its local build receipt and exact lock
+  // bytes; it does not authenticate those bytes or replace SHA256SUMS checks.
+  return (
+    fields !== null &&
+    fields[0] === receipt &&
+    fields[1] === version &&
+    !/^0+$/.test(fields[2]) &&
+    !/^0+$/.test(fields[3]) &&
+    versionPattern.test(fields[4]) &&
+    versionPattern.test(fields[5]) &&
+    fields[6] === createHash('sha256').update(lock).digest('hex')
+  );
 }
 
 async function installation(root: string) {
   const incomplete = check(
     'error',
     'INSTALLATION_INCOMPLETE',
-    'Use the intended release checkout with its package manifest and dependency lock.'
+    'Use the intended release checkout or reinstall the verified Linux archive.'
   );
   let pkg: PackageMetadata;
   let packages: Record<string, unknown>;
   try {
-    const [manifest, lock] = await Promise.all([
+    const [manifest, lockBytes] = await Promise.all([
       readJson(join(root, 'package.json'), 65536),
-      readJson(join(root, 'package-lock.json'), 2 * 1024 * 1024)
+      readBounded(join(root, 'package-lock.json'), 2 * 1024 * 1024)
     ]);
-    const cli = await lstat(join(root, 'src', 'gui-cli.mjs'));
+    const lock: unknown = JSON.parse(decoder.decode(lockBytes));
     if (
-      !cli.isFile() ||
       !isRecord(manifest) ||
       manifest.name !== 'open-etf-agent' ||
       typeof manifest.version !== 'string' ||
@@ -83,6 +153,13 @@ async function installation(root: string) {
       !isRecord(lock.packages['']) ||
       lock.packages[''].name !== manifest.name ||
       lock.packages[''].version !== manifest.version
+    )
+      return { result: incomplete };
+    const layout = launchLayout(manifest);
+    if (
+      (layout === 'source' && !(await regularLaunchFile(root, ['src']))) ||
+      (layout === 'archive' && !(await archiveMatches(root, manifest.version, lockBytes))) ||
+      layout === undefined
     )
       return { result: incomplete };
     pkg = {
@@ -365,7 +442,7 @@ async function health(port?: number) {
 }
 
 export async function diagnoseDeployment({
-  root = defaultRoot,
+  root,
   mode = 'offline',
   projectDir,
   liveConfig,
@@ -373,7 +450,9 @@ export async function diagnoseDeployment({
   expectedVersion,
   expectedNode
 }: DoctorOptions = {}) {
-  const { pkg, result } = await installation(resolve(root));
+  const { pkg, result } = await installation(
+    root === undefined ? await defaultInstallRoot() : resolve(root)
+  );
   const [config, dirs, service] = await Promise.all([
     configuration({ mode, liveConfig, projectDir }, result),
     permissions(projectDir),

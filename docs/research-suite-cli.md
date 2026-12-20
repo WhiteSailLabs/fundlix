@@ -47,7 +47,13 @@ node src/research-cli.mjs run inspect --project "$P" --run issuer-method
 
 The `researchMethod` field records the revision and both digests. The main Agent gets the confirmed question in its normal Run. It receives no additional tools, child, data, or spending authority. A live project still requires independent provider, data and cost approvals. No automatic method selection occurs. An edit, disable or removal stops the old preview from admitting a **new** Run, even when the edited question is identical. Reopening or resubmitting the same accepted Run uses its original question and binding, not the latest template.
 
-For an offline control, run `node --test test/research-method-selection.test.mjs`. It sends the same question and two documents with and without the rubric. Both scripted paths take two reads, one save and a final turn; choosing the method costs no gateway call. The test prints elapsed time, call count and page coverage. The extra prompt asks for common fee units, endpoint checks and explicit gaps. The fixture saves the same minimal text in both arms: it cannot establish that a model follows those instructions. For a live comparison, use two separately approved Run IDs under the same model and limits, then compare the **original reports** for correct numbers, dates, missing sectors and citation targets. The deterministic projection is a cross-check, not evidence of better model reasoning.
+### Check the original reports side by side
+
+Run `node --test test/research-method-selection.test.mjs` without a model key. The two Runs use the same synthetic pages, question, provider settings, permissions and tool menu. Only one receives the confirmed method. The test records submission and execution time separately. Both paths make zero calls to select a method, four scripted gateway calls during execution and three tool calls (two reads and one save). Reopening the original reports does not increase the counters.
+
+The fixture deliberately saves the same incomplete body in both Runs. It matches three of six fixed lines (share classes and currency, dates, fees). The holdings overlap, missing sector data and returns are absent from both bodies. The test checks both original pages and their order separately. The automatic source appendix and the later deterministic comparison cannot fill in those gaps.
+
+These counts test the comparison procedure. They do not establish a model-quality improvement. For a live comparison, obtain separate approval for the same model, materials and spending limit in both Runs. Check the original reports for correct values and units, missing fields and citation targets. Record any paraphrases or additional claims for human review, since the fixture only recognizes exact lines.
 
 ## Read-only saved research in the account Workspace
 

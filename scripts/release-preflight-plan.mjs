@@ -57,10 +57,10 @@ function read(path, maxBytes) {
 }
 const doc = (b) => JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(b));
 
-function git(repo, ...args) {
+function gitOutput(repo, encoding, ...args) {
   const r = spawnSync('git', args, {
     cwd: repo,
-    encoding: 'utf8',
+    encoding,
     timeout: 5000,
     maxBuffer: 2 * 1024 * 1024,
     env: {
@@ -68,6 +68,7 @@ function git(repo, ...args) {
       LANG: 'C',
       GIT_ALLOW_PROTOCOL: '',
       GIT_NO_LAZY_FETCH: '1',
+      GIT_NO_REPLACE_OBJECTS: '1',
       GIT_TERMINAL_PROMPT: '0',
       GIT_CONFIG_NOSYSTEM: '1',
       GIT_CONFIG_GLOBAL: '/dev/null'
@@ -76,6 +77,7 @@ function git(repo, ...args) {
   require(r.status === 0, 'LOCAL_GIT_EVIDENCE_NOT_AVAILABLE');
   return r.stdout;
 }
+const git = (repo, ...args) => gitOutput(repo, 'utf8', ...args);
 const line = (v) => v.trim();
 const paths = (repo, a, b) =>
   new Set(
@@ -107,9 +109,164 @@ const boundedText = (v, n) =>
   v.length <= n &&
   !/[\r\n\u0000-\u001f]/u.test(v);
 
+// Unlike the release-evidence path allowlist, this must see every committed
+// path. Read canonical tree entries as NUL-delimited bytes, without checkout,
+// rename heuristics, filters or writing Git objects.
+function treeLeaves(repo, tree, malformed) {
+  const bytes = gitOutput(repo, 'buffer', 'ls-tree', '-r', '-t', '-z', '--full-tree', tree);
+  const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+  const leaves = new Map(),
+    directories = new Set(),
+    previous = new Map();
+  let start = 0,
+    count = 0;
+  while (start < bytes.length) {
+    const end = bytes.indexOf(0, start);
+    const tab = bytes.indexOf(9, start);
+    require(end > start &&
+      tab > start &&
+      tab < end &&
+      end - tab <= 4097 &&
+      ++count <= 16384, malformed);
+    const entry = bytes.subarray(start, tab).toString('latin1');
+    const match =
+      /^(040000 tree|100644 blob|100755 blob|120000 blob|160000 commit) ([a-f0-9]{40})$/u.exec(
+        entry
+      );
+    require(match && match[2] !== '0'.repeat(40), malformed);
+    let path;
+    try {
+      path = decoder.decode(bytes.subarray(tab + 1, end));
+    } catch {
+      require(false, malformed);
+    }
+    require(!/[\u0000-\u001f\u007f\\]/u.test(path) &&
+      path
+        .split('/')
+        .every((p) => p && p !== '.' && p !== '..' && p.toLowerCase() !== '.git'), malformed);
+    const split = path.lastIndexOf('/');
+    const parent = split < 0 ? '' : path.slice(0, split);
+    const isTree = match[1] === '040000 tree';
+    const key = Buffer.from(path.slice(split + 1) + (isTree ? '/' : ''));
+    const last = previous.get(parent);
+    require((!parent || directories.has(parent)) &&
+      !leaves.has(path) &&
+      !directories.has(path) &&
+      (!last || Buffer.compare(last, key) < 0), malformed);
+    previous.set(parent, key);
+    if (isTree) directories.add(path);
+    else leaves.set(path, entry);
+    start = end + 1;
+  }
+  // Git normally tracks no empty directories. Reject an explicitly inserted
+  // empty tree so equality of the selected leaves also proves tree structure.
+  require([...directories].every((p) => previous.has(p)), malformed);
+  return leaves;
+}
+
+function verifyCleanBackMerge(repo, baseTree, mainTree, stableTree, actualTree) {
+  const [base, main, stable, actual] = [baseTree, mainTree, stableTree, actualTree].map((tree) =>
+    treeLeaves(repo, tree, 'RELEASE_BACKMERGE_TREE_INVALID')
+  );
+  for (const path of new Set([
+    ...base.keys(),
+    ...main.keys(),
+    ...stable.keys(),
+    ...actual.keys()
+  ])) {
+    const b = base.get(path),
+      m = main.get(path),
+      s = stable.get(path);
+    require(m === s || m === b || s === b, 'RELEASE_BACKMERGE_PATH_CONFLICT');
+    const expected = m === s ? m : m === b ? s : m;
+    require(actual.get(path) === expected, 'RELEASE_BACKMERGE_TREE_MISMATCH');
+  }
+}
+
+// Both readers use the exact stable tag plus the same bounded first-parent
+// attribution range. A content-identical release back-merge is a boundary,
+// never a new release change. A differing back-merge must independently
+// prove its exact tree; a side branch alone is not a release boundary.
+function firstParentReleaseRange(repo, prior, candidate) {
+  const noBoundary = 'STABLE_TAG_NOT_IN_BOUNDED_FIRST_PARENT_HISTORY';
+  require(hex.test(prior) && hex.test(candidate) && prior !== candidate, noBoundary);
+  const history = git(
+    repo,
+    'log',
+    '--first-parent',
+    '--max-count=4097',
+    '--no-notes',
+    '--no-show-signature',
+    '--format=%H%x09%T%x09%P',
+    candidate
+  )
+    .replace(/\n$/u, '')
+    .split('\n')
+    .map((row) => {
+      const parts = row.split('\t');
+      const [sha, tree, parentList] = parts;
+      const parents = parentList?.split(' ').filter(Boolean) ?? [];
+      require(parts.length === 3 &&
+        hex.test(sha) &&
+        hex.test(tree) &&
+        parents.every((parent) => hex.test(parent)), noBoundary);
+      return { sha, tree, parents };
+    });
+  require(history[0]?.sha === candidate && history.length <= 4097, noBoundary);
+  const end = history.findIndex((row) => row.sha === prior);
+  if (end > 0) return history.slice(0, end).map((row) => row.sha);
+
+  const backMerges = history
+    .map((row, index) => ({ ...row, index }))
+    .filter(({ parents }) => parents.length === 2 && parents[1] === prior && parents[0] !== prior);
+  require(backMerges.length === 1 && backMerges[0].index > 0, noBoundary);
+  const anchor = backMerges[0];
+  const stableTree = line(git(repo, 'rev-parse', '--verify', prior + '^{tree}'));
+  require(hex.test(stableTree), noBoundary);
+  git(repo, 'merge-base', '--is-ancestor', prior, candidate);
+  const newer = history.slice(0, anchor.index);
+  if (anchor.tree === stableTree) return newer.map((row) => row.sha);
+
+  const main = history[anchor.index + 1];
+  require(main?.sha === anchor.parents[0], noBoundary);
+  const base = line(git(repo, 'merge-base', '--all', main.sha, prior));
+  require(hex.test(base), 'RELEASE_BACKMERGE_BASE_NOT_UNIQUE');
+  let from = history.findIndex((row, i) => i > anchor.index && row.sha === base);
+  if (from === -1) {
+    // A prior stable tag may itself have reached main via a real back-merge.
+    // Admit only one exact second-parent match, never merely equivalent bytes.
+    const earlier = history.flatMap((row, i) =>
+      i > anchor.index &&
+      row.parents.length === 2 &&
+      row.parents[1] === base &&
+      row.parents[0] !== base
+        ? [i]
+        : []
+    );
+    require(earlier.length === 1, 'RELEASE_BACKMERGE_BASE_NOT_ON_MAIN');
+    from = earlier[0];
+    const bridge = history[from],
+      bridgeMain = history[from + 1];
+    const commonTree = line(git(repo, 'rev-parse', '--verify', base + '^{tree}'));
+    require(bridgeMain?.sha === bridge.parents[0] &&
+      hex.test(commonTree) &&
+      bridge.tree === commonTree, 'RELEASE_BACKMERGE_BASE_NOT_ON_MAIN');
+    const bridgeBase = line(git(repo, 'merge-base', '--all', bridgeMain.sha, base));
+    require(hex.test(bridgeBase), 'RELEASE_BACKMERGE_BASE_NOT_UNIQUE');
+    const bridgeBaseTree = line(git(repo, 'rev-parse', '--verify', bridgeBase + '^{tree}'));
+    require(hex.test(bridgeBaseTree), 'RELEASE_BACKMERGE_TREE_INVALID');
+    verifyCleanBackMerge(repo, bridgeBaseTree, bridgeMain.tree, commonTree, bridge.tree);
+  }
+  verifyCleanBackMerge(repo, history[from].tree, main.tree, stableTree, anchor.tree);
+  // Keep main's own commits after the common base, but never attribute a
+  // case or a PR to the mechanical release anchor or the tag-side commits.
+  return [...newer, ...history.slice(anchor.index + 1, from)].map((row) => row.sha);
+}
+
 export const releasePlanEvidence = Object.freeze({
   boundedText,
   digest,
+  firstParentReleaseRange,
   git,
   hex,
   id,
@@ -192,18 +349,14 @@ export async function buildPlan({ repo, evalRoot, request, casebookBytes }) {
   require(actual === candidateSha &&
     hex.test(priorSha) &&
     priorSha !== actual, 'INVALID_GIT_RANGE');
-  const history = git(repo, 'rev-list', '--first-parent', '--max-count=4097', actual)
-    .trim()
-    .split('\n');
-  const i = history.indexOf(priorSha);
-  require(i > 0 && i <= 4096, 'STABLE_TAG_NOT_IN_BOUNDED_FIRST_PARENT_HISTORY');
+  const history = firstParentReleaseRange(repo, priorSha, actual);
   const baselinePackage = doc(Buffer.from(git(repo, 'show', priorSha + ':package.json')));
   const candidatePackage = doc(Buffer.from(git(repo, 'show', actual + ':package.json')));
   require(baselinePackage.version === previousTag.slice(1) &&
     [baselinePackage.version, version].includes(
       candidatePackage.version
     ), 'PACKAGE_VERSION_DOES_NOT_MATCH_BASELINE_OR_REQUEST');
-  const firstParent = new Set(history.slice(0, i)),
+  const firstParent = new Set(history),
     net = paths(repo, priorSha, actual),
     pathCache = new Map();
   for (const c of changes) {
@@ -288,7 +441,17 @@ export async function buildPlan({ repo, evalRoot, request, casebookBytes }) {
 
 // Projection only: the verified plan owns membership and order, never the bank's
 // order. Only its exact v2 source case objects are copied, with no rubric edit.
-async function prepareNative(plan, casebookBytes, evalRoot, batch, runPrefix) {
+export async function prepareNative(
+  plan,
+  casebookBytes,
+  evalRoot,
+  batch,
+  runPrefix,
+  { sourceType = 'operator-capture' } = {}
+) {
+  require(['operator-capture', 'synthetic-fixture'].includes(
+    sourceType
+  ), 'NATIVE_SOURCE_TYPE_INVALID');
   require(digest(casebookBytes) === plan.eval.casebookSha256, 'NATIVE_SOURCE_BANK_MISMATCH');
   require(/^[a-z0-9][a-z0-9-]{0,61}$/.test(runPrefix), 'NATIVE_RUN_PREFIX_INVALID');
   const source = doc(casebookBytes),
@@ -296,7 +459,7 @@ async function prepareNative(plan, casebookBytes, evalRoot, batch, runPrefix) {
   const lookup = new Map(source.cases.map((c) => [c.id, c]));
   const manifest = {
     schema: 'fundlix-cli-report-manifest@1',
-    sourceType: 'operator-capture',
+    sourceType,
     cases: []
   };
   const book = { schema: source.schema, cases: [] },
@@ -344,6 +507,12 @@ async function prepareNative(plan, casebookBytes, evalRoot, batch, runPrefix) {
   return casebookSha256;
 }
 
+export function verifyFrozenPlanBytes(plan, bytes) {
+  const expected = Buffer.from(json(plan));
+  require(Buffer.isBuffer(bytes) && bytes.equals(expected), 'FROZEN_PLAN_MISMATCH');
+  return digest(expected);
+}
+
 async function main([
   action,
   repo,
@@ -374,8 +543,8 @@ async function main([
     process.stdout.write(bytes);
     return;
   }
-  require(read(planPath, 256 * 1024).equals(Buffer.from(bytes)), 'FROZEN_PLAN_MISMATCH');
-  const verified = { valid: true, planSha256: digest(bytes), planned: 10 };
+  const planSha256 = verifyFrozenPlanBytes(p, read(planPath, 256 * 1024));
+  const verified = { valid: true, planSha256, planned: 10 };
   if (action === 'prepare-native') {
     const casebookSha256 = await prepareNative(p, casebookBytes, evalRoot, batch, prefix);
     process.stdout.write(json({ ...verified, casebookSha256 }));

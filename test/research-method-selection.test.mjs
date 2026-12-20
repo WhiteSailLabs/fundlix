@@ -4,7 +4,8 @@ import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promise
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
-import { workResearchTask } from '../src/research-project/project.mts';
+import { inspectResearchTask, workResearchTask } from '../src/research-project/project.mts';
+import { readCatalogPage, sha256 } from '../src/artifacts/source.mts';
 import { loadProjectSources } from '../src/research-project/sources.mts';
 import { validateFrozenResearchMethod } from '../src/research-suite/template-store.mts';
 
@@ -48,7 +49,13 @@ async function project(t, capabilities = ['report'], gateway = fixture) {
   const preview = await template('preview', ...location, ...select, '--values', input);
   const path = join(folder, 'preview.json');
   await writeFile(path, JSON.stringify(preview));
-  const submit = (id, source = path, digest = preview.sha256, manifest = manifestSha256) =>
+  const submit = (
+    id,
+    source = path,
+    digest = preview.sha256,
+    manifest = manifestSha256,
+    approvals = []
+  ) =>
     template(
       'submit',
       ...location,
@@ -60,7 +67,8 @@ async function project(t, capabilities = ['report'], gateway = fixture) {
       source,
       '--confirm-preview',
       digest,
-      '--as-method'
+      '--as-method',
+      ...approvals
     );
   const inspect = (id) => run('run', 'inspect', ...location, '--run', id);
   return { folder, projectDir, location, manifestSha256, select, preview, path, submit, inspect };
@@ -142,6 +150,43 @@ test('the ordinary template CLI refuses cross-project previews, tampering, deleg
     apiKeyEnv: 'RESEARCH_API_KEY'
   });
   await assert.rejects(live.submit('approval'), failure('PROJECT_LIVE_APPROVAL_REQUIRED'));
+  const approvals = ['--approve-provider', '--approve-data', '--approve-cost'];
+  for (const [index, omitted] of approvals.entries()) {
+    const partial = approvals.filter((flag) => flag !== omitted);
+    await assert.rejects(
+      live.submit('partial-' + index, live.path, live.preview.sha256, live.manifestSha256, partial),
+      failure('PROJECT_LIVE_APPROVAL_REQUIRED')
+    );
+  }
+});
+
+// Fixed independently of the post-Run comparison. Only exact lines in the
+// authored body count, never material supplied by the automatic source appendix.
+const criteria = {
+  identity: 'Classes: ALPHA-A and BETA-B, USD [1] [2].',
+  dates: 'Cutoff: 2026-10-30 UTC. Both effective 2026-10-30 [1] [2].',
+  fees: 'Annual expense ratios: 20 vs 35 bps, difference -15 bps [1] [2].',
+  holdings: 'Holdings overlap: 5500 bps [1] [2].',
+  sectors: 'Sector overlap: unavailable because BETA-B lacks sectors [1] [2].',
+  returns:
+    'Total return index, 2026-10-01 to 2026-10-30: 8% vs 5%, difference 3 percentage points [1] [2].'
+};
+function reviewBody(text) {
+  const lines = text.split('\n\n## Acquired sources\n')[0].split('\n');
+  const gaps = [];
+  for (const [key, expected] of Object.entries(criteria)) {
+    const matching = lines.filter((line) => line.startsWith(expected.split(':')[0] + ':'));
+    if (matching.length !== 1 || matching[0] !== expected) gaps.push(key);
+  }
+  return gaps;
+}
+test('fixed checklist detects changed units, missing citations and duplicate or appendix-only claims', () => {
+  const full = Object.values(criteria).join('\n');
+  assert.deepEqual(reviewBody(full), []);
+  assert.deepEqual(reviewBody(full.replace('-15 bps', '-15%')), ['fees']);
+  assert.deepEqual(reviewBody(full.replace('5500 bps [1] [2]', '5500 bps [1]')), ['holdings']);
+  assert.deepEqual(reviewBody(full + '\n' + criteria.returns), ['returns']);
+  assert.deepEqual(reviewBody('No claims.\n\n## Acquired sources\n' + full), Object.keys(criteria));
 });
 
 test('same fixed issuer pair, with and without a method: only the main question changes; the scripted transport measures no model-quality gain', async (t) => {
@@ -151,7 +196,15 @@ test('same fixed issuer pair, with and without a method: only the main question 
   assert.equal(preview.parameters.question, raw);
   assert.ok(preview.question.startsWith(raw));
   const { catalog } = await loadProjectSources({ projectDir, manifestSha256 });
+  const expectedPages = catalog.documents.map(({ id }) =>
+    readCatalogPage(catalog, { documentId: id, page: 1 })
+  );
+  // Both arms get the same deliberately incomplete response. The preset must not
+  // get credit for facts that appear only in a later deterministic projection.
+  const partial = [criteria.identity, criteria.dates, criteria.fees].join('\n');
   const saved = [];
+  const menus = [];
+  const grants = [];
   for (const runId of ['control', 'method']) {
     const selected = runId === 'method';
     const start = performance.now();
@@ -170,19 +223,31 @@ test('same fixed issuer pair, with and without a method: only the main question 
         '--report-delivery',
         'artifact-required@1'
       );
+    const submitMs = Math.round(performance.now() - start);
     const before = await inspect(runId);
+    const { definition } = await inspectResearchTask({ projectDir, runId });
+    grants.push({ authorization: definition.authorization, config: definition.config });
+    assert.equal(definition.authorization, null);
+    assert.equal(definition.question, selected ? preview.question : raw);
+    assert.equal(before.run.rootUsage.tool, 0);
     assert.equal(before.run.rootUsage.model, 0);
     assert.equal(Boolean(before.researchMethod), selected);
     assert.equal(before.sourceManifestSha256, manifestSha256);
     // Execution and receipt readback must not reopen a retired catalog.
     if (selected) await rename(join(projectDir, 'research-templates'), join(folder, 'retired'));
+    const workStart = performance.now();
     let calls = 0;
+    const menu = [];
+    menus.push(menu);
     const { run: finished } = await workResearchTask({
       projectDir,
       runId,
       gateway: {
         mode: 'fixture',
-        async next({ messages }) {
+        async next({ messages, tools }) {
+          const names = tools.map((tool) => tool.name).sort();
+          assert.ok(!names.includes('delegate_child'));
+          menu.push(names);
           if (!calls) {
             assert.equal(JSON.stringify(messages).includes('issuer-evidence method'), selected);
             assert.equal(JSON.stringify(messages).includes('Compare the two synthetic ETFs'), true);
@@ -202,14 +267,16 @@ test('same fixed issuer pair, with and without a method: only the main question 
             });
           if (!results.some((v) => v?.path === 'report.md'))
             return call('save', 'save_report', {
-              text: 'Synthetic issuer sheets [1] [2].',
+              text: partial,
               sourceIds: ids
             });
           return { kind: 'final', text: 'Report saved.', usage: null };
         }
       }
     });
+    const workMs = Math.round(performance.now() - workStart);
     assert.equal(finished.status, 'completed');
+    assert.equal(finished.rootUsage.tool, 3);
     assert.equal(finished.rootUsage.model, calls);
     assert.equal(calls, 4);
     const after = await inspect(runId);
@@ -221,6 +288,12 @@ test('same fixed issuer pair, with and without a method: only the main question 
     }
     assert.deepEqual(after.researchMethod, before.researchMethod);
     assert.ok(!after.run.parentRunId);
+    const reopen = () => run('run', 'report', ...location, '--run', runId);
+    const original = await reopen();
+    assert.equal(original.report.sha256, sha256(original.report.text));
+    assert.deepEqual(original.revision.sources, expectedPages);
+    const gaps = reviewBody(original.report.text);
+    assert.deepEqual(gaps, ['holdings', 'sectors', 'returns']);
     const projection = await run(
       'report',
       'compare-etf',
@@ -233,17 +306,32 @@ test('same fixed issuer pair, with and without a method: only the main question 
       '2026-10-30'
     );
     saved.push(projection);
+    assert.equal(projection.reportSha256, original.report.sha256);
+    assert.equal(projection.comparison.fees.value, -15);
+    assert.equal(projection.comparison.holdings.value, 5500);
+    assert.deepEqual(projection.comparison.sectors.missing, ['right.sectors']);
+    assert.equal(projection.comparison.returns.difference, 0.03);
+    const reopened = await reopen();
+    assert.deepEqual(reopened.report, original.report);
+    assert.deepEqual(reopened.revision, original.revision);
+    assert.deepEqual((await inspect(runId)).run.rootUsage, finished.rootUsage);
     t.diagnostic(
-      runId +
-        ': ' +
-        Math.round(performance.now() - start) +
-        'ms; 0 selection calls, ' +
-        calls +
-        ' scripted calls, ' +
-        projection.citations.length +
-        ' primary pages.'
+      JSON.stringify({
+        runId,
+        submitMs,
+        workMs,
+        selectionCalls: before.run.rootUsage.model,
+        scriptedCalls: calls,
+        toolCalls: finished.rootUsage.tool,
+        primaryPages: original.revision.sources.length,
+        matched: Object.keys(criteria).length - gaps.length,
+        gaps,
+        gateway: definition.config.gateway.mode
+      })
     );
   }
+  assert.deepEqual(grants[0], grants[1]);
+  assert.deepEqual(menus[0], menus[1]);
   assert.deepEqual(saved[0].comparison, saved[1].comparison);
   assert.equal(saved[0].citations.length, 2);
   assert.equal(saved[1].citations.length, 2);

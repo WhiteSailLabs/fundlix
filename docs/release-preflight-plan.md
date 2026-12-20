@@ -1,5 +1,17 @@
 # Freeze the next release's ten questions
 
+
+## Release branch workflow
+
+1. Cut `release/<version>` from the reviewed scope, for example `release/1.4.3`. Keep unrelated development on `main`.
+2. Finish and test fixes on the release branch. Freeze the exact branch HEAD as the Stage candidate. Its push starts the read-only `Verify` workflow (version/documentation alignment, formatting, lint, native build and runtime shards) and, for changes covered by the Compose path filters, the image tryout. Before any model call, confirm successful applicable runs for the exact SHA and the `release/<version>` ref, not a PR merge simulation or another candidate. A missing, cancelled or failed required check is not a pass. Prepare an independent PostgreSQL project and the frozen 3+3+4 batch, checking the installed preflight tool and that no case is reserved. Do not make authenticated provider requests during preflight. If the candidate changes, preserve old answers and qualify only the new, explicitly bound candidate. Do not substitute `main` for it.
+3. Open a publication-only PR into the release branch with `publish`, `version`, `notes`, and the Stage-tested `candidateSha` in `.github/release.json`. Update only the two bilingual recent-release lists to name the new release, and keep the tested candidate at the target tip until the owner merges. The publisher runs the existing qualification workflows and requires all other bytes, including the rest of both READMEs, to match the tested first parent.
+4. Verify the public GitHub Release and its immutable tag. Only then merge the release branch back into `main` (preserve its ancestry and concurrent main changes). The main workflow verifies the published tag is in the back-merge and does not publish it again.
+
+先切 `release/版本号`，在该分支修复、验收并发布。核对正式 Release 和 tag 后再合回 `main`，保留 `main` 同期改动。回合不会重复发版。
+
+An operator can also [run the optional provider-free rehearsal](#optional-provider-free-rehearsal) as a local diagnostic. It does not change the release workflow or Stage admission.
+
 This first slice of [#499](https://github.com/hpoenixf/fundlix/issues/499) builds or verifies a **local, offline planning artifact**. It does not run Fundlix, score an answer, authenticate GitHub PR/Issue links, gate publication, or change the existing publisher's opt-in schema. A verified plan is not release qualification.
 
 ## Inputs and commands
@@ -26,6 +38,8 @@ node scripts/release-preflight-plan.mjs verify \
 
 The plan binds the previous tag and its commit, candidate commit/tree, exact casebook bytes, deterministic draw, and ten IDs with question/rubric hashes. Review and retain it before dispatch; the tool cannot prove when someone froze it. Do not replace a failed case, change the seed after seeing answers, or treat this tool as authority to call a provider. Plan metadata fixes Astra, one request per case, and the existing per-version ceiling.
 
+The previous stable tag normally appears directly in bounded first-parent history. A back-merge can act as a baseline only when it has exactly two parents and its second parent is the exact previous stable tag. An identical tree adds no release changes. When concurrent main work makes the trees differ, the tool verifies the committed tree path by path against the only conflict-free three-way result from the unique common base on main's bounded first-parent chain. It permits disjoint or identical changes, keeps the original main commits for PR attribution, and excludes the mechanical back-merge. Divergent edits to the same path, missing or ambiguous ancestry, and a result that differs from the committed tree fail closed. Neither path lookup nor this proof replaces exact candidate checks.
+
 A path/commit check demonstrates traceability, not that the test assertion captures the change's behavior. The reviewer still checks the roadmap, actual behavior, and the separately verified PR/Issue index. Changes that land through squash/merge are bound to their actual first-parent commit, not a side-branch SHA. Do not conflate this `fundlix-release-preflight-plan@2` artifact with the publisher's existing fixed `fundlix-eval-release-plan@1` gate.
 
 ## Prepare an opt-in native Eval batch
@@ -51,6 +65,39 @@ FUNDLIX_PREFLIGHT_TEST_EVAL="$PINNED_EVAL_CHECKOUT" \
 ```
 
 The second command additionally exercises generation and byte-identical verification through the CLI with officially pinned Eval bytes and local synthetic Git/data fixtures. The Eval checkout supplies its public `examples/native/v1.4-cli-cases-v2.json` example for those tests. To also exercise the producer and observer against one synthetic report, point `FUNDLIX_PREFLIGHT_TEST_HANDOFF` at the reviewed CLI `eval-handoff.mts` and `FUNDLIX_PREFLIGHT_TEST_OBSERVER` at a reviewed Eval `integrations/observe.mjs` with `--casebook` enabled. These optional tests do not call the answering model.
+
+## Optional provider-free rehearsal
+
+`release-preflight-rehearse.mjs` runs the exact projected ten with the pinned public Evaluator and Observer. It does not call a model, access a credential, provision a database, claim a Run, or publish anything. Run it only when an operator wants to inspect the frozen samples. No CI, Stage admission or publisher step requires or consumes its output. The runner copies only byte-verified Eval code into a temporary local directory. Its fake native originals and scores use `sourceType: synthetic-fixture` and never enter the live batch or denominator.
+
+Inputs are the same frozen plan, request, and complete bank used by `prepare-native`, plus the fixture file, authorized upstream ref readback, the exact Linux archive from the verified candidate build, its independently observed SHA-256, a fresh extraction of that archive, and a dedicated absolute scratch directory **outside** the candidate, extraction and two Eval checkouts. The candidate checkout must be clean and its HEAD, tree, and package version must match the plan. Although `build` can prepare a planning artifact before the version bump, this optional audit rejects an installed package whose version does not match the plan.
+
+1. Obtain raw, fresh `git ls-remote --exit-code origin refs/heads/release/$VERSION` stdout through the already-authorized GitHub route. Save the one tab-delimited line verbatim. The offline command verifies that the observed ref and commit match the plan; it does not contact GitHub, prove the age or origin of a caller-supplied file, or replace the release workflow’s own ref checks.
+2. Use the [selector commit](https://github.com/hpoenixf/fundlix-eval/tree/5d5c7f2f83ba06f8aa537e71c360c398e110284a) already pinned by the planner, and [Observer commit](https://github.com/hpoenixf/fundlix-eval/tree/5784d8239bef35aae05135d39d3674c36889354c) for this rehearsal. Use separate local checkouts if required. Never silently substitute another installed version.
+3. Write `fundlix-release-rehearsal-fixtures@1`: an object with `schema` and `cases`, exactly one synthetic fixture for every selected projected case and none for unused pool entries. Each fixture has `caseId`, `caseVersion`, `rubricVersion`, `promptSha256`, `rubricSha256` copied from its frozen plan row, plus `positive` and `negative` strings. Use a prompt-compliant, complete positive without a trailing Chinese full stop, and a nonempty one-line answer with a wrong value or omitted field for the negative. These inputs are synthetic examples, not captured original answers.
+4. End each of the four release-linked prompts with one exact, standalone directive: `Output contract: exactly one physical line, without Markdown or extra text.` or `输出契约：整个答案只能是一条物理行，不换行、不加 Markdown 或解释。` Review the rest of the prompt for conflicting prose; the command rejects explicit multi-line directions, but does not infer every possible natural-language constraint. The v2 limit applies to the **whole answer**, not separately to each rubric criterion. Multi-line context in the prompt is fine.
+
+```sh
+# Use absolute paths except for the trusted SHA-256. Use the archive from exact candidate CI, not a tag or a later rebuild.
+(umask 077; set -C; node scripts/release-preflight-rehearse.mjs \
+  "$FUNDLIX_CHECKOUT" "$PINNED_EVAL_SELECTION_CHECKOUT" "$PINNED_EVAL_OBSERVER_CHECKOUT" \
+  "$REQUEST" "$CASEBOOK" "$PLAN" "$SYNTHETIC_FIXTURES" "$REMOTE_REF_READBACK" \
+  "$PRIVATE_SCRATCH_PARENT" "$VERIFIED_ARCHIVE" "$ARCHIVE_SHA256" "$INSTALLED_CANDIDATE" > "$REHEARSAL_PROOF")
+```
+
+The operator verifies the publishing artifact through the existing Actions and installer checks before supplying the checksum. The rehearsal verifies it again and compares the embedded build receipt, package manifest, lock and research CLI entry point to the extracted files. It checks the receipt against the same frozen candidate commit, tree and package version, and compares the lock to the source commit. It does not execute the archive, authenticate the caller-supplied checksum, or attest every file on a modified server. For this comparison, use a fresh extraction rather than a running installation. The archive checksum covers the tarball; comparisons against the extraction sample only the four files listed above.
+
+Successful rehearsal gives a deterministic `fundlix-release-rehearsal-proof@2` with source, plan, projected casebook, fixture, observed-ref, archive, receipt, lock and installed research CLI hashes; the two Eval pins; and counts, not answers. For all ten, the pinned evaluator and observer must agree in five scenarios: correct, wrong or missing, optional final Chinese `。`, an internal newline, and an extra conflicting value. This is evidence about synthetic scoring and those sampled files, not a release qualification, a full installation attestation, or publication approval.
+
+To repeat the opt-in audit, append `--expect-proof "$REHEARSAL_PROOF"` to check the recorded proof against the current inputs. A mismatched plan, fixture, grader, version, ref, archive or sampled installed file makes this command fail closed without a valid proof. That failure does not authorize another paid attempt or add a new publishing or Stage requirement.
+
+The repository's provider-free regression can use the same pins:
+
+```sh
+FUNDLIX_PREFLIGHT_TEST_EVAL="$PINNED_EVAL_SELECTION_CHECKOUT" \
+FUNDLIX_PREFLIGHT_TEST_OBSERVER="$PINNED_EVAL_OBSERVER_CHECKOUT/integrations/observe.mjs" \
+node --test test/release-preflight-plan.test.mjs
+```
 
 ## Review scope and produce notes
 

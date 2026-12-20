@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
 import { runInNewContext } from 'node:vm';
+import { gzipSync } from 'node:zlib';
 
 const workflow = (name) =>
   readFileSync(new URL('../.github/workflows/' + name + '.yml', import.meta.url), 'utf8');
@@ -32,10 +36,10 @@ const release = {
   published_at: '2026-12-15T00:00:00Z'
 };
 
-test('only main intent pushes, all four successful same-commit workflows, isolated writer', () => {
+test('only main and release branch intent pushes, all four successful same-commit workflows, isolated writer', () => {
   assert.match(
     yaml,
-    /on:\n  push:\n    branches: \[main\]\n    paths: \['\.github\/release\.json'\]/
+    /on:\n  push:\n    branches: \[main, 'release\/\*'\]\n    paths: \['\.github\/release\.json'\]/
   );
   assert.doesNotMatch(yaml, /^  (pull_request.*|workflow_.*|release|create):/m);
   assert.match(yaml, /needs: \[verify, quickstart, postgres, memory\]/);
@@ -66,18 +70,21 @@ test('only main intent pushes, all four successful same-commit workflows, isolat
       "(github.repository == 'hpoenixf/open-etf-agent' || github.repository == 'hpoenixf/fundlix') &&"
     )
   );
-  assert.match(writer, /github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'/);
+  assert.match(writer, /github\.event_name == 'push'/);
+  assert.match(writer, /github\.ref == 'refs\/heads\/main'/);
+  assert.match(writer, /startsWith\(github\.ref, 'refs\/heads\/release\/'\)/);
   assert.match(writer, /github\.sha == github\.event\.after && !github\.event\.forced/);
   assert.match(writer, /!github\.event\.created && !github\.event\.deleted/);
   assert.match(writer, /contents: write/);
-  assert.doesNotMatch(writer, /uses:|npm |secrets\.|workflow_dispatch/);
+  assert.doesNotMatch(writer, /uses:|npm |secrets\./);
   assert.doesNotMatch(writer.split('run: |')[1], /\$\{\{/);
 });
 
 test('native macOS verifies the same release-intent push independently', () => {
   const portable = workflow('quickstart');
   const macos = workflow('macos-release-verification');
-  const pushTrigger = "  push:\n    branches: [main]\n    paths: ['.github/release.json']";
+  const pushTrigger =
+    "  push:\n    branches: [main, 'release/*']\n    paths: ['.github/release.json']";
   assert.ok(yaml.includes(pushTrigger));
   assert.ok(macos.includes(pushTrigger));
   assert.doesNotMatch(yaml, /macos-release-verification|macos-latest|macos-15/);
@@ -121,7 +128,24 @@ test('build, launcher, pinned proxy and both Compose stages use the same patched
   assert.equal(bases[0], bases[1]);
   assert.ok(bases[0].startsWith('node:' + selected + '-bookworm-slim@sha256:'));
   assert.match(bases[0], /@sha256:[a-f0-9]{64}$/);
-  assert.ok(workflow('compose-tryout').includes("node-version: '" + selected + "'"));
+  for (const name of [
+    'articles',
+    'compose-tryout',
+    'macos-release-verification',
+    'owner-memory-postgres',
+    'postgres-account',
+    'postgres-jaeger',
+    'postgres-runtime',
+    'verify'
+  ]) {
+    const pins = [...workflow(name).matchAll(/^\s*node-version: (.+)$/gm)].map((m) => m[1]);
+    assert.ok(pins.length && pins.every((value) => value === "'" + selected + "'"), name);
+  }
+  assert.ok(file('scripts/deploy/stage-cli-download.sh').includes("'node=" + selected + "'"));
+  assert.ok(file('CONTRIBUTING.md').includes('Node ' + selected + ' ('));
+  assert.ok(
+    file('scripts/deploy/rehearse-open-release.py').includes('PINNED_NODE = "' + selected + '"')
+  );
   assert.ok(workflow('compose-tryout').includes(' = v' + selected + '\n'));
 });
 
@@ -185,27 +209,62 @@ function evalFixtures(options = {}) {
 const repository = (full_name) => ({ id: repositoryId, full_name, owner: { login: owner } });
 function fixture(options = {}) {
   const posts = [];
+  const waits = [];
   const requests = [];
   const repo = options.repo ?? originalRepo;
+  const branch = options.branch ?? 'main';
   const event = {
     merged: true,
     merged_by: { login: owner },
     merge_commit_sha: sha,
-    base: { ref: 'main', repo: repository(repo) },
+    base: { ref: branch, repo: repository(repo) },
     head: { sha: head, repo: repository(repo) },
     ...options.pr
   };
   let ref = options.tag;
   let releases = options.releases ?? [];
   let reads = 0;
+  const deployed = options.deployment;
+  const assets = [...(deployed?.assets ?? [])];
   const evalData = options.eval && evalFixtures(options.eval);
   async function fetch(url, init) {
     requests.push(url);
     const base = 'https://api.github.com/repos/' + repo;
+    if (deployed && url === candidateBlobUrl) {
+      assert.equal(init.headers, undefined);
+      assert.equal(init.redirect, 'error');
+      return { ok: true, body: [deployed.zip] };
+    }
+    if (deployed && url.startsWith('https://uploads.github.com/repos/' + repo + '/')) {
+      assert.equal(init.headers.Authorization, 'Bearer fake');
+      assert.equal(init.method, 'POST');
+      assert.equal(init.redirect, 'error');
+      const name = new URL(url).searchParams.get('name');
+      assert.equal(
+        url.split('?')[0],
+        'https://uploads.github.com/repos/' + repo + '/releases/71/assets'
+      );
+      assert.ok(deployed.files.has(name));
+      assert.deepEqual(init.body, deployed.files.get(name));
+      posts.push('asset:' + name);
+      assert.equal(releases[0].draft, true);
+      assert.equal(
+        assets.some((asset) => asset.name === name),
+        false
+      );
+      if (deployed.denyAsset === name) return { ok: false, status: 403 };
+      assets.push(mockAsset(name, init.body));
+      if (deployed.lostAsset === name) throw new Error('asset response lost');
+      return { ok: true };
+    }
     assert.ok(url === base || url.startsWith(base + '/'));
     assert.equal(init.headers.Authorization, 'Bearer fake');
-    assert.equal(init.redirect, 'error');
     const path = url.slice(base.length + 1);
+    if (deployed && path === 'actions/artifacts/72/zip') {
+      assert.equal(init.redirect, 'manual');
+      return { status: 302, headers: { get: () => deployed.redirect ?? candidateBlobUrl } };
+    }
+    assert.equal(init.redirect, 'error');
     const ok = (value) => ({ ok: true, json: async () => value });
     if (path === '') {
       assert.equal(init.method, 'GET');
@@ -218,6 +277,20 @@ function fixture(options = {}) {
         encoding: 'base64',
         content: encoded(value).toString('base64')
       });
+    const readme = /^contents\/(README(?:\.zh-CN)?\.md)\?ref=(.+)$/.exec(path);
+    if (readme) {
+      const zh = readme[1] === 'README.zh-CN.md';
+      const heading = zh ? '**最近三个 GitHub 正式发布**' : '**Three recent GitHub releases**';
+      const summary = readme[2] === sha && options.branchReadmeDrift ? 'unsanctioned' : 'Intro';
+      const entry = readme[2] === before ? 'old rows' : 'new rows';
+      return ok({
+        type: 'file',
+        encoding: 'base64',
+        content: Buffer.from(summary + '\n' + heading + '\n\n' + entry + '\n\nArchive\n').toString(
+          'base64'
+        )
+      });
+    }
     if (init.method === 'POST') {
       const body = JSON.parse(init.body);
       posts.push(path);
@@ -232,12 +305,29 @@ function fixture(options = {}) {
         assert.equal(body.target_commitish, sha);
         assert.equal(body.body, notes);
         assert.equal(body.tag_name, tag);
-        assert.equal(body.draft, false);
+        assert.equal(body.draft, Boolean(deployed));
         if (!options.noCommit)
-          releases = [{ ...body, target_commitish: 'main', published_at: '2026-12-15T00:00:00Z' }];
+          releases = [
+            {
+              ...body,
+              ...(deployed ? { id: 71 } : {}),
+              target_commitish: 'main',
+              published_at: deployed ? null : '2026-12-15T00:00:00Z'
+            }
+          ];
       }
       if (options.unknown) throw new Error('lost response');
       return ok({});
+    }
+    if (deployed && init.method === 'PATCH') {
+      assert.equal(path, 'releases/71');
+      assert.deepEqual(JSON.parse(init.body), { draft: false });
+      assert.equal(releases[0].draft, true);
+      assert.deepEqual(assets.map((asset) => asset.name).sort(), [checksumsName, bundleName]);
+      posts.push('publish-draft');
+      releases[0] = { ...releases[0], draft: false, published_at: release.published_at };
+      if (deployed.lostPublish) throw new Error('publish response lost');
+      return ok(releases[0]);
     }
     assert.equal(init.method, 'GET');
     if (path.startsWith('contents/.github?ref=')) {
@@ -254,15 +344,48 @@ function fixture(options = {}) {
       ]);
     }
     switch (path) {
+      case 'actions/artifacts/72':
+        return deployed.denyRead ? { ok: false, status: 403 } : ok(deployed.artifact);
+      case 'actions/workflows/quickstart.yml':
+        return ok({ id: 73, path: '.github/workflows/quickstart.yml' });
+      case 'actions/runs/74':
+        return ok(deployed.run);
+      case 'releases/71/assets?per_page=3':
+        return ok(assets);
       case 'commits/' + sha:
         return ok({ sha, parents: [{ sha: before }], commit: { tree: { sha: liveTree } } });
+      case 'commits/' + before:
+        return ok({ sha: before, commit: { tree: { sha: candidateTree } } });
+      case 'commits/' + tag:
+        return ok({ sha: candidate });
+      case 'compare/' + candidate + '...' + sha:
+        return ok({ merge_base_commit: { sha: options.backMergeMissingTag ? head : candidate } });
       case 'commits/' + candidate:
         assert.ok(evalData);
         return ok({ sha: candidate, commit: { tree: { sha: candidateTree } } });
       case 'git/trees/' + liveTree + '?recursive=1':
-        return ok(evalData.getTree(liveTree, sha));
+        return evalData
+          ? ok(evalData.getTree(liveTree, sha))
+          : ok({
+              sha: liveTree,
+              truncated: false,
+              tree: [
+                {
+                  path: 'src/cli.mts',
+                  type: 'blob',
+                  mode: '100644',
+                  sha: options.branchDrift ? head : candidate
+                }
+              ]
+            });
       case 'git/trees/' + candidateTree + '?recursive=1':
-        return ok(evalData.getTree(candidateTree, candidate));
+        return evalData
+          ? ok(evalData.getTree(candidateTree, candidate))
+          : ok({
+              sha: candidateTree,
+              truncated: Boolean(options.branchTruncated),
+              tree: [{ path: 'src/cli.mts', type: 'blob', mode: '100644', sha: candidate }]
+            });
       case 'commits/' + sha + '/pulls':
         return ok(options.direct ? [] : [{ merge_commit_sha: sha, number: 99 }]);
       case 'pulls/99':
@@ -273,6 +396,7 @@ function fixture(options = {}) {
           version: '1.1.18',
           notes,
           ...(evalData ? { evalGate: evalData.evalGate } : {}),
+          ...(branch !== 'main' ? { candidateSha: before } : {}),
           ...options.intent
         });
       case 'contents/' + planPath + '?ref=' + before:
@@ -311,13 +435,14 @@ function fixture(options = {}) {
             ...(options.eval.changedLock ? { 'node_modules/changed': { version: '1.0.0' } } : {})
           }
         });
-      case 'git/ref/heads/main':
+      case 'git/ref/heads/' + branch:
         return ok({ object: { sha: ++reads === options.moved ? head : sha } });
       case 'git/ref/tags/' + tag:
         return ref ? ok({ ref: 'refs/tags/' + tag, object: ref }) : { ok: false, status: 404 };
       case 'git/tags/' + head:
         return ok({ object: { type: 'commit', sha } });
       case 'releases?per_page=100&page=1':
+        if (deployed?.listDraft && releases[0]?.draft) return ok(deployed.listDraft(releases));
         return ok(releases);
       case 'releases/latest':
         return ok({ tag_name: options.latest ?? 'v1.1.17' });
@@ -332,6 +457,7 @@ function fixture(options = {}) {
     const process = {
       env: {
         GITHUB_SHA: sha,
+        GITHUB_REF: 'refs/heads/' + branch,
         BEFORE: before,
         GITHUB_TOKEN: 'fake',
         GITHUB_REPOSITORY: repo,
@@ -351,14 +477,25 @@ function fixture(options = {}) {
         createHash,
         isDeepStrictEqual,
         console: { log() {} },
+        setTimeout(resolve, ms) {
+          waits.push(ms);
+          resolve();
+        },
         AbortSignal,
-        Buffer
+        Buffer,
+        URL,
+        execFileSync,
+        mkdtempSync,
+        rmSync,
+        writeFileSync,
+        tmpdir,
+        join
       });
     } catch (error) {
       if (error !== stop) throw error;
     }
   };
-  return { posts, requests, run };
+  return { posts, waits, requests, run, assets, currentRelease: () => releases[0] };
 }
 
 test('fixed repository can publish under either approved canonical slug', async () => {
@@ -500,7 +637,7 @@ test('publish once with verbatim notes, reconcile lost acknowledgements, never r
 test('tag rules, main advancing mid-write and unknown publication stop without blind retry', async () => {
   for (const [options, pattern] of [
     [{ denied: 'git/refs' }, /HTTP 403/],
-    [{ moved: 2 }, /Superseded main; review partial tag .* manually/],
+    [{ moved: 2 }, /Superseded release branch; review partial tag .* manually/],
     [{ unknown: true, noCommit: true }, /lost response/]
   ]) {
     const f = fixture(options);
@@ -612,4 +749,303 @@ test('invalid opt-in cannot be mistaken for legacy, and recovery cannot drop an 
   });
   await assert.rejects(f.run(), /Do not remove the Eval gate/);
   assert.deepEqual(f.posts, []);
+});
+
+test('isolated release publishes only the Stage-tested first parent with unchanged files', async () => {
+  const base = { branch: 'release/1.1.18', oldVersion: '1.1.18' };
+  const passed = fixture(base);
+  await passed.run();
+  assert.deepEqual(passed.posts, ['git/refs', 'releases']);
+  for (const options of [
+    { intent: { candidateSha: candidate } },
+    { branch: 'release/1.1.19' },
+    { branchDrift: true },
+    { branchReadmeDrift: true },
+    { branchTruncated: true },
+    { moved: 1 },
+    { workflowChange: true },
+    { oldVersion: '1.1.17' }
+  ]) {
+    const f = fixture({ ...base, ...options });
+    await assert.rejects(f.run());
+    assert.deepEqual(f.posts, []);
+  }
+});
+
+test('main back-merge never republishes a release and requires its published tag as an ancestor', async () => {
+  const base = { intent: { candidateSha: before }, releases: [release], workflowChange: true };
+  const valid = fixture(base);
+  await valid.run();
+  assert.deepEqual(valid.posts, []);
+  for (const options of [
+    { backMergeMissingTag: true },
+    { releases: [{ ...release, draft: true }] }
+  ]) {
+    const f = fixture({ ...base, ...options });
+    await assert.rejects(f.run());
+    assert.deepEqual(f.posts, []);
+  }
+});
+
+const bundleName = 'fundlix-linux-x64.tar.gz';
+const checksumsName = 'SHA256SUMS';
+const candidateBlobUrl = 'https://resultsreceiver.blob.core.windows.net/fixture/exact';
+const mockAsset = (name, bytes, fields) => ({
+  name,
+  state: 'uploaded',
+  digest: 'sha256:' + digest(bytes),
+  size: bytes.length,
+  ...fields
+});
+
+function deploymentFixture(options = {}) {
+  const stableBranch = 'release/1.1.18';
+  // A provider-free gzip fixture, never executed or expanded by the publisher.
+  const archive = gzipSync(Buffer.from('synthetic candidate archive'));
+  const sha256 = digest(archive);
+  const checksum = Buffer.from(sha256 + '  ' + bundleName + '\n');
+  const files = new Map([
+    [bundleName, options.changedBundle ? gzipSync(Buffer.from('different bytes')) : archive],
+    [checksumsName, options.badChecksum ? Buffer.from('wrong checksum\n') : checksum]
+  ]);
+  const dir = mkdtempSync(join(tmpdir(), 'fundlix-publisher-test-'));
+  let zip;
+  try {
+    for (const [name, bytes] of files) writeFileSync(join(dir, name), bytes);
+    const inputs = [...files.keys()];
+    if (options.extraEntry) {
+      writeFileSync(join(dir, 'unexpected.txt'), options.extraEntry);
+      inputs.push('unexpected.txt');
+    }
+    execFileSync('zip', ['-q', '-0', 'candidate.zip', ...inputs], { cwd: dir });
+    zip = readFileSync(join(dir, 'candidate.zip'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  const artifact = {
+    id: 72,
+    name: 'fundlix-release-linux-x64-' + before,
+    expired: false,
+    size_in_bytes: zip.length,
+    digest: 'sha256:' + digest(zip),
+    workflow_run: {
+      id: 74,
+      repository_id: repositoryId,
+      head_repository_id: repositoryId,
+      head_branch: stableBranch,
+      head_sha: before
+    },
+    ...options.artifact
+  };
+  const run = {
+    id: 74,
+    workflow_id: 73,
+    event: 'push',
+    status: 'completed',
+    conclusion: 'success',
+    repository: { id: repositoryId },
+    head_repository: { id: repositoryId },
+    head_branch: stableBranch,
+    head_sha: before,
+    ...options.run
+  };
+  return {
+    branch: stableBranch,
+    oldVersion: '1.1.18',
+    intent: { deploymentAsset: { artifactId: 72, sha256 } },
+    deployment: { ...options, files, zip, artifact, run }
+  };
+}
+
+test('promote one verified Stage ZIP with byte-identical release assets', async () => {
+  const options = deploymentFixture({ lostAsset: bundleName, lostPublish: true });
+  const f = fixture(options);
+  await f.run();
+  assert.deepEqual(f.posts, [
+    'git/refs',
+    'releases',
+    'asset:' + bundleName,
+    'asset:' + checksumsName,
+    'publish-draft'
+  ]);
+  assert.equal(f.currentRelease().draft, false);
+  assert.deepEqual(
+    f.assets,
+    [...options.deployment.files].map(([name, bytes]) => mockAsset(name, bytes))
+  );
+  const stable = fixture({
+    ...options,
+    tag: { type: 'commit', sha },
+    releases: [f.currentRelease()],
+    deployment: { ...options.deployment, assets: f.assets, denyRead: true }
+  });
+  await stable.run();
+  assert.deepEqual(stable.posts, []);
+  assert.ok(stable.requests.every((url) => !url.includes('/actions/')));
+  const backMerge = fixture({
+    ...options,
+    branch: 'main',
+    intent: { ...options.intent, candidateSha: before },
+    releases: [f.currentRelease()],
+    deployment: { ...options.deployment, assets: f.assets, denyRead: true }
+  });
+  await backMerge.run();
+  assert.deepEqual(backMerge.posts, []);
+  assert.ok(backMerge.requests.every((url) => !url.includes('/actions/')));
+});
+
+test('a newly created draft can lag in the release list without repeating any write', async () => {
+  for (const unknown of [false, true]) {
+    let missing = 3;
+    const f = fixture({
+      ...deploymentFixture({ listDraft: (rows) => (missing-- > 0 ? [] : rows) }),
+      unknown
+    });
+    await f.run();
+    assert.deepEqual(f.waits, [1000, 2000, 4000]);
+    assert.deepEqual(f.posts, [
+      'git/refs',
+      'releases',
+      'asset:' + bundleName,
+      'asset:' + checksumsName,
+      'publish-draft'
+    ]);
+    assert.equal(f.currentRelease().draft, false);
+  }
+});
+
+test('a missing draft exhausts bounded reads and leaves the single write untouched', async () => {
+  let lists = 0;
+  const f = fixture(deploymentFixture({ listDraft: () => (++lists, []) }));
+  await assert.rejects(f.run(), /Draft not visible after creation/);
+  assert.equal(lists, 4);
+  assert.deepEqual(f.waits, [1000, 2000, 4000]);
+  assert.deepEqual(f.posts, ['git/refs', 'releases']);
+});
+
+test('a visible conflicting or ambiguous draft is never retried, repaired or published', async () => {
+  for (const [listDraft, expected] of [
+    [(rows) => [{ ...rows[0], body: 'different' }], /Existing draft differs/],
+    [(rows) => [{ ...rows[0], name: 'different' }], /Existing draft differs/],
+    [(rows) => [{ ...rows[0], id: null }], /Existing draft differs/],
+    [(rows) => [{ ...rows[0], prerelease: true }], /Existing draft differs/],
+    [(rows) => [{ ...rows[0], draft: false }], /Existing draft differs/],
+    [(rows) => [...rows, { ...rows[0], id: 72 }], /Ambiguous existing releases/]
+  ]) {
+    const f = fixture(deploymentFixture({ listDraft }));
+    await assert.rejects(f.run(), expected);
+    assert.deepEqual(f.waits, []);
+    assert.deepEqual(f.posts, ['git/refs', 'releases']);
+  }
+});
+
+test('a read error or conflict after a missing list entry stops all further retries', async () => {
+  for (const unavailable of [true, false]) {
+    let lists = 0;
+    const f = fixture(
+      deploymentFixture({
+        listDraft(rows) {
+          if (++lists === 1) return [];
+          if (unavailable) throw Error('list unavailable');
+          return [{ ...rows[0], body: 'different' }];
+        }
+      })
+    );
+    await assert.rejects(f.run(), unavailable ? /list unavailable/ : /Existing draft differs/);
+    assert.equal(lists, 2);
+    assert.deepEqual(f.waits, [1000]);
+    assert.deepEqual(f.posts, ['git/refs', 'releases']);
+  }
+});
+
+test('a draft disappearing after initial confirmation stops before any upload', async () => {
+  let lists = 0;
+  const f = fixture(deploymentFixture({ listDraft: (rows) => (++lists === 1 ? rows : []) }));
+  await assert.rejects(f.run(), /draft/i);
+  assert.equal(lists, 2);
+  assert.deepEqual(f.waits, []);
+  assert.deepEqual(f.posts, ['git/refs', 'releases']);
+});
+
+test('resume missing draft assets without overwriting conflicting assets', async () => {
+  const options = deploymentFixture({ denyAsset: checksumsName });
+  const f = fixture(options);
+  await assert.rejects(f.run(), /upload failed: HTTP 403/);
+  assert.equal(f.currentRelease().draft, true);
+  assert.deepEqual(
+    f.assets.map((asset) => asset.name),
+    [bundleName]
+  );
+  assert.ok(!f.posts.includes('publish-draft'));
+  const resume = {
+    ...options,
+    tag: { type: 'commit', sha },
+    releases: [f.currentRelease()],
+    deployment: { ...options.deployment, denyAsset: undefined }
+  };
+  const recovered = fixture({
+    ...resume,
+    deployment: { ...resume.deployment, assets: f.assets }
+  });
+  await recovered.run();
+  assert.deepEqual(recovered.posts, ['asset:' + checksumsName, 'publish-draft']);
+  const conflict = fixture({
+    ...resume,
+    deployment: {
+      ...resume.deployment,
+      assets: [mockAsset(bundleName, Buffer.from('another bundle'))]
+    }
+  });
+  await assert.rejects(conflict.run(), /never overwrite/);
+  assert.deepEqual(conflict.posts, []);
+});
+
+test('unapproved or invalid artifact input causes zero writes', async () => {
+  const variants = [
+    [{ denyRead: true }, /HTTP 403/],
+    [{ artifact: { expired: true } }, /Not the approved candidate artifact/],
+    [{ run: { workflow_id: 75 } }, /successful Stage packaging/],
+    [{ run: { event: 'pull_request' } }, /successful Stage packaging/],
+    [{ run: { head_sha: candidate } }, /successful Stage packaging/],
+    [
+      { redirect: 'https://not-github.example.invalid/fixture' },
+      /Unexpected candidate download host/
+    ],
+    [{ artifact: { size_in_bytes: 1 } }, /byte bound/],
+    [{ artifact: { digest: 'sha256:' + 'a'.repeat(64) } }, /ZIP digest mismatch/],
+    [{ extraEntry: 'not part of this asset' }, /only the fixed bundle/],
+    [{ badChecksum: true }, /checksum differs from Stage/],
+    [{ changedBundle: true }, /bundle differs from Stage/]
+  ];
+  for (const [options, reason] of variants) {
+    const f = fixture(deploymentFixture(options));
+    await assert.rejects(f.run(), reason);
+    assert.deepEqual(f.posts, []);
+  }
+  const f = fixture({
+    ...deploymentFixture(),
+    intent: { deploymentAsset: { artifactId: '72', sha256: '0'.repeat(64) } }
+  });
+  await assert.rejects(f.run(), /Invalid deployment asset intent/);
+  assert.deepEqual(f.posts, []);
+});
+
+test('a stable release missing an approved asset is never mutated or back-merged', async () => {
+  const options = deploymentFixture();
+  const incomplete = {
+    ...options,
+    tag: { type: 'commit', sha },
+    releases: [{ ...release, id: 71 }],
+    deployment: { ...options.deployment, denyRead: true }
+  };
+  const failed = fixture(incomplete);
+  await assert.rejects(failed.run(), /Release assets are incomplete/);
+  assert.deepEqual(failed.posts, []);
+  const backMerge = fixture({
+    ...incomplete,
+    branch: 'main',
+    intent: { ...incomplete.intent, candidateSha: before }
+  });
+  await assert.rejects(backMerge.run(), /Release assets are incomplete/);
+  assert.deepEqual(backMerge.posts, []);
 });

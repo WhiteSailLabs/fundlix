@@ -44,6 +44,25 @@ state stay outside the release directory.
    snapshot and recovery plan; do not start an older process against a newer
    schema unless its compatibility was checked.
 
+### Obtain a candidate archive without rebuilding it on a server
+
+A source change on `release/<version>` runs **Clean Agent and Workspace Quickstart**
+for that candidate commit. A maintainer can rerun the same branch workflow
+manually if needed before qualification. The existing Linux x64 / Node
+26.15.1 lane builds and tests one distribution. Its Actions artifact
+`fundlix-release-linux-x64-<commit>` contains only
+`fundlix-linux-x64.tar.gz` and `SHA256SUMS`. The tarball is the unchanged
+output of the reviewed builder, not a second build. Record the run/artifact
+IDs and check the tarball digest against the checksum; the Actions ZIP
+digest is a different value. Stage should consume this exact archive.
+
+This candidate artifact is not a public Release download and does not
+automatically deploy or authorize publication. Promote those exact bytes,
+not a fresh build of the official tag; the tag may add release metadata
+to the tested commit. Do not point external users to a curl install until
+both files are present under the official release's Assets and a fresh
+download verifies the same tarball digest.
+
 ## Fresh-host recovery
 
 - Restore infrastructure from pinned templates: OS/architecture, Node,
@@ -116,6 +135,12 @@ the latter only after an operator verifies the key belongs to the intended free
 tier project; do not infer it from the presence of a key. Include a negative
 startup check with the attestation missing and a positive credential contract
 check on an isolated service without dispatching a live request.
+
+Check the Node binary used by both service revisions and the receipts for both
+artifacts before promotion. The release and rollback pin is **26.15.1**. If the
+previous artifact or service unit requires an older runtime, stop and qualify a
+compatible fallback on the pinned version first. After each restart verify the
+running version privately and reopen the saved report against its original digest.
 
 Before promotion save the old resolved `current` symlink, expected digest,
 config revision and health command. Flip the symlink with a rename on the same
