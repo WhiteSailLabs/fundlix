@@ -135,6 +135,7 @@ check_workspace_startup() {
 }
 if [[ "$mode" == qualify ]]; then check_workspace_startup missing-daily-schema; fi
 admin_psql -d "$database" -v runtime_role="$role" -f - < scripts/deploy/postgres-daily-watch.sql
+admin_psql -d "$database" -v runtime_role="$role" -f - < scripts/deploy/postgres-daily-scheduled-grant.sql
 admin_psql -d "$database" -v runtime_role="$role" -f - < scripts/deploy/postgres-research-follow-ups.sql
 admin_psql -d "$database" -v runtime_role="$role" -f - < scripts/deploy/postgres-request-usage.sql
 admin_psql -d "$database" -v runtime_role="$role" -f - < scripts/deploy/postgres-answer-feedback.sql
