@@ -1,5 +1,5 @@
-// One narrowly scoped Owner Web read route. The model can choose a date only.
-// The official Data SDK owns the fixed New York Fed URL and response decoder.
+// Keep the original SOFR-only permission and tool definitions for existing Runs.
+import { SOURCES_PROFILE, catalog, readSource, slots, validateRead } from './owner-sources.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { isSofrDate as validDate, expectedSofrSource } from './public-sofr-profile.mjs';
 
@@ -158,10 +158,31 @@ function assertSdkResult(result, requestedOn) {
   }
 }
 
-/** Return opaque Web-mount scope. It creates no client and performs no I/O. */
-export function ownerDataAuthority({ projectId, configSha256, signal, fetchImpl } = {}) {
+/**
+ * Return opaque Web-mount scope without I/O.
+ * @param {{projectId?: string,configSha256?: string,signal?:AbortSignal,fetchImpl?: typeof fetch,profile?:string,keys?:Record<string,string>}} [options]
+ */
+export function ownerDataAuthority({
+  projectId,
+  configSha256,
+  signal,
+  fetchImpl,
+  profile = 'fundlix-public-sofr@1',
+  keys = {}
+} = {}) {
   if (
     !validProjectId(projectId) ||
+    !['fundlix-public-sofr@1', SOURCES_PROFILE].includes(profile) ||
+    !keys ||
+    typeof keys !== 'object' ||
+    Array.isArray(keys) ||
+    Object.entries(keys).some(
+      ([name, value]) =>
+        !slots.includes(name) ||
+        typeof value !== 'string' ||
+        !/^[ -~]{1,1024}$/.test(value) ||
+        value.trim() !== value
+    ) ||
     !validDigest(configSha256) ||
     (signal !== undefined && typeof signal?.throwIfAborted !== 'function') ||
     (fetchImpl !== undefined && typeof fetchImpl !== 'function')
@@ -169,7 +190,17 @@ export function ownerDataAuthority({ projectId, configSha256, signal, fetchImpl 
     fail('OWNER_DATA_AUTHORITY_INVALID');
   signalAbort(signal);
   const authority = Object.freeze({});
-  authorities.set(authority, { projectId, configSha256, signal, fetchImpl, queried: new Set() });
+  authorities.set(authority, {
+    projectId,
+    configSha256,
+    signal,
+    fetchImpl,
+    profile,
+    keys: Object.freeze({ ...keys }),
+    queried: new Set(),
+    requests: new Map(),
+    active: 0
+  });
   return authority;
 }
 
@@ -238,8 +269,17 @@ function bindOwnerSofr(authority, { projectId, configSha256, runId, signal } = {
   };
 }
 
-/** Return the three data tools only when this exact Owner Project binding matches. */
-export function ownerDataExtensions(authority, { projectId, configSha256, runId, signal } = {}) {
+/**
+ * @param {object|undefined} authority
+ * @param {{projectId?:string,configSha256?:string,runId?:string,signal?:AbortSignal,profile?:string}} [scope]
+ */
+export function ownerDataExtensions(
+  authority,
+  { projectId, configSha256, runId, signal, profile = 'fundlix-public-sofr@1' } = {}
+) {
+  if (profile === SOURCES_PROFILE)
+    return sourceTools(authority, { projectId, configSha256, runId, signal });
+  if (profile !== 'fundlix-public-sofr@1') fail('OWNER_DATA_SCOPE');
   // Planning and cold readback need the same schema as dispatch. Only the
   // authenticated mount supplies live authority. Planning cannot read data.
   const read =
@@ -299,6 +339,114 @@ export function ownerDataExtensions(authority, { projectId, configSha256, runId,
       if (selected !== handle) fail('OWNER_DATA_UNKNOWN_HANDLE');
       if (!read) fail('OWNER_DATA_AUTHORITY_REQUIRED');
       return { ...(await read(on, context)), handle };
+    }
+  );
+  return [search, describe, query];
+}
+
+export function ownerCatalog(authority, projectId, configSha256) {
+  if (!authority) return undefined;
+  const state = checkBinding(authority, projectId, configSha256);
+  return state.profile === SOURCES_PROFILE ? catalog(state.keys) : undefined;
+}
+async function boundedRead(state, args, signal, privateView) {
+  if (state.active >= 4) fail('OWNER_DATA_BUSY');
+  state.active++;
+  try {
+    return await readSource(
+      state,
+      args,
+      combinedSignal(state.signal, signal, AbortSignal.timeout(45000)),
+      privateView
+    );
+  } finally {
+    state.active--;
+  }
+}
+export function ownerDirectRead(authority, { projectId, configSha256, signal }, args) {
+  const state = checkBinding(authority, projectId, configSha256);
+  if (state.profile !== SOURCES_PROFILE) fail('OWNER_DATA_SCOPE');
+  return boundedRead(state, args, signal, true);
+}
+function sourceTools(authority, { projectId, configSha256, runId, signal }) {
+  const current = () => {
+    const state = checkBinding(authority, projectId, configSha256);
+    signalAbort(signal);
+    if (state.profile !== SOURCES_PROFILE || !validRunId(runId)) fail('OWNER_DATA_SCOPE');
+    return state;
+  };
+  if (authority !== undefined) current();
+  const entries = () => catalog(current().keys);
+  const handle = { type: 'string', minLength: 1, maxLength: 64 };
+  const date = { type: 'string', format: 'date' };
+  const text = { type: 'string', maxLength: 128 };
+  const search = extension(
+    'search_data',
+    'Search the authorized Fundlix Data catalog. Empty text lists all sources. Owner-only observations are available directly to the signed-in user.',
+    { text, offset: { type: 'integer' } },
+    ['text'],
+    ({ text, offset = 0 }) => {
+      const term = text.trim().toLowerCase();
+      return {
+        items: entries()
+          .filter((item) =>
+            [item.handle, item.title, item.symbol, item.basis].some((v) =>
+              v?.toLowerCase().includes(term)
+            )
+          )
+          .slice(offset),
+        next: null
+      };
+    }
+  );
+  const describe = extension(
+    'describe_data',
+    'Inspect source, unit, basis, delivery and supported symbol before a read.',
+    { handle },
+    ['handle'],
+    ({ handle }) =>
+      entries().find((row) => row.handle === handle) ?? fail('OWNER_DATA_UNKNOWN_HANDLE')
+  );
+  const query = extension(
+    'query_data',
+    'Read an exact YYYY-MM-DD observation. For CPI use the first day of the month, SEC uses the AAPL fiscal period end. Wind requires symbol and allows from for up to 31 days. FRED allows vintage. Owner-only sources require the private Web panel.',
+    { handle, on: date, symbol: text, from: date, vintage: date },
+    ['handle', 'on'],
+    async (args, context = {}) => {
+      const state = current();
+      signalAbort(context.signal);
+      const callId = context.callId;
+      if (typeof callId !== 'string' || !/^call_[A-Za-z0-9_-]{1,128}$/.test(callId))
+        fail('OWNER_DATA_CALL_ID_REQUIRED');
+      const source = entries().find((row) => row.handle === args.handle);
+      if (!source) fail('OWNER_DATA_UNKNOWN_HANDLE');
+      if (source.delivery === 'owner-only')
+        return { ...source, status: 'owner-view-required', view: '选工具 → Fundlix Data 直接查询' };
+      validateRead(args, entries());
+      const reads = state.requests.get(runId) ?? new Set();
+      const id = JSON.stringify(args, Object.keys(args).sort());
+      if (reads.has(id) || reads.size >= 16) fail('OWNER_DATA_BUDGET');
+      reads.add(id);
+      state.requests.set(runId, reads);
+      const result = await boundedRead(state, args, combinedSignal(signal, context.signal), false);
+      current();
+      signalAbort(context.signal);
+      if (args.handle === CONNECTION) {
+        assertSdkResult(
+          Object.fromEntries(
+            Object.entries(result).filter(
+              ([key]) => !['title', 'handle', 'delivery', 'basis', 'request'].includes(key)
+            )
+          ),
+          args.on
+        );
+        result.source = {
+          provider: 'Federal Reserve Bank of New York',
+          reference: result.source,
+          identityEvidence: 'verified-response'
+        };
+      }
+      return { ...result, callId, runId };
     }
   );
   return [search, describe, query];

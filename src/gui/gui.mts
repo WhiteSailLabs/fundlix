@@ -40,6 +40,7 @@ type Workspace = {
   turnPagination?: boolean;
   capabilities: string[];
   reasoningEffort?: { status: string; options: string[] };
+  dataSources?: { handle: string; title: string; unit: string; basis: string; symbol?: string }[];
   toolCatalog?: {
     skills: { id: string; label: string }[];
     tools: { label: string; note: string }[];
@@ -431,7 +432,167 @@ function selectedTurnSkill(): Pick<Draft, 'chartSkill' | 'skillId'> {
     return { chartSkill: value, ...(activeWorkspace().toolCatalog ? { skillId: 'auto' } : {}) };
   return activeWorkspace().toolCatalog ? { skillId: value || 'auto' } : {};
 }
+function configureDataPanel() {
+  const section = byId('owner-direct-data');
+  section.hidden = true;
+  section.replaceChildren();
+  const { dataSources, usageScope } = activeWorkspace();
+  if (!dataSources?.length || !usageScope) return;
+  section.hidden = false;
+  const select = make('select');
+  select.setAttribute('aria-label', '数据来源');
+  for (const source of dataSources) {
+    const option = make('option', source.title);
+    option.value = source.handle;
+    select.append(option);
+  }
+  select.value = dataSources[0].handle;
+  const fields = make('div');
+  const note = make('small');
+  const result = make('div');
+  result.setAttribute('role', 'status');
+  const submit = make('button', '查询');
+  submit.type = 'button';
+  const clear = make('button', '清除结果', 'secondary');
+  clear.type = 'button';
+  let revision = 0;
+  const reset = () => {
+    revision++;
+    result.replaceChildren();
+  };
+  clear.onclick = reset;
+  function configure() {
+    reset();
+    const source = dataSources!.find((item) => item.handle === select.value)!;
+    fields.replaceChildren();
+    note.textContent =
+      source.unit + ' · ' + source.basis + '。仅本人查看，结果不发给模型，不写入会话。';
+    const add = (key: string, label: string, type = 'text') => {
+      const input = make('input');
+      input.type = type;
+      input.dataset.field = key;
+      input.autocomplete = 'off';
+      const row = make('label', label);
+      row.append(input);
+      fields.append(row);
+      input.oninput = reset;
+      input.onkeydown = (event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          submit.click();
+        }
+      };
+    };
+    if (source.symbol) add('symbol', source.symbol);
+    if (select.value === 'hithink-nav') add('shareClass', '份额类别，例如 A');
+    if (['wind-close', 'hithink-close'].includes(select.value))
+      add('from', '起始日（可选，最多 31 天）', 'date');
+    if (select.value === 'bls-cpi-u') add('on', '观察月份', 'month');
+    else
+      add(
+        'on',
+        select.value === 'hithink-holdings'
+          ? '披露截止日'
+          : select.value === 'sec-aapl'
+            ? '财年截止日'
+            : select.value === 'hithink-nav'
+              ? '净值日（近一个月）'
+              : '查询日期',
+        'date'
+      );
+    if (select.value === 'fred-dgs10') add('vintage', '数据版本日期（可选）', 'date');
+    if (select.value === 'hithink-holdings') {
+      add('periodEnd', '历史持仓报告期末（以下三项可一起留空）', 'date');
+      add('asset', '历史资产类别 stock 或 bond');
+      add('reportType', '历史报告类型代码');
+    }
+  }
+  select.onchange = configure;
+  submit.onclick = async () => {
+    if (submit.disabled) return;
+    reset();
+    const view = revision;
+    const args: Record<string, string> = { handle: select.value };
+    for (const input of Array.from(fields.querySelectorAll('input'))) {
+      const key = input.dataset.field!;
+      if (input.value.trim())
+        args[key] = ['symbol', 'shareClass'].includes(key)
+          ? input.value.trim().toUpperCase()
+          : input.value.trim();
+    }
+    if (select.value === 'bls-cpi-u' && args.on?.length === 7) args.on += '-01';
+    submit.disabled = true;
+    result.textContent = '正在查询…';
+    try {
+      const value = await api<Record<string, unknown>>(
+        '/api/owner/data/query',
+        args,
+        50000,
+        usageScope
+      );
+      if (view !== revision) return;
+      const labels: Record<string, string> = {
+        available: '已取得数据',
+        match: '两个渠道一致',
+        missing: '指定日期无数据',
+        forbidden: '上游未授权',
+        'not-yet-disclosed': '截至该日尚无可用披露',
+        'rate-limited': '上游限流',
+        unavailable: '上游暂不可用',
+        incomplete: '部分渠道缺失',
+        conflict: '渠道结果不一致',
+        'not-reported': '未公布',
+        'invalid-response': '上游返回未通过校验'
+      };
+      const status = String(value.status);
+      result.append(make('strong', labels[status] ?? status));
+      if (value.value != null)
+        result.append(make('p', String(value.value) + ' ' + String(value.unit)));
+      if (
+        Array.isArray(value.rows) ||
+        Array.isArray(value.observations) ||
+        Array.isArray(value.holdings) ||
+        Array.isArray(value.sources)
+      ) {
+        const lines = (value.rows ??
+          value.observations ??
+          value.holdings ??
+          value.sources) as Record<string, unknown>[];
+        for (const line of lines)
+          result.append(
+            make(
+              'p',
+              [
+                line.security ?? line.date ?? line.observedOn ?? line.series,
+                line.close ??
+                  line.value ??
+                  (line.weightPercent != null ? line.weightPercent + '%' : (line.status ?? '缺失'))
+              ].join(' · ')
+            )
+          );
+      }
+      const detail = make('details');
+      detail.append(
+        make('summary', '来源、日期与口径'),
+        make('pre', JSON.stringify(value, null, 2))
+      );
+      result.append(detail);
+    } catch (error) {
+      if (view === revision)
+        result.textContent =
+          error instanceof Error && error.message === 'OWNER_DATA_INVALID_QUERY'
+            ? '请检查日期、代码和所选数据源的参数。'
+            : '未能查询，请检查登录状态和数据源权限。';
+    } finally {
+      submit.disabled = false;
+    }
+  };
+  section.append(make('h3', 'Fundlix Data 直接查询'), select, note, fields, submit, clear, result);
+  configure();
+}
+
 function configureToolCatalog() {
+  configureDataPanel();
   const catalog = activeWorkspace().toolCatalog;
   const field = byId('chart-skill');
   const supportsChart = activeWorkspace().capabilities.includes('financial-chart-skill');

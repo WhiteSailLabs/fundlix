@@ -7,6 +7,7 @@ import { configuredProjectPostgresUrl } from '../research-project/persistence.mt
 import { inspectResearchProject } from '../research-project/project.mts';
 import { safeDirectory } from '../storage/files.mts';
 import { fail, privateRead } from './auth-engine.mts';
+import { slots, SOURCES_PROFILE } from '../data/owner-sources.mjs';
 import { ownerDataAuthority } from '../data/owner-readonly.mjs';
 import { openPostgresBetterAuth, type PostgresAccountDatabaseOptions } from './postgres.mts';
 import {
@@ -24,7 +25,7 @@ type LiveOwner = Readonly<{
   liveConfigFile: string;
 }>;
 type OwnerData = Readonly<{
-  profile: 'fundlix-public-sofr@1';
+  profile: 'fundlix-public-sofr@1' | 'fundlix-owner-sources@1';
   environment: 'stage' | 'production';
   projectId: string;
   configSha256: string;
@@ -100,7 +101,7 @@ function parse(value: unknown): PostgresAccountSiteOptions {
       !ownerOpenAI ||
       !isObject(data) ||
       Object.keys(data).sort().join(',') !== 'configSha256,environment,profile,projectId' ||
-      data.profile !== 'fundlix-public-sofr@1' ||
+      (data.profile !== 'fundlix-public-sofr@1' && data.profile !== SOURCES_PROFILE) ||
       (data.environment !== 'stage' && data.environment !== 'production') ||
       data.environment !== ownerOpenAI.environment ||
       typeof data.projectId !== 'string' ||
@@ -112,7 +113,7 @@ function parse(value: unknown): PostgresAccountSiteOptions {
     )
       fail('ACCOUNT_OWNER_DATA_CONFIG');
     ownerData = {
-      profile: 'fundlix-public-sofr@1',
+      profile: data.profile,
       environment: data.environment,
       projectId: data.projectId,
       configSha256: data.configSha256
@@ -208,12 +209,37 @@ async function existingOwnerOpenAIMount(
       dataRoute.environment !== route.environment)
   )
     fail('ACCOUNT_OWNER_DATA_PROJECT');
+  const keys: Record<string, string> = {};
+  if (dataRoute?.profile === SOURCES_PROFILE) {
+    const directory = await safeDirectory(process.env.CREDENTIALS_DIRECTORY!);
+    for (const slot of slots) {
+      try {
+        const value = (
+          await privateRead(
+            join(directory, 'fundlix-data-' + slot + '-' + route.environment + '.key'),
+            1024
+          )
+        ).replace(/\r?\n$/, '');
+        if (!value || value.trim() !== value || !/^[ -~]+$/.test(value))
+          fail('ACCOUNT_OWNER_DATA_CREDENTIAL');
+        keys[slot] = value;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT')
+          fail('ACCOUNT_OWNER_DATA_CREDENTIAL');
+      }
+    }
+  }
   return {
     liveConfig,
     env: Object.freeze({ ETF_OPENAI_API_KEY: key }),
     ...(dataRoute
       ? {
-          ownerDataAuthority: ownerDataAuthority({ projectId, configSha256: current.configSha256 })
+          ownerDataAuthority: ownerDataAuthority({
+            projectId,
+            configSha256: current.configSha256,
+            profile: dataRoute.profile,
+            keys
+          })
         }
       : {})
   };
