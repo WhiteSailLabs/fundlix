@@ -1897,6 +1897,7 @@ async function assemble(
     embeddingBackend,
     localEmbedding,
     ownerWebTransport,
+    dailyPublisherPass,
     ownerWindSettings,
     ownerSearchSettings,
     ownerWindFetch,
@@ -2963,6 +2964,10 @@ async function assemble(
       : config.limits;
     const options = {
       dailyBriefBudget: definition.dailyBriefBudget,
+      dailyPublisherPass:
+        dispatch && daily && definition.ownerEvidenceReadRevision === ORIGINAL_READ_OUTCOME
+          ? dailyPublisherPass
+          : undefined,
       question:
         originalQuestion +
         (config.researchDelivery === RESEARCH_DELIVERY ? RESEARCH_DELIVERY_GUIDANCE : ''),

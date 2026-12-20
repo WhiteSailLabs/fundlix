@@ -42,6 +42,11 @@ import {
   hasSuppliedChartData
 } from '../finance/chart/input.mts';
 import type { DueFollowUp } from '../schedule/follow-up-due.mts';
+import {
+  bindDailyPublisherPass,
+  type DailyPublisherPlan,
+  type DailyPublisherPass
+} from '../conversation/daily-publisher-recovery.mts';
 import { dailyBriefLabel, dailyWindowHours } from '../conversation/daily-context.mts';
 import {
   readDailyOfficialSnapshot,
@@ -278,6 +283,7 @@ type WorkspaceOptions = {
   // Only a trusted launcher's public, already acquired records. This never
   // adds a fetch path or takes source settings from a browser or Watch.
   dailyOfficialPublishers?: readonly OfficialBriefFeedRecord[];
+  dailyPublisherPlan?: DailyPublisherPlan;
   // Dedicated Worker composition only. Never read from a watch or an HTTP request.
   dailyBriefHarness?: WebSubmission['dailyBriefHarness'];
   // Trusted test launcher only. Never read this from a browser or infer it from a Key.
@@ -1308,7 +1314,8 @@ async function openWorkspace(
     attachedContext?: OwnerRecentContextGrant,
     memoryRecall?: Awaited<ReturnType<typeof bindOwnerMemoryRecall>>,
     confirmDailyOpenAI?: (binding: DailyOpenAIBinding, ordinal: number) => Promise<void>,
-    observeDailyTransport?: (fact: unknown) => void
+    observeDailyTransport?: (fact: unknown) => void,
+    dailyPublisherPass?: DailyPublisherPass
   ) {
     const key = workKey(conversationId, messageId);
     if (working.has(key)) return;
@@ -1339,6 +1346,7 @@ async function openWorkspace(
               goHealth,
               fetchImpl,
               ownerWebTransport,
+              dailyPublisherPass,
               ownerWindSettings,
               ownerSearchSettings,
               ownerWindFetch,
@@ -1726,6 +1734,25 @@ async function openWorkspace(
             return;
           }
         }
+        const dailyBrief =
+          dailyBriefSkill && (!labeledDailyBriefOnly || slot)
+            ? {
+                skill: dailyBriefSkill,
+                asOf: new Date((dailyClock ?? Date.now)()).toISOString(),
+                ...(slot && !trial && officialPublishers ? { officialPublishers } : {}),
+                windowHours:
+                  slot === '早报' ? morningHours : slot === '晚报' ? eveningHours : undefined
+              }
+            : undefined;
+        const dailyPublisherPass =
+          dailyBrief &&
+          slot &&
+          !trial &&
+          !dailyBriefHarness &&
+          connectivity.web === true &&
+          connectivity.evidenceReadOutcomes === true
+            ? bindDailyPublisherPass(options.dailyPublisherPlan, occurrence, dailyBrief)
+            : undefined;
         const turn = await submitWebTurn({
           projectDir,
           conversationId,
@@ -1740,16 +1767,7 @@ async function openWorkspace(
             ...(followUps?.length ? { followUps } : {})
           },
           dailyBriefHarness: slot ? dailyBriefHarness : undefined,
-          dailyBrief:
-            dailyBriefSkill && (!labeledDailyBriefOnly || slot)
-              ? {
-                  skill: dailyBriefSkill,
-                  asOf: new Date((dailyClock ?? Date.now)()).toISOString(),
-                  ...(slot && !trial && officialPublishers ? { officialPublishers } : {}),
-                  windowHours:
-                    slot === '早报' ? morningHours : slot === '晚报' ? eveningHours : undefined
-                }
-              : undefined,
+          dailyBrief,
           authorization: {
             providerApproved: true,
             dataApproved: true,
@@ -1794,7 +1812,8 @@ async function openWorkspace(
                   await requireCurrentDailyOpenAIApproval(projectDir, frozen, trialNow, ordinal);
                 }
               : undefined,
-            diagnostic?.observeTransport
+            diagnostic?.observeTransport,
+            dailyPublisherPass
           );
       } catch {
         await settleUnknown(runId);
