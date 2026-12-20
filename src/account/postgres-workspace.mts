@@ -108,11 +108,13 @@ function parse(value: unknown): PostgresAccountSiteOptions {
 export async function readPostgresAccountSiteConfig(
   path: string
 ): Promise<PostgresAccountSiteOptions> {
+  let value: unknown;
   try {
-    return parse(JSON.parse(await privateRead(path, 8192)));
+    value = JSON.parse(await privateRead(path, 8192));
   } catch {
     fail('ACCOUNT_PG_SITE_CONFIG');
   }
+  return parse(value);
 }
 
 async function existingOwnerOpenAIMount(route: LiveOwner, projectDir: string, projectId: string) {
