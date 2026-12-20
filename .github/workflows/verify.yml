@@ -33,6 +33,9 @@ jobs:
       - name: Check reviewed six-layer documentation
         if: matrix.index == 1
         run: npm run docs:check
+      - name: Check isolated release and rollback admission
+        if: matrix.index == 1
+        run: python3 -B -m unittest discover -s test -p deploy_rehearsal_test.py
       - name: Install locked dependencies without lifecycle scripts
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Check source formatting and lint

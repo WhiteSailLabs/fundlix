@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, writeFile, readFile, rm, symlink } from 'node:fs/promises';
+import fs from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { watch } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -269,6 +271,55 @@ test('PDF snapshot corruption and CAS symlinks are rejected on restoration', () 
     await assert.rejects(
       loadProjectSources({ projectDir, manifestSha256: first.manifestSha256 }),
       reason('PROJECT_SOURCE_UNSAFE_PATH')
+    );
+  }));
+
+// Finish a real hard-link publication between the descriptor and path checks.
+async function duringRead(path, change, run) {
+  const lstat = fs.lstat;
+  let triggered = false;
+  fs.lstat = async (target, options) => {
+    if (!triggered && target === path && options?.bigint) {
+      triggered = true;
+      await change();
+    }
+    return lstat(target, options);
+  };
+  syncBuiltinESMExports();
+  try {
+    const result = await run();
+    assert.ok(triggered);
+    return result;
+  } finally {
+    fs.lstat = lstat;
+    syncBuiltinESMExports();
+  }
+}
+
+test('a concurrent publisher may drop its temporary manifest link during verification', () =>
+  setup(async ({ projectDir, input }) => {
+    const path = await selected(input, 'same.md', 'Evidence');
+    const importAgain = () => importProjectSources({ projectDir, files: [path] });
+    const first = await importAgain();
+    const manifest = join(projectDir, 'sources', 'manifests', first.manifestSha256 + '.json');
+    const temp = manifest + '.tmp';
+    await fs.link(manifest, temp);
+    assert.deepEqual(await duringRead(manifest, () => fs.unlink(temp), importAgain), first);
+
+    // Replacing the inode is not link cleanup, even with identical bytes.
+    await fs.link(manifest, temp);
+    const replacement = await selected(input, 'copy.json', await readFile(manifest));
+    await assert.rejects(
+      duringRead(manifest, () => fs.rename(replacement, manifest), importAgain),
+      reason('PROJECT_SOURCE_CHANGED')
+    );
+    await fs.unlink(temp);
+
+    // The same metadata change on an untrusted input is still a changed source.
+    await fs.link(path, temp);
+    await assert.rejects(
+      duringRead(path, () => fs.unlink(temp), importAgain),
+      reason('PROJECT_SOURCE_CHANGED')
     );
   }));
 

@@ -1,3 +1,4 @@
+import { planningPanel } from './planning-panel.mts';
 import { privateHoldingIntent } from './portfolio-intent.mts';
 import type { AnswerReference } from '../conversation/answer-reference.mts';
 import type { EffortReceipt } from '../gui-host/progress.mts';
@@ -46,6 +47,7 @@ type Workspace = {
   liveNotice?: {
     freeform?: boolean;
     maxModelCallsPerRun?: number;
+    publicSofrDate?: string;
     connectivity?: {
       linkedPdf?: boolean;
       search?: boolean;
@@ -131,6 +133,7 @@ type ReadSourceReply = {
   conversationId?: string;
   projectId?: string;
   availability: string;
+  publicData?: { source: string; requestedOn: string; value: string | null; status: string };
   readSources?: {
     kind: string;
     id: string;
@@ -1271,6 +1274,15 @@ const liveMode = () => state.workspace?.mode === 'live-research';
 const ownerMode = () => liveMode() && state.workspace?.liveNotice?.freeform === true;
 function confirmLive(pdf: boolean, frozen = false) {
   const budget = activeWorkspace().liveNotice!.maxModelCallsPerRun;
+  const publicSofrDate = activeWorkspace().liveNotice!.publicSofrDate;
+  if (publicSofrDate)
+    return window.confirm(
+      '将向配置的模型发送本次问题，并读取纽约联储 ' +
+        publicSofrDate +
+        ' 的公开 SOFR。最多调用模型 ' +
+        budget +
+        ' 次，可能计费。请勿提交敏感信息。确定继续？'
+    );
   const material = frozen
     ? '已冻结的 PDF 和文本摘录'
     : pdf
@@ -1825,6 +1837,29 @@ function readSourcesContent(target: HTMLElement, value?: ReadSourceReply) {
     } as Record<string, string>
   )[value.availability];
   if (note) target.append(make('p', note, 'muted'));
+  const publicData = value.publicData;
+  if (publicData && /^\d{4}-\d{2}-\d{2}$/.test(publicData.requestedOn)) {
+    const date = publicData.requestedOn;
+    const official =
+      'https://markets.newyorkfed.org/api/rates/secured/sofr/search.json?startDate=' +
+      date +
+      '&endDate=' +
+      date;
+    if (publicData.source === official) {
+      const link = make('a', '纽约联储 · SOFR 原始数据');
+      link.href = official;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      target.append(link);
+      const available =
+        publicData.status === 'available' &&
+        typeof publicData.value === 'string' &&
+        /^-?\d+(?:\.\d+)?$/.test(publicData.value);
+      target.append(
+        make('p', date + (available ? '：' + publicData.value + '%' : '：未读到可用观测值。'))
+      );
+    }
+  }
   for (const source of Array.isArray(value.readSources) ? value.readSources : []) {
     const pdf =
       source?.kind === 'web-pdf-original-page' || source?.kind === 'web-pdf-original-cell@1';
@@ -2735,6 +2770,14 @@ async function load() {
   state.workspace = workspace;
   byId('saved-research-link').hidden = !workspace.capabilities.includes('owner-saved-research');
   const portfolioScope = workspace.usageScope;
+  document.getElementById('planning-link')?.remove();
+  if (portfolioScope && workspace.capabilities.includes('owner-planning')) {
+    const button = make('button', '财富与人生试算', 'secondary');
+    button.id = 'planning-link';
+    button.onclick = () =>
+      planningPanel((body) => api('/api/owner/planning', body, 15000, portfolioScope));
+    byId('owner-timeline-link').after(button);
+  }
   if (
     portfolioScope &&
     workspace.capabilities.includes('owner-household') &&
@@ -2790,6 +2833,14 @@ async function load() {
     configureToolCatalog();
     byId('source').required = false;
     byId('question').placeholder = '输入你的问题';
+  } else if (workspace.liveNotice?.publicSofrDate) {
+    const date = workspace.liveNotice.publicSofrDate;
+    byId('mode-badge').textContent = '真实模型 · SOFR 单日';
+    byId('mode-intro').textContent = '只支持纽约联储 ' + date + ' 的公开 SOFR。';
+    byId('mode-note').textContent = '不读取其他来源、历史会话或附件。每题单独确认，可能计费。';
+    byId('source-picker').hidden = true;
+    byId('source').required = false;
+    byId('question').placeholder = '纽约联储 ' + date + ' 的 SOFR 是多少？';
   } else if (liveMode()) {
     const badge = byId('mode-badge');
     badge.textContent = '真实模型 · 仅本机';

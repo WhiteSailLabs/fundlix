@@ -1,3 +1,8 @@
+import {
+  PROFILE as PUBLIC_SOFR_PROFILE,
+  publicSofrWebAuthority
+} from '../data/public-sofr-profile.mjs';
+import { planningExamples, planningPreview } from '../finance/planning/workbench.mts';
 import { household } from '../household/workspace.mts';
 import { workspacePanel } from '../portfolio-ledger/workspace-panel.mts';
 import { privateHoldingIntent } from '../gui/portfolio-intent.mts';
@@ -374,6 +379,7 @@ const assets = new Map([
   ['/home-recommendations.mjs', ['home-recommendations.mjs', 'text/javascript']],
   ['/owner-memory.mjs', ['owner-memory.mjs', 'text/javascript']],
   ['/markdown.mjs', ['markdown.mjs', 'text/javascript']],
+  ['/planning-panel.mjs', ['planning-panel.mjs', 'text/javascript']],
   ['/portfolio-intent.mjs', ['portfolio-intent.mjs', 'text/javascript']],
   ['/public-pdf-navigation.mjs', ['public-pdf-navigation.mjs', 'text/javascript']],
   ['/clarification.mjs', ['clarification.mjs', 'text/javascript']],
@@ -392,6 +398,14 @@ class RequestError extends Error {
     super(code);
     this.status = status;
   }
+}
+// RequestError messages are private to the host except for this startup refusal.
+export function disabledWorkerReason(error: unknown) {
+  return error instanceof RequestError &&
+    error.status === 400 &&
+    error.message === 'SCHEDULED_WORKER_NOT_CONFIGURED'
+    ? 'SCHEDULED_WORKER_NOT_CONFIGURED'
+    : null;
 }
 function reject(status: number, code: string): never {
   throw new RequestError(status, code);
@@ -550,18 +564,19 @@ async function guiProject(
     });
   }
   projectDir = await safeDirectory(projectDir);
-  const sources = freeform
-    ? []
-    : await Promise.all(
-        seedFiles.map(async ([name, title]) => {
-          const { manifestSha256, catalog } = await importProjectSources({
-            projectDir,
-            files: [fileURLToPath(new URL(name, uiRoot))]
-          });
-          if (!catalog) reject(500, 'GUI_FIXTURE_CATALOG_UNAVAILABLE');
-          return { id: manifestSha256, title, documentId: catalog.documents[0].id };
-        })
-      );
+  const sources =
+    freeform || expectedConfig.openAIResponsesProfile === PUBLIC_SOFR_PROFILE
+      ? []
+      : await Promise.all(
+          seedFiles.map(async ([name, title]) => {
+            const { manifestSha256, catalog } = await importProjectSources({
+              projectDir,
+              files: [fileURLToPath(new URL(name, uiRoot))]
+            });
+            if (!catalog) reject(500, 'GUI_FIXTURE_CATALOG_UNAVAILABLE');
+            return { id: manifestSha256, title, documentId: catalog.documents[0].id };
+          })
+        );
   return {
     created,
     projectDir,
@@ -648,10 +663,13 @@ async function openWorkspace(
     reject(500, 'INVALID_SCHEDULE_MANAGEMENT_HOST');
   }
   const live = liveConfig === undefined ? null : prepareGuiLiveConfig(liveConfig, env);
+  const publicSofr = live?.config.openAIResponsesProfile === PUBLIC_SOFR_PROFILE;
+  if (publicSofr && (scope !== 'loopback' || processRole !== 'web'))
+    reject(400, 'GUI_PUBLIC_SOFR_LOOPBACK_WEB_ONLY');
   const mode = live ? 'live-research' : 'offline-demo';
   const goHealth =
     live?.openAIKey || live?.geminiFreeKey ? createGoHealth({ fetchImpl }) : undefined;
-  const telemetry = live ? prepareOwnerLangfuse(env, langfuseOptions) : null;
+  const telemetry = live && !publicSofr ? prepareOwnerLangfuse(env, langfuseOptions) : null;
   let telemetryLoop: ReturnType<typeof setInterval> | undefined;
   const expectedConfig = live?.config ?? validatedConfig;
   const wrongProject = live ? 'GUI_LIVE_PROJECT_REQUIRED' : 'GUI_DEMO_PROJECT_REQUIRED';
@@ -753,6 +771,9 @@ async function openWorkspace(
     )
   );
   const hostSignal = new AbortController();
+  const publicSofrHost = publicSofr
+    ? publicSofrWebAuthority({ signal: hostSignal.signal, fetchImpl })
+    : undefined;
   // An unconfigured programmatic Research host can still serve ordinary
   // conversations; only a verified PostgreSQL Project owns Daily state.
   const dailyProject =
@@ -1165,6 +1186,7 @@ async function openWorkspace(
       let canAnswer = false;
       let recoveryAction;
       if (
+        !publicSofr &&
         run?.status === 'active' &&
         !busy &&
         m.configSha256 === demo.configSha256 &&
@@ -1288,7 +1310,7 @@ async function openWorkspace(
     )
       reject(409, 'GUI_WORKER_BUSY');
     const source = sourceFor(sourceId);
-    if (!freeform && !source && !(localPdf && attachment?.id === sourceId))
+    if (!publicSofr && !freeform && !source && !(localPdf && attachment?.id === sourceId))
       reject(409, 'GUI_SOURCE_UNKNOWN');
     const trace = telemetry?.start();
     const perform = () =>
@@ -1300,6 +1322,7 @@ async function openWorkspace(
         ...(live
           ? {
               apiKey: live.apiKey,
+              publicSofrHost,
               openAIKey: live.openAIKey,
               geminiFreeKey: live.geminiFreeKey,
               goHealth,
@@ -1980,6 +2003,22 @@ async function openWorkspace(
         (req.headers.origin !== origin || req.headers['sec-fetch-site'] === 'cross-site')
       )
         reject(403, 'GUI_ORIGIN_REQUIRED');
+      if (pathname === '/api/owner/planning') {
+        if (!authenticatedMount || !timelineScope) reject(404, 'NOT_FOUND');
+        if (req.method !== 'POST' || target !== pathname) reject(405, 'METHOD_NOT_ALLOWED');
+        if (requestedTimelineScope !== timelineScope)
+          reject(412, 'OWNER_TIMELINE_WORKSPACE_CHANGED');
+        const body = await inputFor(req);
+        try {
+          const view =
+            body?.example === true && Object.keys(body).length === 1
+              ? planningExamples()
+              : planningPreview(body);
+          return send(200, view, undefined, timelineHeaders);
+        } catch {
+          return send(400, { error: 'INVALID_PLANNING_INPUT' }, undefined, timelineHeaders);
+        }
+      }
       if (pathname === '/api/owner/household') {
         if (!householdEnabled || !postgresUrl || !timelineScope) reject(404, 'NOT_FOUND');
         if (req.method !== 'POST' || target !== pathname) reject(405, 'METHOD_NOT_ALLOWED');
@@ -2117,6 +2156,7 @@ async function openWorkspace(
                   liveNotice: {
                     ...(ownerAdmission ? { maxConcurrentRuns: workerCapacity } : {}),
                     maxModelCallsPerRun: expectedConfig.limits.model,
+                    ...(publicSofr ? { publicSofrDate: expectedConfig.publicSofrDate } : {}),
                     ...(freeform
                       ? {
                           freeform: true,
@@ -2143,7 +2183,7 @@ async function openWorkspace(
               'sources',
               'read-web-sources',
               ...(savedResearch ? ['owner-saved-research'] : []),
-              ...(authenticatedMount ? ['owner-timeline'] : []),
+              ...(authenticatedMount ? ['owner-timeline', 'owner-planning'] : []),
               ...(householdEnabled ? ['owner-household'] : []),
               ...((await home?.available(req, origin))
                 ? ['home-recommendations', 'home-recommendations-schedule']
@@ -2498,31 +2538,33 @@ async function openWorkspace(
         if (
           !exact(
             input,
-            freeform
-              ? [
-                  'messageId',
-                  'question',
-                  ...(hasAnswer ? ['answerReference'] : []),
-                  ...(Object.hasOwn(input ?? {}, 'approveGeminiPublic')
-                    ? ['approveGeminiPublic']
-                    : []),
-                  ...(hasPdf
-                    ? ['attachmentId']
-                    : Object.hasOwn(input ?? {}, 'chartSkill')
-                      ? ['chartSkill']
-                      : []),
-                  ...(Object.hasOwn(input ?? {}, 'researchDepth') ? ['researchDepth'] : []),
-                  ...(Object.hasOwn(input ?? {}, 'reasoningEffort') ? ['reasoningEffort'] : []),
-                  ...(Object.hasOwn(input ?? {}, 'skillId') ? ['skillId'] : [])
-                ]
-              : needsConsent
+            publicSofr
+              ? ['messageId', 'question', 'sourceId', 'approveLive']
+              : freeform
                 ? [
                     'messageId',
                     'question',
-                    hasPdf ? 'attachmentId' : hasSelection ? 'materialSelectionId' : 'sourceId',
-                    'approveLive'
+                    ...(hasAnswer ? ['answerReference'] : []),
+                    ...(Object.hasOwn(input ?? {}, 'approveGeminiPublic')
+                      ? ['approveGeminiPublic']
+                      : []),
+                    ...(hasPdf
+                      ? ['attachmentId']
+                      : Object.hasOwn(input ?? {}, 'chartSkill')
+                        ? ['chartSkill']
+                        : []),
+                    ...(Object.hasOwn(input ?? {}, 'researchDepth') ? ['researchDepth'] : []),
+                    ...(Object.hasOwn(input ?? {}, 'reasoningEffort') ? ['reasoningEffort'] : []),
+                    ...(Object.hasOwn(input ?? {}, 'skillId') ? ['skillId'] : [])
                   ]
-                : ['messageId', 'question', 'sourceId']
+                : needsConsent
+                  ? [
+                      'messageId',
+                      'question',
+                      hasPdf ? 'attachmentId' : hasSelection ? 'materialSelectionId' : 'sourceId',
+                      'approveLive'
+                    ]
+                  : ['messageId', 'question', 'sourceId']
           ) ||
           typeof input.messageId !== 'string' ||
           !idPattern.test(input.messageId) ||
@@ -2533,7 +2575,9 @@ async function openWorkspace(
               !['auto', 'standard', 'deep'].includes(input.researchDepth))) ||
           Buffer.byteLength(input.question) > 12000 ||
           (hasSelection && (!selectionId || !/^[a-f0-9]{64}$/.test(selectionId))) ||
-          (!freeform && !hasPdf && !hasSelection && !seed)
+          (publicSofr
+            ? input.sourceId !== '' || !input.question.includes(expectedConfig.publicSofrDate!)
+            : !freeform && !hasPdf && !hasSelection && !seed)
         )
           reject(400, 'INVALID_MESSAGE');
         if (
@@ -2782,6 +2826,7 @@ async function openWorkspace(
         ])
       )
         reject(400, 'INVALID_ACTION');
+      if (publicSofr && action !== 'cancel') reject(409, 'GUI_RECOVERY_UNAVAILABLE');
       const turn = await readConversationTurn({ projectDir, conversationId, messageId });
       if (!turn?.task) reject(404, 'NOT_FOUND');
       const { run, definition } = turn.task;

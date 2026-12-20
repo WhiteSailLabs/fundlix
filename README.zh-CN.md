@@ -28,7 +28,7 @@
 
 离线 CLI 可用 **Node.js 22.23.2 至 22.x**、**24.12.0 至 24.x**（均已在 Linux 验证）或 **26.15.1 至 26.x**，并需要 npm。安装依赖后，示例不需要模型密钥。Node 22 和 24 仅用于离线 CLI。自托管、账号安装等其他路径请使用已修复的 Node 26；[可复现发布构建](scripts/deploy/build-open-release.sh)和可选的[固定代理网络配置](src/web/platform-profile.mts)固定使用 **26.15.1**。
 
-以下是 POSIX shell 示例：
+在空目录运行 `npx --yes @fundlix/cli@1.9.0 demo` 即可试用[独立 CLI](packages/cli/README.md)。四份合成示例报告会保存在当前目录的 `runs/` 下。从源码运行时，可以使用下面的 POSIX shell 命令。
 
 ```sh
 # main 是持续演进的开发分支；复现固定版本时使用对应 Release tag
@@ -64,7 +64,7 @@ npm run agent -- --case document-compare
 <a id="module-map"></a>
 ## 现在有哪些模块，做到哪了？
 
-**审阅版本: v1.5.0** · [模块、源码与证据](docs/module-status.zh-CN.md) · [交互地图](https://hpoenixf.com/eff-agent-article/open-etf-agent#module-map) · [完整矩阵](docs/assets/module-map.zh-CN.svg) · [六层文章原文](https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md) · [各版验证](docs/verification/README.md)
+**审阅版本: v2.0.1** · [模块、源码与证据](docs/module-status.zh-CN.md) · [交互地图](https://hpoenixf.com/eff-agent-article/open-etf-agent#module-map) · [完整矩阵](docs/assets/module-map.zh-CN.svg) · [六层文章原文](https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md) · [各版验证](docs/verification/README.md)
 
 六层图展示公开实现范围，并非功能完成率。
 <!-- module-map:end -->
@@ -75,9 +75,9 @@ npm run agent -- --case document-compare
 
 **最近三个 GitHub 正式发布**
 
-- **[v1.5.0](https://github.com/hpoenixf/fundlix/releases/tag/v1.5.0) · 研究回放与按需接入公开数据。** [范围与验收](docs/handoffs/v1.5.0-release-preflight.md)
-- **[v1.4.4](https://github.com/hpoenixf/fundlix/releases/tag/v1.4.4) · 修复 Docker Compose 打包。** 恢复成品镜像中的可选 Data Bridge。[PR #543](https://github.com/hpoenixf/fundlix/pull/543)
-- **[v1.4.3](https://github.com/hpoenixf/fundlix/releases/tag/v1.4.3) · 可选 CLI 凭据与数据连接器。** [范围与预发验收](docs/handoffs/v1.4.3-release-preflight.md)
+- **[v2.0.1](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.1) · 安装前验包，安装后核对版本与摘要。** [范围与验收](docs/handoffs/v2.0.1-release-preflight.md)
+- **[v2.0.0](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.0) · 比较职业暂停与持续储蓄的养老缺口。** [范围与验收](docs/handoffs/v2.0.0-release-preflight.md)
+- **[v1.9.0](https://github.com/hpoenixf/fundlix/releases/tag/v1.9.0) · 离线示例和工作区升级检查。** [范围与验收](docs/handoffs/v1.9.0-release-preflight.md)
 
 上述发布指 GitHub 开源项目；托管预发和正式环境单独升级。
 

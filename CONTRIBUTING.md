@@ -39,8 +39,8 @@ Each new issue starts with one of two task-type lines:
 
 Maintainers: use the [starter issue template](.github/maintainer-good-first-issue.md) so the deadline and scope are visible in the issue itself.
 
-From a fresh checkout, use Node 26.11.1 (the CI version). Install once at the repository root:
-在新检出的仓库根目录安装一次锁定依赖：
+From a fresh checkout, use Node 26.15.1 (the release and verification version). Install once at the repository root:
+请使用发布构建和验证采用的 Node 26.15.1，在新检出的仓库根目录安装一次锁定依赖：
 
 ```sh
 npm ci --ignore-scripts --no-audit --no-fund

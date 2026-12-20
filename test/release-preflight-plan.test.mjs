@@ -6,14 +6,16 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   statSync,
   writeFileSync
 } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { buildPlan, releasePlanEvidence } from '../scripts/release-preflight-plan.mjs';
+import { verifyInstalledCandidate } from '../scripts/release-preflight-rehearse.mjs';
 
 const sourceFolder = resolve('test-output');
 const script = resolve('scripts/release-preflight-plan.mjs');
@@ -77,9 +79,10 @@ function fixture(t, topology = 'direct') {
   if (overlapping) put('overlap.md', 'Original shared content\n');
   commit('Fixture common base');
   let sideBase;
+  const olderTopologies = ['outside-base', 'nested-base', 'duplicate-base', 'foreign-base'];
   if (topology !== 'direct') {
     git('switch', '-qc', 'stable-release');
-    if (topology === 'outside-base') {
+    if (olderTopologies.includes(topology)) {
       put('shared.md', 'Merged to main as a side commit, not its first parent\n');
       sideBase = commit('Earlier release-side ancestor');
     }
@@ -91,9 +94,32 @@ function fixture(t, topology = 'direct') {
   git('tag', 'v1.4.1');
   git('tag', 'v1.4.0'); // deliberately does not match package version at the tag
   let boundary = null,
-    mainChange = null;
+    mainChange = null,
+    olderBoundary = null;
   if (topology !== 'direct') {
     git('switch', '-q', 'main');
+    if (sideBase && topology !== 'outside-base') {
+      const baseTree = git('rev-parse', sideBase + '^{tree}');
+      const second =
+        topology === 'foreign-base'
+          ? git('commit-tree', baseTree, '-p', sideBase, '-m', 'Same tree, different second parent')
+          : sideBase;
+      git('merge', '--no-ff', '-qm', 'Bring stable ancestor over as exact second parent', second);
+      olderBoundary = git('rev-parse', 'HEAD');
+      if (topology === 'duplicate-base') {
+        const duplicate = git(
+          'commit-tree',
+          baseTree,
+          '-p',
+          olderBoundary,
+          '-p',
+          sideBase,
+          '-m',
+          'Fabricated duplicate older merge'
+        );
+        git('update-ref', 'refs/heads/main', duplicate);
+      }
+    }
     if (
       [
         'different-tree',
@@ -101,7 +127,7 @@ function fixture(t, topology = 'direct') {
         'conflict',
         'fabricated',
         'empty-tree',
-        'outside-base'
+        ...olderTopologies
       ].includes(topology)
     ) {
       put('main-only.md', 'An unrelated concurrent change\n');
@@ -115,7 +141,8 @@ function fixture(t, topology = 'direct') {
       }
       mainChange = commit('Additional main work');
     }
-    if (sideBase) git('merge', '--no-ff', '-qm', 'Bring over shared ancestry only', sideBase);
+    if (topology === 'outside-base')
+      git('merge', '--no-ff', '-qm', 'Bring over shared ancestry only', sideBase);
     if (topology === 'foreign-parent') {
       git('switch', '-qc', 'foreign-release');
       put('stable.md', 'Published fixture contents\n');
@@ -183,7 +210,7 @@ function fixture(t, topology = 'direct') {
     b = casebook,
     evalRoot = exactEval ?? join(repo, 'missing-eval')
   ) => buildPlan({ repo, evalRoot, request: r, casebookBytes: toBytes(b) });
-  return { repo, git, put, commit, request, evaluate, prior, boundary, mainChange };
+  return { repo, git, put, commit, request, evaluate, prior, boundary, mainChange, olderBoundary };
 }
 
 test('reject stale/unsupported version and require baseline package identity', async (t) => {
@@ -324,13 +351,29 @@ test('retain actual main commits in clean unlike back-merges, including identica
   }
 });
 
+test('successive stable back-merges preserve the original first-parent main change', async (t) => {
+  if (!exactEval) return t.skip('Requires existing pinned public Eval checkout');
+  const { request, evaluate, mainChange, olderBoundary, boundary } = fixture(t, 'nested-base');
+  request.changes[0].commit = mainChange;
+  request.changes[0].path = 'main-only.md';
+  const plan = await evaluate();
+  assert.equal(plan.cases.find((row) => row.caseId === newIds[0]).change.commit, mainChange);
+  for (const forbidden of [olderBoundary, boundary]) {
+    const fake = structuredClone(request);
+    fake.changes[0].commit = forbidden;
+    await assert.rejects(evaluate(fake), /CHANGE_COMMIT_NOT_IN_FIRST_PARENT_RANGE/);
+  }
+});
+
 test('foreign, conflicting, fabricated and malformed back-merge trees fail closed', async (t) => {
   for (const [topology, reason] of [
     ['foreign-parent', /STABLE_TAG_NOT_IN_BOUNDED_FIRST_PARENT_HISTORY/],
     ['conflict', /RELEASE_BACKMERGE_PATH_CONFLICT/],
     ['fabricated', /RELEASE_BACKMERGE_TREE_MISMATCH/],
     ['empty-tree', /RELEASE_BACKMERGE_TREE_INVALID/],
-    ['outside-base', /RELEASE_BACKMERGE_BASE_NOT_ON_MAIN/]
+    ['outside-base', /RELEASE_BACKMERGE_BASE_NOT_ON_MAIN/],
+    ['foreign-base', /RELEASE_BACKMERGE_BASE_NOT_ON_MAIN/],
+    ['duplicate-base', /RELEASE_BACKMERGE_BASE_NOT_ON_MAIN/]
   ]) {
     const { evaluate } = fixture(t, topology);
     await assert.rejects(evaluate(), reason, topology);
@@ -678,3 +721,356 @@ test(
     assert.equal(reopened.stdout, observed.stdout);
   }
 );
+
+const rehearsalScript = resolve('scripts/release-preflight-rehearse.mjs');
+const rehearsalObserverRoot = fixtureObserver && dirname(dirname(resolve(fixtureObserver)));
+const outputDirective =
+  'Output contract: exactly one physical line, without Markdown or extra text.';
+const canRehearse = exactEval && rehearsalObserverRoot;
+
+const archiveFixtures = {
+  'package-lock.json': '{"name":"synthetic-candidate","lockfileVersion":3}',
+  'dist/src/research-cli.mjs': 'throw Error("A rehearsal must not execute the archive entry");\n'
+};
+
+function testArchive(work, plan) {
+  const installed = join(work, 'installed-candidate');
+  const archivePath = join(work, 'synthetic-candidate.tar.gz');
+  mkdirSync(join(installed, 'dist/src'), { recursive: true });
+  const repack = (version = plan.version, source = plan.candidateSha) => {
+    const members = {
+      ...archiveFixtures,
+      'package.json': JSON.stringify({ version }),
+      'release.receipt': [
+        'version=' + version,
+        'commit=' + source,
+        'tree=' + plan.candidateTree,
+        'node=26.15.1',
+        'npm=11.21.3',
+        'platform=linux/x64',
+        'lock_sha256=' + hash(archiveFixtures['package-lock.json']),
+        ''
+      ].join('\n')
+    };
+    for (const [member, bytes] of Object.entries(members))
+      writeFileSync(join(installed, member), bytes);
+    execFileSync('tar', ['-czf', archivePath, '--', ...Object.keys(members)], { cwd: installed });
+    return hash(readFileSync(archivePath));
+  };
+  return { installed, archivePath, repack, sha256: repack() };
+}
+
+test('archive identity matches the independent SHA, plan and extracted files without executing the runtime', (t) => {
+  const { repo, git, put, commit } = fixture(t);
+  put('package-lock.json', archiveFixtures['package-lock.json']);
+  const candidateSha = commit('Bind an exact package lock');
+  const plan = { version: '2.0.7', candidateSha, candidateTree: git('rev-parse', 'HEAD^{tree}') };
+  const work = mkdtempSync(join(sourceFolder, 'release-archive-rehearsal-'));
+  t.after(() => rmSync(work, { recursive: true, force: true }));
+  const a = testArchive(work, plan);
+  const verify = (digest = a.sha256) =>
+    verifyInstalledCandidate(repo, plan, a.archivePath, digest, a.installed);
+  assert.equal(verify().archiveSha256, a.sha256);
+  assert.equal(verify().researchCliSha256, hash(archiveFixtures['dist/src/research-cli.mjs']));
+  assert.throws(() => verify('f'.repeat(64)), /RELEASE_ARCHIVE_SHA256_MISMATCH/);
+  writeFileSync(join(a.installed, 'dist/src/research-cli.mjs'), 'Changed after unpacking.');
+  assert.throws(() => verify(), /RELEASE_INSTALLED_MEMBER_MISMATCH/);
+  assert.throws(() => verify(a.repack('2.0.6')), /RELEASE_INSTALLED_VERSION_MISMATCH/);
+  assert.throws(
+    () => verify(a.repack(plan.version, 'f'.repeat(40))),
+    /RELEASE_INSTALLED_SOURCE_MISMATCH/
+  );
+});
+
+function rehearsalFixture(t, { version = '2.0.7', stalePackage = false, changePrompt } = {}) {
+  const candidate = fixture(t);
+  const { repo, git, put, commit } = candidate;
+  const work = mkdtempSync(join(sourceFolder, 'release-rehearsal-input-'));
+  t.after(() => rmSync(work, { recursive: true, force: true }));
+  const scratch = join(work, 'scratch');
+  mkdirSync(scratch, { mode: 0o700 });
+  if (!stalePackage) put('package.json', JSON.stringify({ version }) + '\n');
+  put('package-lock.json', archiveFixtures['package-lock.json']);
+  commit('Confirm exact fixture release package and lock');
+  const request = { ...candidate.request, version, candidateSha: git('rev-parse', 'HEAD') };
+  const book = {
+    ...casebook,
+    cases: [...cases].reverse().map((c) =>
+      !newIds.includes(c.id)
+        ? c
+        : {
+            ...c,
+            prompt: changePrompt?.(c) ?? c.prompt + '\n' + outputDirective
+          }
+    )
+  };
+  const req = join(work, 'request.json');
+  const bankFile = join(work, 'source-casebook.json');
+  const planFile = join(work, 'frozen-plan.json');
+  const fixtureFile = join(work, 'rehearsal-fixtures.json');
+  const refFile = join(work, 'upstream-ref.txt');
+  writeFileSync(req, toBytes(request));
+  writeFileSync(bankFile, toBytes(book));
+  const built = spawnSync(
+    process.execPath,
+    [script, 'build', repo, resolve(exactEval), req, bankFile],
+    { encoding: 'utf8', timeout: 12000 }
+  );
+  assertStatus(built, 0);
+  writeFileSync(planFile, built.stdout);
+  const plan = readJson(planFile);
+  const archive = testArchive(work, plan);
+  const lookup = new Map(book.cases.map((c) => [c.id, c]));
+  const fixtureBody = {
+    schema: 'fundlix-release-rehearsal-fixtures@1',
+    cases: plan.cases.map(({ caseId, caseVersion, rubricVersion, promptSha256, rubricSha256 }) => ({
+      caseId,
+      caseVersion,
+      rubricVersion,
+      promptSha256,
+      rubricSha256,
+      positive: lookup.get(caseId).rubric.criteria[0].acceptedLines[0],
+      negative: 'Deliberately wrong synthetic fixture.'
+    }))
+  };
+  const refText = request.candidateSha + '\trefs/heads/release/' + version + '\n';
+  writeFileSync(fixtureFile, toBytes(fixtureBody));
+  writeFileSync(refFile, refText);
+  return {
+    ...candidate,
+    repo,
+    scratch,
+    work,
+    plan,
+    planFile,
+    fixtureFile,
+    fixtureBody,
+    refFile,
+    refText,
+    archive,
+    rehearse(observerRoot = rehearsalObserverRoot, ...proof) {
+      return spawnSync(
+        process.execPath,
+        [
+          rehearsalScript,
+          repo,
+          resolve(exactEval),
+          observerRoot,
+          req,
+          bankFile,
+          planFile,
+          fixtureFile,
+          refFile,
+          scratch,
+          archive.archivePath,
+          archive.sha256,
+          archive.installed,
+          ...proof
+        ],
+        { encoding: 'utf8', timeout: 20000, env: { PATH: process.env.PATH } }
+      );
+    }
+  };
+}
+
+test(
+  'published Eval rehearsal checks all projected ten in all five synthetic scenarios',
+  { skip: !canRehearse },
+  (t) => {
+    const f = rehearsalFixture(t);
+    const r = f.rehearse();
+    assertStatus(r, 0);
+    const proof = JSON.parse(r.stdout);
+    assert.equal(proof.schema, 'fundlix-release-rehearsal-proof@2');
+    assert.equal(proof.installed.archiveSha256, f.archive.sha256);
+    assert.equal(
+      proof.installed.receiptSha256,
+      hash(readFileSync(join(f.archive.installed, 'release.receipt')))
+    );
+    assert.equal(proof.sourceType, 'synthetic-fixture');
+    assert.equal(proof.version, '2.0.7');
+    assert.equal(proof.ref, 'refs/heads/release/2.0.7');
+    assert.equal(proof.candidateSha, f.plan.candidateSha);
+    assert.equal(proof.candidateTree, f.plan.candidateTree);
+    assert.equal(proof.planSha256, hash(readFileSync(f.planFile)));
+    assert.equal(proof.fixturesSha256, hash(readFileSync(f.fixtureFile)));
+    assert.equal(proof.evalSelectorCommit, '5d5c7f2f83ba06f8aa537e71c360c398e110284a');
+    assert.equal(proof.evalObserverCommit, '5784d8239bef35aae05135d39d3674c36889354c');
+    assert.equal(proof.modelCalls, 0);
+    assert.equal(proof.cases, 10);
+    assert.deepEqual(
+      proof.scenarios.map((s) => [s.name, s.verdict, s.verified]),
+      [
+        ['positive', 'pass', 10],
+        ['wrong-or-missing', 'fail', 10],
+        ['terminal-zh-period', 'pass', 10],
+        ['internal-newline', 'fail', 10],
+        ['conflicting-extra-value', 'fail', 10]
+      ]
+    );
+    assert.deepEqual(readdirSync(f.scratch), []);
+    assert.equal(f.git('status', '--porcelain'), '');
+    const repeated = f.rehearse();
+    assertStatus(repeated, 0);
+    assert.equal(repeated.stdout, r.stdout);
+    const recordedProof = join(f.work, 'recorded-proof.json');
+    writeFileSync(recordedProof, r.stdout);
+    const verified = f.rehearse(rehearsalObserverRoot, '--expect-proof', recordedProof);
+    assertStatus(verified, 0);
+    assert.equal(verified.stdout, r.stdout);
+    f.fixtureBody.cases[3].negative = 'Another wrong synthetic fixture.';
+    writeFileSync(f.fixtureFile, toBytes(f.fixtureBody));
+    const changed = f.rehearse();
+    assertStatus(changed, 0);
+    assert.notEqual(JSON.parse(changed.stdout).fixturesSha256, proof.fixturesSha256);
+    const stale = f.rehearse(rehearsalObserverRoot, '--expect-proof', recordedProof);
+    assertStatus(stale, 1);
+    assert.match(stale.stderr, /FROZEN_REHEARSAL_PROOF_MISMATCH/);
+    assert.equal(stale.stdout, '');
+    assert.deepEqual(readdirSync(f.scratch), []);
+  }
+);
+
+test(
+  'rehearsal rejects the previous package version even though planning may allow it',
+  { skip: !canRehearse },
+  (t) => {
+    const f = rehearsalFixture(t, { version: '2.1.3', stalePackage: true });
+    const r = f.rehearse();
+    assertStatus(r, 1);
+    assert.match(r.stderr, /RELEASE_PACKAGE_VERSION_MISMATCH/);
+    assert.equal(r.stdout, '');
+    assert.deepEqual(readdirSync(f.scratch), []);
+  }
+);
+
+test(
+  'rehearsal rejects moved/misnamed refs, a forged tree, and a dirty checkout before staging',
+  { skip: !canRehearse },
+  (t) => {
+    const f = rehearsalFixture(t);
+    const assertStop = (code) => {
+      const r = f.rehearse();
+      assertStatus(r, 1);
+      assert.equal(r.stdout, '');
+      assert.match(r.stderr, code);
+      assert.deepEqual(readdirSync(f.scratch), []);
+    };
+    writeFileSync(f.refFile, '9'.repeat(40) + '\trefs/heads/release/2.0.7\n');
+    assertStop(/RELEASE_REF_MISMATCH/);
+    writeFileSync(f.refFile, f.refText.replace('release/2.0.7', 'main'));
+    assertStop(/RELEASE_REF_MISMATCH/);
+    writeFileSync(f.refFile, f.refText);
+    const original = readFileSync(f.planFile);
+    writeFileSync(f.planFile, jsonFixture({ ...f.plan, candidateTree: 'f'.repeat(40) }));
+    assertStop(/FROZEN_PLAN_MISMATCH/);
+    writeFileSync(f.planFile, original);
+    f.put('not-in-the-candidate.txt', 'Do not launch detached from the clean check.');
+    assertStop(/RELEASE_CHECKOUT_MISMATCH/);
+  }
+);
+
+test(
+  'rehearsal rejects a stale or tampered installed candidate before opening the observer',
+  { skip: !canRehearse },
+  (t) => {
+    const f = rehearsalFixture(t);
+    const absent = join(f.work, 'observer-not-present');
+    const check = (code) => {
+      const r = f.rehearse(absent);
+      assertStatus(r, 1);
+      assert.match(r.stderr, code);
+      assert.equal(r.stdout, '');
+      assert.deepEqual(readdirSync(f.scratch), []);
+    };
+    f.archive.sha256 = 'f'.repeat(64);
+    check(/RELEASE_ARCHIVE_SHA256_MISMATCH/);
+    f.archive.sha256 = f.archive.repack('2.0.6');
+    check(/RELEASE_INSTALLED_VERSION_MISMATCH/);
+    f.archive.sha256 = f.archive.repack();
+    writeFileSync(
+      join(f.archive.installed, 'package-lock.json'),
+      'Different installed dependencies.'
+    );
+    check(/RELEASE_INSTALLED_MEMBER_MISMATCH/);
+  }
+);
+
+const jsonFixture = (value) => JSON.stringify(value, null, 2) + '\n';
+
+test(
+  'a prompt requiring multiple lines cannot be qualified with a valid single-line positive',
+  { skip: !canRehearse },
+  (t) => {
+    const f = rehearsalFixture(t, {
+      changePrompt: (c) => c.prompt + '\n请只输出两行。\n' + outputDirective
+    });
+    const r = f.rehearse();
+    assertStatus(r, 1);
+    assert.match(r.stderr, /PROMPT_CONFLICTS_WITH_SINGLE_LINE/);
+    assert.equal(r.stdout, '');
+    assert.deepEqual(readdirSync(f.scratch), []);
+  }
+);
+
+test(
+  'a new release-linked prompt must contain the single-line directive itself',
+  { skip: !canRehearse },
+  (t) => {
+    const f = rehearsalFixture(t, { changePrompt: (c) => c.prompt });
+    const r = f.rehearse();
+    assertStatus(r, 1);
+    assert.match(r.stderr, /PROMPT_SINGLE_LINE_DIRECTIVE_REQUIRED/);
+    assert.equal(r.stdout, '');
+    assert.deepEqual(readdirSync(f.scratch), []);
+  }
+);
+
+test(
+  'rehearsal rejects missing, drifted or non-discriminating answer fixtures',
+  { skip: !canRehearse },
+  (t) => {
+    const f = rehearsalFixture(t);
+    const check = (body, error) => {
+      writeFileSync(f.fixtureFile, toBytes(body));
+      const r = f.rehearse();
+      assertStatus(r, 1);
+      assert.match(r.stderr, error);
+      assert.equal(r.stdout, '');
+      assert.deepEqual(readdirSync(f.scratch), []);
+    };
+    check({ ...f.fixtureBody, cases: f.fixtureBody.cases.slice(1) }, /FIXTURE_SET_MISMATCH/);
+    const cases = structuredClone(f.fixtureBody.cases);
+    cases[0].rubricSha256 = 'f'.repeat(64);
+    check({ ...f.fixtureBody, cases }, /FIXTURE_CASE_FINGERPRINT_MISMATCH/);
+    const falseNegative = structuredClone(f.fixtureBody.cases);
+    // NFKC/case-insensitive grading sees this technically different text as an accepted line.
+    falseNegative[3].negative = falseNegative[3].positive.toUpperCase();
+    check({ ...f.fixtureBody, cases: falseNegative }, /PINNED_EVALUATOR_FIXTURE_VERDICT_MISMATCH/);
+  }
+);
+
+test('rehearsal never executes an altered observer dependency', { skip: !canRehearse }, (t) => {
+  const f = rehearsalFixture(t);
+  const fake = join(f.work, 'untrusted-observer');
+  for (const p of [
+    'integrations/observe.mjs',
+    'src/evaluate.mjs',
+    'src/native-report-adapter.mjs'
+  ]) {
+    const dest = join(fake, p);
+    mkdirSync(dirname(dest), { recursive: true, mode: 0o700 });
+    const b = readFileSync(join(rehearsalObserverRoot, p));
+    writeFileSync(
+      dest,
+      p.endsWith('native-report-adapter.mjs')
+        ? Buffer.concat([b, Buffer.from('\nthrow Error("untrusted source must not run");\n')])
+        : b
+    );
+  }
+  const r = f.rehearse(fake);
+  assertStatus(r, 1);
+  assert.match(r.stderr, /EVAL_OBSERVER_SOURCE_MISMATCH/);
+  assert.equal(r.stdout, '');
+  assert.deepEqual(readdirSync(f.scratch), []);
+});

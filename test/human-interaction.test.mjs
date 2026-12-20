@@ -265,7 +265,9 @@ test('new reply IDs cannot reuse another original question receipt', async () =>
   }
 });
 test('original writer fence and stale checkpoint still own second answer adoption', async () => {
-  const f = await setup();
+  // Exercise explicit ownership transfer without expiring the lease during a CI pause.
+  const now = Date.now();
+  const f = await setup(() => now);
   try {
     let n = 0;
     const gateway = {
@@ -275,8 +277,10 @@ test('original writer fence and stale checkpoint still own second answer adoptio
       }
     };
     const first = await run(options(f, gateway));
+    assert.equal(first.status, 'awaiting-response', first.code);
     f.store.receiveResponse(receipt(first, 1));
     const second = await run(options(f, gateway, first.runId));
+    assert.equal(second.status, 'awaiting-response', second.code);
     f.store.receiveResponse(receipt(second, 2));
     const a = f.store.claim(first.runId, 'owner-a'),
       snapshot = a.read().snapshot;

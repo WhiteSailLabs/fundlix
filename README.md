@@ -29,7 +29,7 @@
 
 For the offline CLI, use **Node.js 22.23.2+ within Node 22** or **24.12.0+ within Node 24** (both verified on Linux), or **26.15.1+ within Node 26**, plus npm. The demo needs no model key after installation. The Node 22 and 24 lanes are for offline CLI only. Use patched Node 26 for self-hosting, account setup, and other non-CLI paths; the [reproducible release build](scripts/deploy/build-open-release.sh) and optional [pinned web proxy profile](src/web/platform-profile.mts) are pinned to **26.15.1**.
 
-POSIX shell:
+Try the [standalone CLI](packages/cli/README.md) in an empty directory with `npx --yes @fundlix/cli@1.9.0 demo`. It writes four synthetic reports under `runs/`. To run from source, use the following POSIX shell commands.
 
 ```sh
 # Clone main for current development; use a release tag for a fixed version
@@ -65,7 +65,7 @@ Without Docker, [prepare PostgreSQL](docs/local-gui.md#start), then run `npm run
 <a id="module-map"></a>
 ## What is here, and how far does it go?
 
-**Reviewed version: v1.5.0** · [Modules, source & evidence](docs/module-status.md) · [Interactive map](https://hpoenixf.com/eff-agent-article/en/open-etf-agent#module-map) · [Full matrix](docs/assets/module-map.svg) · [Six-layer article](https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md) · [Version evidence](docs/verification/README.md)
+**Reviewed version: v2.0.1** · [Modules, source & evidence](docs/module-status.md) · [Interactive map](https://hpoenixf.com/eff-agent-article/en/open-etf-agent#module-map) · [Full matrix](docs/assets/module-map.svg) · [Six-layer article](https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md) · [Version evidence](docs/verification/README.md)
 
 These six layers map the public implementation, not a completion percentage.
 <!-- module-map:end -->
@@ -76,9 +76,9 @@ These six layers map the public implementation, not a completion percentage.
 
 **Three recent GitHub releases**
 
-- **[v1.5.0](https://github.com/hpoenixf/fundlix/releases/tag/v1.5.0) · Research replay and opt-in public data.** [Scope and verification](docs/handoffs/v1.5.0-release-preflight.md)
-- **[v1.4.4](https://github.com/hpoenixf/fundlix/releases/tag/v1.4.4) · Docker Compose packaging fix.** Restores the optional Data Bridge in the built image. [PR #543](https://github.com/hpoenixf/fundlix/pull/543)
-- **[v1.4.3](https://github.com/hpoenixf/fundlix/releases/tag/v1.4.3) · Optional CLI credentials and data connectors.** [Scope and Stage verification](docs/handoffs/v1.4.3-release-preflight.md)
+- **[v2.0.1](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.1) · Verify the Linux package before installation and its recorded identity afterward.** [Scope and verification](docs/handoffs/v2.0.1-release-preflight.md)
+- **[v2.0.0](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.0) · Compare a career break with continued retirement saving.** [Scope and verification](docs/handoffs/v2.0.0-release-preflight.md)
+- **[v1.9.0](https://github.com/hpoenixf/fundlix/releases/tag/v1.9.0) · Offline examples and workspace upgrade checks.** [Scope and verification](docs/handoffs/v1.9.0-release-preflight.md)
 
 GitHub releases cover the open-source project; hosted environments roll out separately.
 
