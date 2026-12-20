@@ -152,7 +152,7 @@ test(
     const server = createServer(web.handle);
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
     hosts.push({ close: () => new Promise((resolve) => server.close(resolve)) });
-    const send = (body, expect) =>
+    const send = (phase, body, expect) =>
       new Promise((resolve, reject) => {
         const payload = body === undefined ? null : Buffer.from(JSON.stringify(body));
         const req = request(
@@ -178,7 +178,22 @@ test(
             res.on('end', () => {
               const result = Buffer.concat(chunks).toString();
               try {
-                assert.equal(res.statusCode, expect, result);
+                if (res.statusCode !== expect) {
+                  const code = (() => {
+                    try {
+                      const value = JSON.parse(result).error;
+                      return typeof value === 'string' && /^[A-Z][A-Z_0-9]{0,69}$/.test(value)
+                        ? value
+                        : 'UNCLASSIFIED';
+                    } catch {
+                      return 'UNCLASSIFIED';
+                    }
+                  })();
+                  console.log(
+                    `fundlix_watch_grant_probe ${phase} ${expect} ${res.statusCode} ${code}`
+                  );
+                }
+                assert.equal(res.statusCode, expect);
                 resolve(JSON.parse(result));
               } catch (error) {
                 reject(error);
@@ -189,7 +204,7 @@ test(
         req.on('error', reject);
         req.end(payload ?? undefined);
       });
-    const { watchRevision, activeGrantId, consentToken } = await send(undefined, 200);
+    const { watchRevision, activeGrantId, consentToken } = await send('status', undefined, 200);
     const approve = {
       watchRevision,
       activeGrantId,
@@ -202,10 +217,10 @@ test(
       }
     };
     assert.equal(
-      (await send({ ...approve, consentToken: 'unconfirmed' }, 409)).error,
+      (await send('wrong-consent', { ...approve, consentToken: 'unconfirmed' }, 409)).error,
       'DAILY_SCHEDULED_GRANT_RECONFIRM'
     );
-    assert.equal((await send(approve, 200)).activeGrantId, approve.approval.grantId);
+    assert.equal((await send('approve', approve, 200)).activeGrantId, approve.approval.grantId);
     let worker = await startLocalScheduledWorker(options);
     hosts.push(worker);
     now = at;
@@ -219,6 +234,7 @@ test(
     await worker.sweepDaily();
     assert.equal(calls.length, 1);
     await send(
+      'revoke',
       { watchRevision, activeGrantId: approve.approval.grantId, consentToken, approval: null },
       200
     );
