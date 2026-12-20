@@ -58,13 +58,17 @@ function exact(value: unknown, fields: readonly string[]): value is Record<strin
 
 const identifier = (value: unknown): value is string =>
   typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/.test(value);
+// The hosted Worker uses a fixed versioned route; keep the general
+// identifier grammar unchanged for models, Watch IDs, and grant IDs.
+const scopeValue = (key: (typeof scopeFields)[number], value: unknown) =>
+  key === 'route' && value === 'owner-responses@1' ? true : identifier(value);
 const timestamp = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 const count = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 
 function sameScope(grant: WatchGrantScope, current: WatchGrantScope): boolean {
-  return scopeFields.every((key) => identifier(current[key]) && grant[key] === current[key]);
+  return scopeFields.every((key) => scopeValue(key, current[key]) && grant[key] === current[key]);
 }
 
 function parseGrant(value: unknown): DailyScheduledGrant | null {
@@ -72,7 +76,7 @@ function parseGrant(value: unknown): DailyScheduledGrant | null {
     !exact(value, grantFields) ||
     value.schema !== 'daily-watch-research-grant@1' ||
     value.delivery !== 'research-only' ||
-    !scopeFields.every((key) => identifier(value[key])) ||
+    !scopeFields.every((key) => scopeValue(key, value[key])) ||
     !identifier(value.grantId) ||
     !timestamp(value.confirmedAtMs) ||
     !timestamp(value.startsAtMs) ||

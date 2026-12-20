@@ -41,6 +41,24 @@ test('grant creation only accepts explicit bounded future research-only inputs',
   assert.equal(issue({ expiresAtMs: confirmed + 91 * 86_400_000 }), null);
 });
 
+test('the hosted route keeps its exact versioned ID through grant creation and dispatch', () => {
+  const hosted = { ...scope, route: 'owner-responses@1' };
+  const grant = createDailyScheduledGrant(hosted, request, confirmed, 2);
+  assert.ok(grant);
+  assert.equal(grant.route, hosted.route);
+  assert.equal(permitsScheduledGrantCall(hosted, grant, grant, scheduled, scheduled, 1), true);
+  const differentRoute = { ...hosted, route: 'owner-responses@2' };
+  assert.equal(createDailyScheduledGrant(differentRoute, request, confirmed, 2), null);
+  assert.equal(
+    permitsScheduledGrantCall(differentRoute, grant, grant, scheduled, scheduled, 1),
+    false
+  );
+  assert.equal(
+    createDailyScheduledGrant(hosted, { ...request, grantId: hosted.route }, confirmed, 2),
+    null
+  );
+});
+
 test('a cold read preserves the original scope and respects the durable ordinal and time window', () => {
   const original = issue();
   assert.ok(original);
