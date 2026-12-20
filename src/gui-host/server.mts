@@ -236,6 +236,7 @@ type WebSubmission = {
   ownerMemoryCapture?: ConversationBinding;
   materialSelectionId?: string;
   authorization?: {
+    ownerData?: 'fundlix-public-sofr@1';
     providerApproved: true;
     dataApproved: true;
     costApproved: true;
@@ -268,6 +269,7 @@ type WorkspaceOptions = {
   expectedExistingProjectId?: string;
   origin?: string;
   liveConfig?: unknown;
+  ownerDataAuthority?: object;
   env?: NodeJS.ProcessEnv;
   fetchImpl?: typeof fetch;
   ownerWebTransport?: Parameters<typeof workConversationMessage>[0]['ownerWebTransport'];
@@ -605,6 +607,7 @@ async function openWorkspace(
     expectedExistingProjectId,
     origin: mountOrigin,
     liveConfig,
+    ownerDataAuthority,
     env = process.env,
     fetchImpl,
     ownerWebTransport,
@@ -747,6 +750,9 @@ async function openWorkspace(
   };
   const authenticatedOwnerResearch =
     authenticatedMount && freeform && demo.persistence === 'postgres@1';
+  const ownerData = ownerDataAuthority !== undefined;
+  if (ownerData && (!primaryOwner || !authenticatedOwnerResearch || processRole !== 'web'))
+    reject(403, 'GUI_OWNER_DATA_MOUNT_REQUIRED');
   const householdEnabled = authenticatedMount && qualifiedTables.includes('household_events');
   const feedbackEnabled = authenticatedMount && qualifiedTables.includes('answer_feedback_events');
   const savedResearch = authenticatedMount;
@@ -1334,6 +1340,7 @@ async function openWorkspace(
               apiKey: live.apiKey,
               ...(primaryOwner ? { expectedLiveConfigSha256: demo.configSha256 } : {}),
               publicSofrHost,
+              ownerDataAuthority,
               openAIKey: live.openAIKey,
               geminiFreeKey: live.geminiFreeKey,
               goHealth,
@@ -2155,6 +2162,7 @@ async function openWorkspace(
             ...(freeform
               ? {
                   toolCatalog: ownerToolCatalog({
+                    ownerData,
                     connectivity,
                     chartAvailable,
                     chartAuto: chartAuto || agentChart,
@@ -2758,6 +2766,9 @@ async function openWorkspace(
             ...(live
               ? {
                   authorization: {
+                    ...(ownerData && !attachment && !input.approveGeminiPublic
+                      ? { ownerData: 'fundlix-public-sofr@1' as const }
+                      : {}),
                     providerApproved: true,
                     dataApproved: true,
                     costApproved: true,

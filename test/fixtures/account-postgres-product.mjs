@@ -167,7 +167,7 @@ async function exerciseHostedOpenAI({ admin, at, getRuntimeOptions, users, subje
       apiKeyEnv: 'ETF_OPENAI_API_KEY',
       maxOutputTokens: 1024
     },
-    limits: { model: 3, maxRounds: 4 }
+    limits: { model: 4, maxRounds: 4, timeoutMs: 120000 }
   };
   const projectRoot = join(at, 'native-openai-projects');
   await mkdir(projectRoot, { mode: 0o700 });
@@ -190,8 +190,64 @@ async function exerciseHostedOpenAI({ admin, at, getRuntimeOptions, users, subje
     projectRoot,
     port: 0,
     owners: [{ subject: subjects[0], projectId: project.projectId }],
-    ownerOpenAI: { environment: 'stage', configSha256: project.configSha256, liveConfigFile }
+    ownerOpenAI: { environment: 'stage', configSha256: project.configSha256, liveConfigFile },
+    ownerData: {
+      profile: 'fundlix-public-sofr@1',
+      environment: 'stage',
+      projectId: project.projectId,
+      configSha256: project.configSha256
+    }
   };
+  const tracePath = join(at, 'owner-data-fetch-trace.jsonl');
+  const preloadPath = join(at, 'owner-data-test-preload.mjs');
+  await writeFile(
+    preloadPath,
+    `
+    import { appendFileSync } from 'node:fs';
+
+    let modelCall = 0;
+    const log = (entry) => appendFileSync(${JSON.stringify(tracePath)}, JSON.stringify(entry) + '\\n');
+    globalThis.fetch = async (input, init) => {
+      const url = String(input);
+      if (url.startsWith('https://markets.newyorkfed.org/api/rates/secured/sofr/search.json?')) {
+        log({ kind: 'sofr', url, method: init?.method });
+        return Response.json({ refRates: [{ type: 'SOFR', effectiveDate: '2026-12-19', percentRate: 5.31 }] });
+      }
+      if (url === ${JSON.stringify(OPENAI_RESPONSES_ENDPOINT)}) {
+        const body = JSON.parse(init.body);
+        log({ kind: 'model', tools: body.tools?.map((tool) => tool.name) ?? [] });
+        const outputs = body.input.filter((item) => item.type === 'function_call_output');
+        let output;
+        if (modelCall++ === 0) {
+          output = { type: 'function_call', status: 'completed', call_id: 'call_data_search',
+            name: 'search_data', arguments: '{"text":"SOFR"}' };
+        } else if (!outputs.some((item) => item.call_id === 'call_data_describe')) {
+          const prior = JSON.parse(outputs.at(-1).output);
+          const handle = prior.value.items[0].handle;
+          output = { type: 'function_call', status: 'completed', call_id: 'call_data_describe',
+            name: 'describe_data', arguments: JSON.stringify({ handle }) };
+        } else if (!outputs.some((item) => item.call_id === 'call_data_query')) {
+          const prior = JSON.parse(outputs.at(-1).output);
+          const handle = prior.value.handle;
+          if (handle !== 'nyfed-sofr' || prior.value.unit !== 'percent')
+            throw Error('Wrong Data description');
+          output = { type: 'function_call', status: 'completed', call_id: 'call_data_query',
+            name: 'query_data', arguments: JSON.stringify({ handle, on: '2026-12-19' }) };
+        } else {
+          const result = JSON.parse(outputs.at(-1).output);
+          if (result.status !== 'succeeded' || result.value.value !== '5.31' ||
+              result.value.source.identityEvidence !== 'verified-response')
+            throw Error('Expected a verified New York Fed tool result');
+          output = { type: 'message', role: 'assistant', status: 'completed',
+            content: [{ type: 'output_text', text: 'The New York Fed SOFR for 2026-12-19 was 5.31 percent.' }] };
+        }
+        return Response.json({ object: 'response', model: ${JSON.stringify(OPENAI_RESPONSES_MODEL)}, status: 'completed', output: [output] });
+      }
+      throw Error('Unexpected transport');
+    };
+  `,
+    { mode: 0o600, flag: 'wx' }
+  );
   const env = {
     PATH: '/usr/bin:/bin',
     HOME: at,
@@ -199,7 +255,8 @@ async function exerciseHostedOpenAI({ admin, at, getRuntimeOptions, users, subje
     OPEN_ETF_AGENT_RUNTIME_STORE: 'postgres',
     OPEN_ETF_AGENT_RUNTIME_DATABASE_URL: runtimeUrl,
     FUNDLIX_OWNER_ENVIRONMENT: 'stage',
-    CREDENTIALS_DIRECTORY: credentials
+    CREDENTIALS_DIRECTORY: credentials,
+    NODE_OPTIONS: '--import=' + preloadPath
   };
   await refuse(at, config, 'ACCOUNT_OWNER_OPENAI_ENVIRONMENT', {
     ...env,
@@ -207,7 +264,11 @@ async function exerciseHostedOpenAI({ admin, at, getRuntimeOptions, users, subje
   });
   await refuse(
     at,
-    { ...config, ownerOpenAI: { ...config.ownerOpenAI, configSha256: '9'.repeat(64) } },
+    {
+      ...config,
+      ownerOpenAI: { ...config.ownerOpenAI, configSha256: '9'.repeat(64) },
+      ownerData: { ...config.ownerData, configSha256: '9'.repeat(64) }
+    },
     'ACCOUNT_OWNER_OPENAI_PROJECT',
     env
   );
@@ -237,19 +298,82 @@ async function exerciseHostedOpenAI({ admin, at, getRuntimeOptions, users, subje
     });
     assert.equal(other.status, 401);
     const owner = await signIn(app, users[0]);
-    const readOwner = async () => {
+    const readOwner = async (expectData) => {
       const workspace = await call(app, '/api/workspace', { cookie: owner });
       assert.equal(workspace.status, 200);
       assert.equal(workspace.data.mode, 'live-research');
       assert.equal(workspace.data.projectId, project.projectId);
-      assert.ok(!workspace.text.includes('synthetic-no-paid'));
+      assert.doesNotMatch(workspace.text, /synthetic-no-paid/);
+      const { tools } = workspace.data.toolCatalog;
+      assert.equal(
+        tools.some((tool) => tool.label === 'Fundlix Data' && tool.note.includes('SOFR')),
+        expectData
+      );
+      assert.equal(workspace.data.liveNotice.connectivity.search, false);
       assert.deepEqual((await call(app, '/api/daily-watch', { cookie: owner })).data.items, []);
     };
-    await readOwner();
+    await readOwner(true);
+    const conversation = await call(app, '/api/conversations', { body: {}, cookie: owner });
+    assert.equal(conversation.status, 201, conversation.text);
+    const messageId = 'owner-data-' + randomUUID();
+    const submitted = await call(app, '/api/conversations/' + conversation.data.id + '/messages', {
+      body: { messageId, question: 'Read the approved SOFR dataset for 2026-12-19.' },
+      cookie: owner
+    });
+    assert.equal(submitted.status, 202, submitted.text);
+    let completed = false;
+    for (let attempt = 0; attempt < 120; attempt++) {
+      const state = await call(app, '/api/conversations/' + conversation.data.id, {
+        cookie: owner
+      });
+      const message = state.data?.messages?.find((entry) => entry.id === messageId);
+      if (message && !message.working && message.status === 'completed') {
+        completed = true;
+        break;
+      }
+      await delay(40);
+    }
+    assert.equal(completed, true, 'Owner Data Run must complete through the normal Web scheduler.');
+    const trace = (await readFile(tracePath, 'utf8'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+    assert.equal(trace.filter((entry) => entry.kind === 'sofr').length, 1);
+    assert.deepEqual(
+      trace
+        .filter((entry) => entry.kind === 'model')
+        .map((entry) => entry.tools.filter((name) => name.endsWith('_data'))),
+      [
+        ['search_data', 'describe_data', 'query_data'],
+        ['search_data', 'describe_data', 'query_data'],
+        ['search_data', 'describe_data', 'query_data'],
+        ['search_data', 'describe_data', 'query_data']
+      ]
+    );
+    const path = '/api/conversations/' + conversation.data.id + '/messages/' + messageId;
+    const progress = await call(app, path + '/progress', { cookie: owner });
+    const body = await call(app, path + '/body', { cookie: owner });
+    assert.equal(progress.status, 200);
+    assert.deepEqual(
+      progress.data.steps.filter((step) => step.code === 'tool_returned').map((step) => step.label),
+      ['检索数据目录已返回', '查看数据口径已返回', '查询数据已返回']
+    );
+    assert.equal(body.status, 200);
+    assert.equal(body.data.messageId, messageId);
+    assert.equal(body.data.conversationId, conversation.data.id);
+    assert.match(body.data.body.text, /SOFR.*5[.]31/);
+    assert.equal(body.data.body.sha256, sha(body.data.body.text));
     await app.close();
     assert.deepEqual(await app.exit, [0, null]);
+    // The saved answer stays readable after restart with no Data binding.
+    const { ownerData: _pins, ...withoutData } = config;
+    await writeFile(launchPath, JSON.stringify(withoutData), { mode: 0o600 });
     app = await open();
-    await readOwner();
+    await readOwner(false);
+    const cold = await call(app, path + '/body', { cookie: owner });
+    assert.equal(cold.status, 200);
+    assert.deepEqual(cold.data, body.data);
+    assert.equal((await readFile(tracePath, 'utf8')).trim().split('\n').length, trace.length);
     assert.deepEqual(await readFile(recordPath), original);
   } finally {
     await app.close();
