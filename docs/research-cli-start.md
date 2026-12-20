@@ -27,9 +27,13 @@ Astra 使用官方模型 ID，不声称锁定不可变快照；使用 `fixtures/
 
 项目只初始化一次。三个参数分别同意使用配置中的提供方、发出这道题以及最多一次受限模型请求。不传 PDF、不启工具、不回落到假答案；用量没返回就视为未知，不记成零。失败或超时后别换 ID 重试同一问，先用 `run inspect` 和 `run report` 查看原 Run（不调用模型）。
 
+**使用预构建的 Linux 归档：** 在解包后的根目录运行 `npm run research -- --help`。沿用上文随包配置时，将路径改为 `dist/fixtures/research-cli-live-public-model.json`。有自己的现金流输入文件时，可执行 `npm run wealth:cashfloor -- --input FILE --json`，不需要模型或数据库。
+
 ## English
 
 `npm run agent -- --case document-compare` uses a fixture and needs no key. The commands above use one explicit [GPT-5.4 mini Responses snapshot](https://developers.openai.com/api/docs/models/gpt-5.4-mini) on a new text-only Project. Use the exact model from the table; choose it only if the same provider project/key can access it. The existing Terra profile is unchanged. Use your own authorized `ETF_OPENAI_API_KEY` through the environment or a secret manager, not in a question, argument, configuration file or Git. The three flags explicitly authorize the provider, the question data and one bounded request. A failed or ambiguous request never falls back to a fixture. Inspect or reopen the same Run instead of submitting it again. The existing explicit `run submit` / `run work` workflow is unchanged.
+
+**Using the prebuilt Linux archive:** Run `npm run research -- --help` from the extracted directory. For the bundled configuration above, use `dist/fixtures/research-cli-live-public-model.json`. To run a cash-floor calculation from your own input file, use `npm run wealth:cashfloor -- --input FILE --json`. It needs no model or database.
 
 ### 原答发布后自动交给 Fundlix Eval（可选）
 

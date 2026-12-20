@@ -8,6 +8,7 @@ import {
   cancelResearchTask
 } from '../research-project/project.mts';
 import { configuredProjectPostgresUrl } from '../research-project/persistence.mts';
+import { OWNER_OPENAI_PRIMARY_PROFILE } from '../providers/openai-responses.mts';
 type OperationInput<F> = F extends (request: infer P) => unknown ? P : never;
 type Project = { projectDir: string };
 type Task = Project & { runId: string };
@@ -68,8 +69,10 @@ export async function runDueScheduledTasks({
     if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(expectedPostgresProjectId))
       fail('PROJECT_POSTGRES_BINDING_INVALID');
     if (!configuredProjectPostgresUrl()) fail('PROJECT_POSTGRES_REQUIRED');
-    await inspectResearchProject({ projectDir, expectedPostgresProjectId });
   }
+  const owner = await inspectResearchProject({ projectDir, expectedPostgresProjectId });
+  if (owner.config.openAIResponsesProfile === OWNER_OPENAI_PRIMARY_PROFILE)
+    fail('PROJECT_OWNER_OPENAI_DAILY_WORKER_REQUIRED');
   async function readBoundTask(runId: string) {
     const current = await inspectScheduledTask({ projectDir, runId });
     if (

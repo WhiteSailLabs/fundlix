@@ -33,6 +33,7 @@ import {
   createResearchProject,
   updateResearchProject,
   inspectResearchProject,
+  liveCredentialBinding,
   isOpenAITextOnly,
   readProjectJson,
   submitResearchTask,
@@ -1059,6 +1060,7 @@ export async function runResearchCli(
       const definition = ask ? null : (await inspectResearchTask({ projectDir, runId })).definition;
       const config = project?.config ?? definition?.config;
       if (config?.gateway.mode !== 'live') fail('CLI_LIVE_WORK_REQUIRED');
+      const expectedLiveConfigSha256 = await liveCredentialBinding(projectDir, config);
       if (
         ask &&
         (config.gateway.protocol !== 'responses' ||
@@ -1115,6 +1117,7 @@ export async function runResearchCli(
           projectDir,
           runId,
           apiKey: secret,
+          expectedLiveConfigSha256,
           hostSignal: host.signal,
           ...(diagnostics
             ? {

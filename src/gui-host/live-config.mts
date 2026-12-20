@@ -1,5 +1,8 @@
 import { PROFILE as PUBLIC_SOFR_PROFILE, isSofrDate } from '../data/public-sofr-profile.mjs';
-import { openAIResponsesCredential } from '../providers/openai-responses.mts';
+import {
+  openAIResponsesCredential,
+  OWNER_OPENAI_PRIMARY_PROFILE
+} from '../providers/openai-responses.mts';
 import { validateResearchConfig } from '../research-project/project.mts';
 import {
   directDeepSeekProfile,
@@ -16,7 +19,7 @@ function fail(code: string): never {
   throw Object.assign(new Error(code), { code });
 }
 
-export function prepareGuiLiveConfig(input: unknown, env: NodeJS.ProcessEnv) {
+export function parseGuiLiveProjectConfig(input: unknown) {
   // The file selects an existing adapter and native per-Run limits.
   // The trusted launcher passes an environment reference, not a credential in this file.
   if (
@@ -29,6 +32,7 @@ export function prepareGuiLiveConfig(input: unknown, env: NodeJS.ProcessEnv) {
       'reasoningEffortProfile',
       'goMimoFallback',
       'openAIBackup',
+      'ownerOpenAIPrimary',
       'chatFirstHop',
       'geminiFreeBackup'
     ]) ||
@@ -45,6 +49,14 @@ export function prepareGuiLiveConfig(input: unknown, env: NodeJS.ProcessEnv) {
     !Object.hasOwn(input.limits, 'model')
   )
     fail('GUI_LIVE_CONFIG_INVALID');
+  const primaryOwner = Object.hasOwn(input, 'ownerOpenAIPrimary');
+  if (
+    primaryOwner &&
+    (input.ownerOpenAIPrimary !== OWNER_OPENAI_PRIMARY_PROFILE ||
+      !shape(input, ['gateway', 'limits', 'ownerOpenAIPrimary', 'connectivity']) ||
+      input.gateway.protocol !== 'responses')
+  )
+    fail('GUI_OWNER_OPENAI_PRIMARY_CONFIG_INVALID');
   // A sourced PDF turn is not a freeform profile. No connectivity, backups
   // or owner-specific options may be inherited from another launch file.
   const pdfEvidence = Object.hasOwn(input, 'pdfEvidence');
@@ -68,7 +80,7 @@ export function prepareGuiLiveConfig(input: unknown, env: NodeJS.ProcessEnv) {
   const responses = input.gateway.protocol === 'responses';
   if (
     responses
-      ? !pdfEvidence && !publicSofr
+      ? !pdfEvidence && !publicSofr && !primaryOwner
       : Object.hasOwn(input.gateway, 'protocol') || Object.hasOwn(input.gateway, 'maxOutputTokens')
   )
     fail('GUI_LIVE_CONFIG_INVALID');
@@ -82,6 +94,7 @@ export function prepareGuiLiveConfig(input: unknown, env: NodeJS.ProcessEnv) {
     capabilities: pdfEvidence ? ['report', 'pdf'] : ['report'],
     contextBytes: 1048576,
     limits: input.limits,
+    ...(primaryOwner ? { openAIResponsesProfile: OWNER_OPENAI_PRIMARY_PROFILE } : {}),
     ...(publicSofr && shape(input.publicSofr, ['profile', 'requestedOn'])
       ? {
           openAIResponsesProfile: PUBLIC_SOFR_PROFILE,
@@ -98,7 +111,11 @@ export function prepareGuiLiveConfig(input: unknown, env: NodeJS.ProcessEnv) {
   };
   // Project is the validating decoder for these untrusted operator values. Keep
   // its exact validation and refusal codes; no raw field is used as validated.
-  const config = validateResearchConfig(raw as Parameters<typeof validateResearchConfig>[0]);
+  return validateResearchConfig(raw as Parameters<typeof validateResearchConfig>[0]);
+}
+
+export function prepareGuiLiveConfig(input: unknown, env: NodeJS.ProcessEnv) {
+  const config = parseGuiLiveProjectConfig(input);
   if (config.gateway.protocol === 'responses')
     return { config, apiKey: openAIResponsesCredential(env) };
   const { endpoint, provider, model, apiKeyEnv } = config.gateway;
@@ -142,8 +159,9 @@ export function prepareGuiLiveConfig(input: unknown, env: NodeJS.ProcessEnv) {
     }
   }
   // Launch policy, not a credential, a project-wide default or a new authorization.
-  const openAIFirst = Object.hasOwn(input, 'chatFirstHop');
-  if (openAIFirst && (input.chatFirstHop !== 'openai-responses@1' || !openAIKey))
+  const launch = input as Record<string, unknown>;
+  const openAIFirst = Object.hasOwn(launch, 'chatFirstHop');
+  if (openAIFirst && (launch.chatFirstHop !== 'openai-responses@1' || !openAIKey))
     fail('GUI_CHAT_FIRST_HOP_INVALID');
   let geminiFreeKey: string | undefined;
   if (config.ownerGeminiFree) {
