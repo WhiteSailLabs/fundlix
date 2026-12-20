@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { retirementExample } from './retirement.mjs';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -573,19 +574,16 @@ function pageContent(lang, i) {
       '<nav class="jump" aria-label="' +
       esc(isZh ? '本页目录' : 'On this page') +
       '">' +
-      [trialRoute, 'try', 'verify', 'operate', 'limits']
-        .map((id, j) =>
-          link(
-            '#' + id,
-            [
-              isZh ? '免安装体验' : 'No-setup demo',
-              c.trialTitle,
-              c.verifyTitle,
-              c.operateTitle,
-              c.limitsTitle
-            ][j]
-          )
-        )
+      [
+        [trialRoute, isZh ? '免安装体验' : 'No-setup demos'],
+        [ivvRoute, isZh ? 'IVV 费率示例' : 'IVV fee example'],
+        ['retirement', isZh ? '停存一年' : 'Pause saving'],
+        ['try', c.trialTitle],
+        ['verify', c.verifyTitle],
+        ['operate', c.operateTitle],
+        ['limits', c.limitsTitle]
+      ]
+        .map(([id, label]) => link('#' + id, label))
         .join('') +
       '</nav>';
     const localhost = link('http://127.0.0.1:19876', '127.0.0.1:19876');
@@ -607,6 +605,7 @@ function pageContent(lang, i) {
       links +
         browserTrials(lang) +
         ivvExample(lang) +
+        retirementExample(lang, local(lang, i, isZh ? 'en' : 'zh', i)) +
         section(
           c.trialTitle,
           cols([
