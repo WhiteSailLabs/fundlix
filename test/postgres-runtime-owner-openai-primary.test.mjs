@@ -185,7 +185,12 @@ test(
   async (t) => {
     const postgres = new URL(testPostgres);
     assert.ok(['127.0.0.1', '[::1]'].includes(postgres.hostname));
-    assert.ok(postgres.pathname.includes('test'));
+    assert.ok(
+      (postgres.pathname === '/owner_route_test' && postgres.username === 'fundlix_fixture') ||
+        (/^\/qualification_[a-f0-9]{12}$/.test(postgres.pathname) &&
+          postgres.username === 'runtime_' + postgres.pathname.slice('/qualification_'.length)),
+      'test requires the isolated local fixture or existing PostgreSQL qualification role'
+    );
     const oldEnv = {
       OPEN_ETF_AGENT_RUNTIME_STORE: process.env.OPEN_ETF_AGENT_RUNTIME_STORE,
       OPEN_ETF_AGENT_RUNTIME_DATABASE_URL: process.env.OPEN_ETF_AGENT_RUNTIME_DATABASE_URL
