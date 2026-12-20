@@ -23,6 +23,15 @@
   <img src="docs/assets/fundlix-report-readback.gif" alt="合成财报的三个步骤：打开报告、核对引用的原始 PDF 页、重新打开原报告" width="900" />
 </picture>
 
+## Fundlix 的四个工具
+
+| 工具 | 能帮你做什么 | 从哪开始 |
+| --- | --- | --- |
+| **Fundlix Agent / CLI** | 从一个投研问题出发，核对报告里的引用，之后还能打开同一份报告。 | [CLI 使用指南](packages/cli/README.md) |
+| **Fundlix Data** | 读取带日期、来源和单位的金融数据。标准安装已包含，也可以单独使用。 | [Data 使用指南](https://github.com/hpoenixf/fundlix-data/blob/main/README.zh-CN.md) |
+| **Fundlix Eval** | 直接给保存的原答评分，不用重新提问。规则判不了的情况，可以另做模型评审或人工复核。 | [Eval 使用指南](https://github.com/hpoenixf/fundlix-eval/blob/main/README.zh-CN.md) |
+| **Agent Engineering Suite** | 检查研发任务有没有关联验收证据。检查的是结构，不替代对答案质量的判断。 | [Suite 使用指南](https://github.com/hpoenixf/agent-engineering-suite/blob/main/README.zh-CN.md) |
+
 <a id="quickstart"></a>
 ## 快速运行 · Quickstart
 
@@ -39,7 +48,7 @@ npm run build
 npm run agent -- --case document-compare
 ```
 
-安装时会自动带上 Fundlix Data。运行 `npm run data` 即可离线查看 ETF 样例，也可以[切换自己的数据源](docs/fund-data.md)。
+运行 `npm run data` 即可离线查看 ETF 样例，也可以[切换自己的数据源](docs/fund-data.md)。
 
 **看一份报告，不只看截图。** 这段演示用的是从合成财报实际生成的 HTML 报告。打开生成的报告后，可以从引用跳到随包 PDF 的原始页。[复现这份财报报告](docs/financial-report.md#先跑完整用户路径)。
 

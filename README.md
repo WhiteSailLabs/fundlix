@@ -24,6 +24,15 @@
   <img src="docs/assets/fundlix-report-readback.gif" alt="Three steps: open a synthetic financial report, inspect the cited PDF page, and reopen the same report" width="900" />
 </picture>
 
+## The Fundlix ecosystem
+
+| Tool | What it helps you do | Start here |
+| --- | --- | --- |
+| **Fundlix Agent / CLI** | Ask a research question, check the cited sources, and reopen the same report. | [CLI guide](packages/cli/README.md) |
+| **Fundlix Data** | Read financial data with its date, source, and units. The standard Fundlix installation includes it, and you can use it on its own. | [Data guide](https://github.com/hpoenixf/fundlix-data/blob/main/README.md) |
+| **Fundlix Eval** | Grade saved answers without asking the same question again. Use model or human review when a rule alone is not enough. | [Eval guide](https://github.com/hpoenixf/fundlix-eval/blob/main/README.md) |
+| **Agent Engineering Suite** | Check that development tasks link to their acceptance evidence. It checks structure, not answer quality. | [Suite guide](https://github.com/hpoenixf/agent-engineering-suite/blob/main/README.md) |
+
 <a id="quickstart"></a>
 ## Quickstart
 
@@ -40,7 +49,7 @@ npm run build
 npm run agent -- --case document-compare
 ```
 
-The standard install includes Fundlix Data. Run `npm run data` for an offline ETF example or [use your own data source](docs/fund-data.md).
+Run `npm run data` for an offline ETF example or [use your own data source](docs/fund-data.md).
 
 The [synthetic report](docs/financial-report.en.md#run-the-offline-example) links back to the original sample PDF pages.
 
