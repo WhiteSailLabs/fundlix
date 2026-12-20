@@ -218,7 +218,8 @@ import {
   createOpenAIResponsesGateway as createOpenAIResponsesGatewayImpl,
   matchesOpenAIResponsesRoute,
   OPENAI_RESPONSES_MODEL,
-  OPENAI_OWNER_REQUEST_BYTES
+  OPENAI_OWNER_REQUEST_BYTES,
+  OWNER_OPENAI_PRIMARY_PROFILE
 } from '../providers/openai-responses.mts';
 import { openMemoryLibrary as openMemoryLibraryImpl } from '../memory/library.mts';
 import { openDurableMemory as openDurableMemoryImpl } from '../memory/durable.mts';
@@ -819,6 +820,7 @@ export function validateResearchConfig(input: ConfigInput): ProjectConfig {
   )
     fail('PROJECT_CAPABILITIES');
   const publicSofr = input.openAIResponsesProfile === PUBLIC_SOFR_PROFILE;
+  const primaryOwner = input.openAIResponsesProfile === OWNER_OPENAI_PRIMARY_PROFILE;
   if (
     publicSofr
       ? !isSofrDate(input.publicSofrDate) ||
@@ -831,7 +833,7 @@ export function validateResearchConfig(input: ConfigInput): ProjectConfig {
     fail('PROJECT_PUBLIC_SOFR_CONFIG');
   if (
     input.openAIResponsesProfile !== undefined &&
-    (g.protocol !== 'responses' || (!publicSofr && !isOpenAITextOnly(input)))
+    (g.protocol !== 'responses' || (!publicSofr && !isOpenAITextOnly(input) && !primaryOwner))
   )
     fail('PROJECT_OPENAI_RESPONSES_CONFIG');
   if (g.protocol === 'responses') {
@@ -844,6 +846,7 @@ export function validateResearchConfig(input: ConfigInput): ProjectConfig {
       'contextBytes',
       'capabilities',
       'openAIResponsesProfile',
+      ...(primaryOwner ? ['ownerConnectivity'] : []),
       ...(publicSofr ? ['publicSofrDate'] : [])
     ]);
     if (
@@ -861,7 +864,7 @@ export function validateResearchConfig(input: ConfigInput): ProjectConfig {
         input.openAIResponsesProfile === 'text-only-comparison@1' && g.maxOutputTokens === undefined
       ) &&
         !integer(g.maxOutputTokens, 256, 32768)) ||
-      (publicSofr || isOpenAITextOnly(input)
+      (publicSofr || primaryOwner || isOpenAITextOnly(input)
         ? input.capabilities.length !== 1 || input.capabilities[0] !== 'report'
         : input.capabilities.length !== 2 || !input.capabilities.includes('pdf'))
     )
@@ -1117,7 +1120,6 @@ export async function createResearchProject({
   directory: string;
   config: ConfigInput;
 }) {
-  directory = await ensureSafeDirectory(directory);
   const config = validateResearchConfig(
     newKnowledgeProjectConfig(
       newProjectConfig({
@@ -1126,8 +1128,14 @@ export async function createResearchProject({
       })
     )
   );
-  const persistence = newProjectPersistence(),
-    entries = await readdir(directory);
+  const persistence = newProjectPersistence();
+  if (
+    config.openAIResponsesProfile === OWNER_OPENAI_PRIMARY_PROFILE &&
+    persistence !== 'postgres@1'
+  )
+    fail('PROJECT_OWNER_OPENAI_POSTGRES_REQUIRED');
+  directory = await ensureSafeDirectory(directory);
+  const entries = await readdir(directory);
   const resuming = persistence && entries.includes('project-init.json');
   const allowed = resuming
     ? ['.gitignore', 'project-init.json', 'admission-owners', 'tasks']
@@ -1189,6 +1197,11 @@ async function readProjectRecord(projectDir: string): Promise<ProjectRecord> {
     fail('PROJECT_CONFIG_CHANGED');
   validateResearchConfig(record.config);
   projectPostgres(record);
+  if (
+    record.config.openAIResponsesProfile === OWNER_OPENAI_PRIMARY_PROFILE &&
+    record.persistence !== 'postgres@1'
+  )
+    fail('PROJECT_OWNER_OPENAI_POSTGRES_REQUIRED');
   let current;
   try {
     current = await readProjectJson<ProjectRecord>(join(projectDir, 'config-current.json'));
@@ -1205,6 +1218,11 @@ async function readProjectRecord(projectDir: string): Promise<ProjectRecord> {
     )
       fail('PROJECT_CONFIG_CHANGED');
     validateResearchConfig(current.config);
+    if (
+      current.config.openAIResponsesProfile === OWNER_OPENAI_PRIMARY_PROFILE &&
+      current.persistence !== 'postgres@1'
+    )
+      fail('PROJECT_OWNER_OPENAI_POSTGRES_REQUIRED');
     return current;
   }
   return record;
@@ -1227,6 +1245,19 @@ export async function inspectResearchProject({
     );
   return project;
 }
+
+// Call before looking up any secret from a frozen Run. When this workspace
+// selected its independent OpenAI owner, old Go definitions are read-only.
+export async function liveCredentialBinding(projectDir: string, frozen: ProjectConfig) {
+  const current = await readProjectRecord(projectDir);
+  if (
+    current.config.openAIResponsesProfile !== OWNER_OPENAI_PRIMARY_PROFILE &&
+    frozen.openAIResponsesProfile !== OWNER_OPENAI_PRIMARY_PROFILE
+  )
+    return undefined;
+  if (current.configSha256 !== hash(frozen)) fail('PROJECT_LIVE_CREDENTIAL_BINDING_CHANGED');
+  return current.configSha256;
+}
 // A configuration revision affects future admissions only. Existing task records
 // retain their original config/grant and are never rewritten by this operation.
 export async function updateResearchProject({
@@ -1237,6 +1268,14 @@ export async function updateResearchProject({
   projectDir = await safeDirectory(projectDir);
   if (!hex(expectedConfigSha256)) fail('PROJECT_CONFIG_EXPECTED_REQUIRED');
   const config = validateResearchConfig(newProjectConfig(requested));
+  // Provider handoff needs its own quiesced Project/capacity registration and
+  // original history proof. Never enable it as an ordinary settings update.
+  if (
+    config.openAIResponsesProfile === OWNER_OPENAI_PRIMARY_PROFILE &&
+    (await inspectResearchProject({ projectDir })).config.openAIResponsesProfile !==
+      OWNER_OPENAI_PRIMARY_PROFILE
+  )
+    fail('PROJECT_OWNER_OPENAI_MIGRATION_REQUIRED');
   for (const p of config.trustedPackages ?? []) p.modulePath = resolve(projectDir, p.modulePath);
   const lockPath = join(projectDir, 'config-update.lock');
   let lock;
@@ -1256,6 +1295,12 @@ export async function updateResearchProject({
     await lock.sync();
     const previous = await inspectResearchProject({ projectDir });
     if (previous.configSha256 !== expectedConfigSha256) fail('PROJECT_CONFIG_CONFLICT');
+    if (
+      (previous.config.openAIResponsesProfile === OWNER_OPENAI_PRIMARY_PROFILE ||
+        config.openAIResponsesProfile === OWNER_OPENAI_PRIMARY_PROFILE) &&
+      previous.config.openAIResponsesProfile !== config.openAIResponsesProfile
+    )
+      fail('PROJECT_OWNER_OPENAI_MIGRATION_REQUIRED');
     if (
       previous.schemaVersion === PROJECT_V1 &&
       hash(previous.config.gateway) !== hash(config.gateway)
@@ -1454,6 +1499,8 @@ function assertOpenAITextOnlyScope(
   manifest: string | null,
   restricted: readonly unknown[]
 ) {
+  if (config.openAIResponsesProfile === OWNER_OPENAI_PRIMARY_PROFILE && manifest !== null)
+    fail('PROJECT_OWNER_OPENAI_ATTACHMENT_UNSUPPORTED');
   if (
     config.openAIResponsesProfile === PUBLIC_SOFR_PROFILE &&
     (manifest !== null || restricted.some((v) => v !== undefined))
@@ -1469,8 +1516,9 @@ export function supportsOwnerFreeform(config: ConfigInput) {
   const g = config?.gateway;
   return (
     g?.mode === 'live' &&
-    g.provider === OPENCODE_GO_OWNER_PROVIDER &&
-    g.endpoint === OPENCODE_GO_CURRENT_ENDPOINT &&
+    ((g.provider === OPENCODE_GO_OWNER_PROVIDER && g.endpoint === OPENCODE_GO_CURRENT_ENDPOINT) ||
+      (config.openAIResponsesProfile === OWNER_OPENAI_PRIMARY_PROFILE &&
+        matchesOpenAIResponsesRoute(g))) &&
     config.capabilities.length === 1 &&
     config.capabilities[0] === 'report' &&
     config.allowedTools === undefined
@@ -3613,6 +3661,14 @@ export async function workResearchTask({
   if (typeof requireFreshSchedule !== 'boolean') fail('INVALID_SCHEDULE_OBSERVATION');
   projectDir = await safeDirectory(projectDir);
   const definition = await readTask(projectDir, runId);
+  await liveCredentialBinding(projectDir, definition.config);
+  if (
+    controls.expectedLiveConfigSha256 !== undefined &&
+    (!hex(controls.expectedLiveConfigSha256) ||
+      definition.config.gateway.mode !== 'live' ||
+      hash(definition.config) !== controls.expectedLiveConfigSha256)
+  )
+    fail('PROJECT_LIVE_CREDENTIAL_BINDING_CHANGED');
   await maintainProjectRouteBeforeWork(projectDir, definition, controls.ownerAdmission === true);
   const opened = await assemble(projectDir, definition, { ...controls, dispatch: true });
   try {

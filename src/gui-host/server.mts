@@ -129,6 +129,7 @@ import { readConversationProgress, readConversationRecovery } from '../conversat
 import { readGuiResearchProgress, readGuiReasoningEffort } from './progress.mts';
 import { createGoHealth } from '../providers/go-health.mts';
 import { prepareGuiLiveConfig } from './live-config.mts';
+import { OWNER_OPENAI_PRIMARY_PROFILE } from '../providers/openai-responses.mts';
 import { prepareOwnerLangfuse } from './langfuse.mts';
 import { OWNER_MEMORY_JSON_LIMIT } from '../owner-memory/http.mjs';
 import { configuredProjectPostgresUrl, projectPostgres } from '../research-project/persistence.mts';
@@ -664,6 +665,15 @@ async function openWorkspace(
   }
   const live = liveConfig === undefined ? null : prepareGuiLiveConfig(liveConfig, env);
   const publicSofr = live?.config.openAIResponsesProfile === PUBLIC_SOFR_PROFILE;
+  const primaryOwner = live?.config.openAIResponsesProfile === OWNER_OPENAI_PRIMARY_PROFILE;
+  if (
+    primaryOwner &&
+    (scope !== 'mount' ||
+      (processRole !== 'web' && processRole !== 'scheduled-worker') ||
+      typeof expectedExistingProjectId !== 'string' ||
+      !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(expectedExistingProjectId))
+  )
+    reject(403, 'GUI_OWNER_OPENAI_EXISTING_HOST_REQUIRED');
   if (publicSofr && (scope !== 'loopback' || processRole !== 'web'))
     reject(400, 'GUI_PUBLIC_SOFR_LOOPBACK_WEB_ONLY');
   const mode = live ? 'live-research' : 'offline-demo';
@@ -687,7 +697,7 @@ async function openWorkspace(
       scheduleManagement)
   )
     reject(400, 'GUI_PDF_EVIDENCE_LOCAL_ONLY');
-  const acceptsPdf = freeform || localPdf;
+  const acceptsPdf = (freeform && !primaryOwner) || localPdf;
   const materialPreflight = localPdf && !freeform;
   const admissionMode = env.ETF_GUI_CONCURRENT_ADMISSION;
   if (admissionMode !== undefined && !['0', '1'].includes(admissionMode))
@@ -1322,6 +1332,7 @@ async function openWorkspace(
         ...(live
           ? {
               apiKey: live.apiKey,
+              ...(primaryOwner ? { expectedLiveConfigSha256: demo.configSha256 } : {}),
               publicSofrHost,
               openAIKey: live.openAIKey,
               geminiFreeKey: live.geminiFreeKey,

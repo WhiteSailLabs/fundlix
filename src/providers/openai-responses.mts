@@ -56,6 +56,7 @@ type InputItem =
 const isList = (v: unknown): v is unknown[] => Array.isArray(v);
 
 export const OPENAI_RESPONSES_MODEL = 'gpt-6.1-terra';
+export const OWNER_OPENAI_PRIMARY_PROFILE = 'owner-openai-tools@1';
 // Exact documented public snapshot, not a mutable alias. This is intentionally
 // restricted to the new text-only route; PDF and fallback identities stay fixed.
 const publicTextModel = 'gpt-5.4-mini-2026-03-17';

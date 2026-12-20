@@ -4,6 +4,7 @@ import type { SubmitTask } from './contracts.mts';
 type CliOptions = NonNullable<Parameters<typeof runResearchCli>[1]> & { env?: NodeJS.ProcessEnv };
 import {
   inspectResearchTask,
+  liveCredentialBinding,
   submitResearchTask,
   cancelResearchTask,
   readProjectJson
@@ -176,12 +177,14 @@ export async function runResearchRecoveryCli(
     }
     const { definition } = await inspectResearchTask({ projectDir, runId });
     if (definition.config.gateway.mode !== 'live') fail('RECOVERY_FIXTURE_USE_DEMO');
+    const expectedLiveConfigSha256 = await liveCredentialBinding(projectDir, definition.config);
     const apiKey = env[definition.config.gateway.apiKeyEnv];
     if (!apiKey) fail('CLI_API_KEY_ENV_REQUIRED');
     const result = await resumeResearchDelivery({
       projectDir,
       runId,
       apiKey,
+      expectedLiveConfigSha256,
       hostSignal: stop.signal
     });
     // Do not print request bodies, headers or provider errors. Delivered content

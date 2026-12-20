@@ -3,13 +3,21 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { request } from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { lstat, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { startLocalGui } from '../../src/gui-host/server.mts';
+import { parseGuiLiveProjectConfig } from '../../src/gui-host/live-config.mts';
+import { initializeEmptyDaily } from '../../src/gui-host/migrate-daily.mts';
 import { accountProjectBasename } from '../../src/account/site.mts';
 import { startPostgresAccountSite } from '../../src/account/postgres-workspace.mts';
+import { createResearchProject } from '../../src/research-project/project.mts';
+import {
+  OPENAI_RESPONSES_ENDPOINT,
+  OPENAI_RESPONSES_MODEL,
+  OWNER_OPENAI_PRIMARY_PROFILE
+} from '../../src/providers/openai-responses.mts';
 
 const sha = (text) => createHash('sha256').update(text).digest('hex');
 
@@ -90,8 +98,12 @@ async function report(site, workspace, cookie) {
   assert.fail('original report not readable');
 }
 
-async function launch(configPath) {
-  const child = spawn(process.execPath, ['src/account-cli.mjs', 'serve', '--config', configPath], {
+async function launch(
+  configPath,
+  { mode = 'postgres-fixture-accounts', entry = 'src/account-cli.mjs', env } = {}
+) {
+  const child = spawn(process.execPath, [entry, 'serve', '--config', configPath], {
+    env,
     stdio: ['ignore', 'pipe', 'ignore']
   });
   const output = createInterface({ input: child.stdout });
@@ -108,7 +120,7 @@ async function launch(configPath) {
       })
     ]);
     const r = JSON.parse(line);
-    assert.equal(r.mode, 'postgres-fixture-accounts');
+    assert.equal(r.mode, mode);
     assert.ok(Number.isInteger(r.loopbackPort));
     return { port: r.loopbackPort, origin: r.origin, close: stop, exit };
   } catch (error) {
@@ -119,7 +131,7 @@ async function launch(configPath) {
   }
 }
 
-async function refuse(at, config, code) {
+async function refuse(at, config, code, env) {
   const configPath = join(at, 'refuse-' + randomUUID() + '.json');
   await writeFile(configPath, JSON.stringify(config), { mode: 0o600, flag: 'wx' });
   const result = spawnSync(
@@ -127,6 +139,7 @@ async function refuse(at, config, code) {
     ['src/account-cli.mjs', 'serve', '--config', configPath],
     {
       encoding: 'utf8',
+      env,
       timeout: 10000
     }
   );
@@ -134,6 +147,113 @@ async function refuse(at, config, code) {
   assert.equal(result.status, 1);
   assert.equal(result.stdout, '');
   assert.equal(result.stderr.trim(), code);
+}
+
+async function exerciseHostedOpenAI({ admin, at, getRuntimeOptions, users, subjects, runtimeUrl }) {
+  const migration = await readFile('scripts/deploy/postgres-daily-watch.sql', 'utf8');
+  await admin.query(
+    migration
+      .replace('\\set ON_ERROR_STOP on\n', '')
+      .replaceAll(':"runtime_role"', '"fixture_project_runtime"')
+  );
+  await admin.query('UPDATE open_etf_account."rateLimit" SET "lastRequest" = 1');
+  const launchConfig = {
+    ownerOpenAIPrimary: OWNER_OPENAI_PRIMARY_PROFILE,
+    gateway: {
+      provider: 'openai-direct',
+      protocol: 'responses',
+      endpoint: OPENAI_RESPONSES_ENDPOINT,
+      model: OPENAI_RESPONSES_MODEL,
+      apiKeyEnv: 'ETF_OPENAI_API_KEY',
+      maxOutputTokens: 1024
+    },
+    limits: { model: 3, maxRounds: 4 }
+  };
+  const projectRoot = join(at, 'native-openai-projects');
+  await mkdir(projectRoot, { mode: 0o700 });
+  const projectDir = join(projectRoot, accountProjectBasename(subjects[0]));
+  const project = await createResearchProject({
+    directory: projectDir,
+    config: parseGuiLiveProjectConfig(launchConfig)
+  });
+  await initializeEmptyDaily(projectDir);
+  const recordPath = join(projectDir, 'project.json');
+  const original = await readFile(recordPath);
+  const credentials = join(at, 'owner-slot-fixture');
+  await mkdir(credentials, { mode: 0o700 });
+  const stage = join(credentials, 'fundlix-owner-openai-stage.key');
+  await writeFile(stage, 'synthetic-no-paid-or-remote-request\n', { mode: 0o600 });
+  const liveConfigFile = join(at, 'owner-native-launch.json');
+  await writeFile(liveConfigFile, JSON.stringify(launchConfig), { mode: 0o600 });
+  const config = {
+    ...getRuntimeOptions(),
+    projectRoot,
+    port: 0,
+    owners: [{ subject: subjects[0], projectId: project.projectId }],
+    ownerOpenAI: { environment: 'stage', configSha256: project.configSha256, liveConfigFile }
+  };
+  const env = {
+    PATH: '/usr/bin:/bin',
+    HOME: at,
+    LANG: 'C.UTF-8',
+    OPEN_ETF_AGENT_RUNTIME_STORE: 'postgres',
+    OPEN_ETF_AGENT_RUNTIME_DATABASE_URL: runtimeUrl,
+    FUNDLIX_OWNER_ENVIRONMENT: 'stage',
+    CREDENTIALS_DIRECTORY: credentials
+  };
+  await refuse(at, config, 'ACCOUNT_OWNER_OPENAI_ENVIRONMENT', {
+    ...env,
+    FUNDLIX_OWNER_ENVIRONMENT: 'production'
+  });
+  await refuse(
+    at,
+    { ...config, ownerOpenAI: { ...config.ownerOpenAI, configSha256: '9'.repeat(64) } },
+    'ACCOUNT_OWNER_OPENAI_PROJECT',
+    env
+  );
+  await refuse(
+    at,
+    { ...config, owners: [...config.owners, { subject: subjects[1], projectId: randomUUID() }] },
+    'ACCOUNT_OWNER_OPENAI_CONFIG',
+    env
+  );
+  // A configured production slot and an ambient key never substitute for Stage.
+  const alternate = join(credentials, 'fundlix-owner-openai-production.key');
+  await rename(stage, alternate);
+  await refuse(at, config, 'ACCOUNT_OWNER_OPENAI_CREDENTIAL', {
+    ...env,
+    ETF_OPENAI_API_KEY: 'unused-ambient-synthetic'
+  });
+  await rename(alternate, stage);
+  const launchPath = join(at, 'owner-native-pg.json');
+  await writeFile(launchPath, JSON.stringify(config), { mode: 0o600 });
+  const entry = process.env.OPEN_ACCOUNT_TEST_BUILT_ENTRY || 'src/account-cli.mjs';
+  const open = () => launch(launchPath, { mode: 'postgres-owner-openai', entry, env });
+  let app = await open();
+  try {
+    assert.equal((await call(app, '/api/workspace')).status, 401);
+    const other = await call(app, '/api/auth/sign-in/email', {
+      body: { email: users[1].email, password: users[1].password }
+    });
+    assert.equal(other.status, 401);
+    const owner = await signIn(app, users[0]);
+    const readOwner = async () => {
+      const workspace = await call(app, '/api/workspace', { cookie: owner });
+      assert.equal(workspace.status, 200);
+      assert.equal(workspace.data.mode, 'live-research');
+      assert.equal(workspace.data.projectId, project.projectId);
+      assert.ok(!workspace.text.includes('synthetic-no-paid'));
+      assert.deepEqual((await call(app, '/api/daily-watch', { cookie: owner })).data.items, []);
+    };
+    await readOwner();
+    await app.close();
+    assert.deepEqual(await app.exit, [0, null]);
+    app = await open();
+    await readOwner();
+    assert.deepEqual(await readFile(recordPath), original);
+  } finally {
+    await app.close();
+  }
 }
 
 export async function exercisePostgresAccountProduct({
@@ -270,6 +390,9 @@ export async function exercisePostgresAccountProduct({
       authenticated: false
     });
     assert.equal((await call(app, original.path, { cookie: active })).status, 200);
+    await app.close();
+    app = undefined;
+    await exerciseHostedOpenAI({ admin, at, getRuntimeOptions, users, subjects, runtimeUrl });
   } finally {
     try {
       await app?.close();

@@ -40,6 +40,14 @@ git -C "$repo" archive "$commit" | tar xf - -C "$out/source"
     'scripts.gui=node dist/src/gui-cli.mjs' \
     'scripts.research=node dist/src/research-cli.mjs' \
     'scripts.wealth:cashfloor=node dist/src/finance/cashfloor-cli.mts'
+  # The optional Account tooling belongs to the release archive only. Keep its
+  # three explicit, inert inputs inside the existing dist/ extraction allowlist;
+  # do not require a sidecar checkout or package in generic builds and images.
+  install -m 0644 scripts/install-account-deps.mjs dist/scripts/install-account-deps.mjs
+  install -d dist/tooling/account-auth-runtime
+  for input in package.json package-lock.json; do
+    install -m 0644 "tooling/account-auth-runtime/$input" "dist/tooling/account-auth-runtime/$input"
+  done
   # Ship only build outputs, runtime dependencies, and required package metadata.
   tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner "${evaluation_only[@]}" -cf - \
     dist node_modules package.json package-lock.json release.receipt | gzip -n > "$out/open-etf-agent.tar.gz"
