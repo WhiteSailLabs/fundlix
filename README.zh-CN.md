@@ -75,9 +75,9 @@ npm run agent -- --case document-compare
 
 **最近三个 GitHub 正式发布**
 
+- **[v2.0.1](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.1) · 安装前验包，安装后核对版本与摘要。** [范围与验收](docs/handoffs/v2.0.1-release-preflight.md)
 - **[v2.0.0](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.0) · 比较职业暂停与持续储蓄的养老缺口。** [范围与验收](docs/handoffs/v2.0.0-release-preflight.md)
 - **[v1.9.0](https://github.com/hpoenixf/fundlix/releases/tag/v1.9.0) · 离线示例和工作区升级检查。** [范围与验收](docs/handoffs/v1.9.0-release-preflight.md)
-- **[v1.8.1](https://github.com/hpoenixf/fundlix/releases/tag/v1.8.1) · 并发导入修复与 CLI 安装核验。** [范围与验收](docs/handoffs/v1.8.1-release-preflight.md)
 
 上述发布指 GitHub 开源项目；托管预发和正式环境单独升级。
 
