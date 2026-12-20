@@ -6,17 +6,20 @@ export LC_ALL=C
 usage() {
   cat <<'USAGE'
 Usage: bash install.sh --version vMAJOR.MINOR.PATCH [--prefix ABSOLUTE_DIR] [--from-local DIR]
+       bash install.sh --verify-only --version vMAJOR.MINOR.PATCH [--from-local DIR]
 Installs a versioned Fundlix CLI bundle without sudo or PATH changes.
 Downloads only that version's official GitHub release assets unless --from-local is supplied.
-Preview: Linux x86-64 with GNU tar/coreutils and Node.js 26.15.1.
+Verification checks the bundle without extracting it to an install directory or running Node.js.
+Preview: Linux x86-64 with GNU tar/coreutils; installation requires Node.js 26.15.1.
 USAGE
 }
 fail() { printf 'Fundlix installer: %s\n' "$*" >&2; exit 1; }
 
-version='' prefix='' local_bundle=''
+version='' prefix='' local_bundle='' verify_only=0
 while (( $# )); do
   case "$1" in
     --help) usage; exit 0 ;;
+    --verify-only) (( ! verify_only )) || fail 'Specify verification mode once.'; verify_only=1; shift ;;
     --version|--prefix|--from-local)
       (( $# >= 2 )) && [[ -n "$2" && "$2" != --* ]] || fail "Missing value for $1."
       case "$1" in
@@ -32,19 +35,24 @@ done
   fail 'Set an exact release tag such as vMAJOR.MINOR.PATCH; latest is not accepted.'
 [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || fail 'No bundle for this platform.'
 [[ $(id -u) != 0 ]] || fail 'Run as an ordinary user, without sudo.'
-[[ $(node --version 2>/dev/null) == v26.15.1 ]] || fail 'This bundle requires Node.js 26.15.1.'
 for command in tar sha256sum stat mktemp; do
   command -v "$command" >/dev/null || fail "Missing command: $command."
 done
-prefix=${prefix:-${XDG_DATA_HOME:-${HOME:?A user home is required}/.local/share}/fundlix}
-[[ "$prefix" == /* && ! -L "$prefix" ]] || fail 'Use a private absolute install directory, not a symlink.'
-mkdir -p -- "$prefix"
-prefix=$(cd -- "$prefix" && pwd -P)
-[[ -O "$prefix" && $(stat -c %a -- "$prefix") =~ ^[0-7][0145][0145]$ ]] ||
-  fail 'The install directory must be owned by you and not writable by other users.'
-destination="$prefix/$version"
-[[ ! -e "$destination" && ! -L "$destination" ]] || fail 'Version already installed; nothing was replaced.'
-work=$(mktemp -d -- "$prefix/.fundlix-install.XXXXXXXX")
+if (( verify_only )); then
+  [[ -z "$prefix" ]] || fail 'Verification does not accept an install prefix.'
+  work=$(mktemp -d -- "${TMPDIR:-/tmp}/.fundlix-verify.XXXXXXXX")
+else
+  [[ $(node --version 2>/dev/null) == v26.15.1 ]] || fail 'This bundle requires Node.js 26.15.1.'
+  prefix=${prefix:-${XDG_DATA_HOME:-${HOME:?A user home is required}/.local/share}/fundlix}
+  [[ "$prefix" == /* && ! -L "$prefix" ]] || fail 'Use a private absolute install directory, not a symlink.'
+  mkdir -p -- "$prefix"
+  prefix=$(cd -- "$prefix" && pwd -P)
+  [[ -O "$prefix" && $(stat -c %a -- "$prefix") =~ ^[0-7][0145][0145]$ ]] ||
+    fail 'The install directory must be owned by you and not writable by other users.'
+  destination="$prefix/$version"
+  [[ ! -e "$destination" && ! -L "$destination" ]] || fail 'Version already installed; nothing was replaced.'
+  work=$(mktemp -d -- "$prefix/.fundlix-install.XXXXXXXX")
+fi
 trap 'rm -rf -- "$work"' EXIT
 asset=fundlix-linux-x64.tar.gz
 expected_manifest_bytes=$((64 + 2 + ${#asset} + 1))
@@ -80,19 +88,34 @@ tar --quoting-style=escape -tzf "$work/$asset" | awk '
   END { exit (bad || NR==0) }
 ' || fail 'Unexpected archive paths.'
 tar --numeric-owner --quoting-style=escape -tvzf "$work/$asset" | awk '
-  /^[-d]/ { next }
+  /^-/ {
+    if ($NF=="dist/src/agent/cli.mjs" || $NF=="dist/src/research-cli.mjs" ||
+        $NF=="dist/src/finance/cashfloor-cli.mts" || $NF=="release.receipt") count[$NF]++
+    next
+  }
+  /^d/ { next }
   /^l/ && $(NF-2) ~ /^node_modules\/[.]bin\/[a-zA-Z0-9_.-]+$/ &&
     $NF ~ /^\.\.\/[a-zA-Z0-9_@-][a-zA-Z0-9_@.\/-]*$/ &&
     substr($NF,4) !~ /(^|\/)\.{1,2}(\/|$)/ { next }
   { bad=1 }
-  END { exit (bad || NR==0) }
-' || fail 'Unexpected archive entry type.'
+  END {
+    if (bad || NR==0) exit 1
+    for (file in count)
+      if (count[file]==1) print file
+  }
+' > "$work/entries" || fail 'Unexpected archive entry type.'
 tar -xOzf "$work/$asset" release.receipt > "$work/release.receipt" || fail 'Bundle receipt is missing.'
 grep -Fxq "version=${version#v}" "$work/release.receipt" &&
   grep -Fxq 'platform=linux/x64' "$work/release.receipt" &&
   grep -Fxq 'node=26.15.1' "$work/release.receipt" &&
   grep -Eq '^commit=[a-f0-9]{40}$' "$work/release.receipt" &&
   grep -Eq '^tree=[a-f0-9]{40}$' "$work/release.receipt" || fail 'Bundle receipt does not match the requested version or platform.'
+
+if (( verify_only )); then
+  [[ $(wc -l < "$work/entries") == 4 ]] || fail 'CLI entry or release receipt is missing or duplicated.'
+  printf 'Verified Fundlix %s linux/x64 SHA-256 %s\n' "$version" "$digest"
+  exit 0
+fi
 
 mkdir -- "$work/payload"
 tar --extract --gzip --file "$work/$asset" --directory "$work/payload" \
