@@ -13,7 +13,7 @@ try {
   for (let i = 0; i < args.length; i += 2) {
     const [flag, value] = args.slice(i, i + 2);
     if (
-      !['--project', '--port', '--live-config', '--role'].includes(flag) ||
+      !['--project', '--port', '--live-config', '--role', '--existing-project-id'].includes(flag) ||
       options.has(flag) ||
       !value ||
       value.startsWith('--')
@@ -29,9 +29,16 @@ try {
   const settings = options.get('--live-config');
   if (!project || (port !== undefined && !/^\d+$/.test(port))) throw new Error('INVALID_OPTIONS');
   const role = options.get('--role') ?? 'combined';
+  const expectedExistingProjectId = options.get('--existing-project-id');
   if (role !== 'combined' && role !== 'web' && role !== 'scheduled-worker')
     throw new Error('INVALID_OPTIONS');
   if (role === 'scheduled-worker' && options.has('--port')) throw new Error('INVALID_OPTIONS');
+  if (
+    expectedExistingProjectId !== undefined &&
+    (role !== 'scheduled-worker' ||
+      !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(expectedExistingProjectId))
+  )
+    throw new Error('INVALID_OPTIONS');
   if (!configuredProjectPostgresUrl())
     throw Object.assign(new Error('WORKSPACE_POSTGRES_REQUIRED'), {
       code: 'WORKSPACE_POSTGRES_REQUIRED'
@@ -49,7 +56,7 @@ try {
   const projectDir = resolve(project);
   gui =
     role === 'scheduled-worker'
-      ? await startLocalScheduledWorker({ projectDir, liveConfig })
+      ? await startLocalScheduledWorker({ projectDir, liveConfig, expectedExistingProjectId })
       : await startLocalGui({
           projectDir,
           port: Number(port ?? 0),
@@ -94,7 +101,7 @@ try {
   process.stderr.write(
     'GUI_START_FAILED: ' +
       (code ??
-        'Usage: npm run workspace -- --project DIR [--port N] [--live-config FILE] [--role combined|web|scheduled-worker]') +
+        'Usage: npm run workspace -- --project DIR [--port N] [--live-config FILE] [--role combined|web|scheduled-worker] [--existing-project-id UUID (scheduled-worker only)]') +
       (code === 'WORKSPACE_POSTGRES_REQUIRED'
         ? ' (set OPEN_ETF_AGENT_RUNTIME_STORE=postgres and OPEN_ETF_AGENT_RUNTIME_DATABASE_URL)'
         : '') +
