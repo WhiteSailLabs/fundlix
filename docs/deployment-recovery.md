@@ -63,6 +63,141 @@ to the tested commit. Do not point external users to a curl install until
 both files are present under the official release's Assets and a fresh
 download verifies the same tarball digest.
 
+### Hosted promotion rehearsal (#653)
+
+`install.sh --verify-only --version vX.Y.Z` and the ordinary no-sudo
+installation check the official package. Installed `bin/fundlix --release-info
+--json` gives version, commit, tree, and archive digest. That is the package's
+recorded identity, not proof of the running services. Likewise, the existing
+deployment doctor's loopback HTTP check is reachability only; its
+`serviceVersion: null` must not be converted into a green version readback.
+
+```sh
+python3 -B scripts/deploy/rehearse-open-release.py --hosted-profile "$SYNTHETIC_PROFILE"
+python3 -B -m unittest discover -s test -p deploy_rehearsal_test.py
+```
+
+This mode is deliberately synthetic-only and has no service, network, model,
+email or database side effects. The schema's fixtures in
+`test/deploy_rehearsal_test.py` exercise the same package identity across Stage
+and production; two distinct environment bindings; a separate live Web and
+scheduled Worker with one observed scheduler; and attached Stage login, native
+answer, independently observed tool/data returns and a no-email scheduled
+execution. The acceptance facts are pinned to the Stage configuration, Project,
+database, observed activation and full package identity. A wrong or missing fact
+does not produce a production-ready result. The CLI exposes no binding values
+or raw answer. A local synthetic result neither authenticates the source nor
+authorizes a real deployment.
+
+For the eventual live path, one existing environment-owned supervisor must
+hold the single-writer fence and supply a scoped, current observation from the
+two actual processes and the PostgreSQL scheduler/queue. A differing digest,
+missing configuration or second scheduler blocks the operation. For an
+unresolved attempt, reobserve that deployment; do not issue another stop/start
+or move the install pointer based on an empty or partial report. A complete
+readback of the same version and digest by both roles can reconcile the
+attempt. Neither an offline launcher nor an automatic downgrade is a hosted
+fallback. Keep the old scratch-reader rollback drill separate: it is not the
+hosted deployment executor. A production blocker does not revoke a qualified
+public release.
+
+Reuse the packaged Account Web entry (`dist/src/account-cli.mjs serve --config`)
+and the separate `dist/src/gui-cli.mjs --role scheduled-worker` on the bound
+existing Project and live configuration. The Worker already acquires a
+Project-scoped PostgreSQL advisory lease and stops on lost leadership. The
+host's registered supervisor, not the build job or this script, must map and
+verify the existing units, stop/disable the legacy scheduler, activate exactly
+one replacement, and read back each process's version and digest. Do not stop a
+healthy legacy instance until the replacement archive has been verified and
+installed and the queue's state has been confirmed. There is no unit or
+permission change bundled in the rehearsal.
+
+### Check the authorized OpenBao configuration before any hosted write
+
+The existing trusted local inventory collector, not a release bundle, must
+produce a status-only preflight for the exact environment, approved package
+and environment binding. Do this before stopping, enabling or starting any
+service; check it again if an interrupted operation is being inspected. The
+synthetic `fundlix-hosted-deployment-rehearsal@3` profile exercises this
+ordering, but is not a credential reader or a live deployment authorization.
+The existing per-environment `code` and `next` show the first blocker;
+`configurationDiagnostics.stage` and `configurationDiagnostics.production`
+report all independently verified setup blockers in fixed order, even if
+Stage acceptance itself is incomplete. Only selected feature slots are
+inspected. An untrusted or unbound inventory produces a single safe reason
+instead of reading its role or slot statuses.
+
+The operator's policy selects the features for Web and Worker independently.
+Both need their registered native model route in the correct environment.
+Check the model slot and the existing Owner, Project and role bindings
+separately. Require Wind, paid search or mail only for a role using it. An
+inventory slot can be verified present, explicitly missing, empty, in the
+wrong environment or not verified as readable. Absence of an inventory row
+or a denied read is not proof that a slot is missing. A named blocked code
+and safe next step distinguish these situations; no raw values, paths, actual
+OpenBao role names, tokens or credential fingerprints belong in the output.
+Presence does not prove a successful live model, tool or mail call.
+
+Bind the status snapshot's `selection` to the current approved feature and
+parity policy, and use `kvSelectionRevision` as a non-secret generation based
+on selected KV **metadata revisions**, never on values or a reusable value
+hash. If those revisions, the required selection, or the actual environment
+configuration binding changes, read again with the same authorized identity
+before acting; old status or comparison evidence cannot clear the blocker.
+
+Where the owner has explicitly approved parity for selected **business KV**
+entries, compare their key names and values only inside the existing trusted
+server process. Read only the approved aliases, use verified non-empty bytes,
+and return only `match`, `mismatch` or `unknown`; do not record values or
+hashes of values. A mismatch or unknown blocks that environment's rollout
+when parity is required. This is a check, not a copy or sync operation.
+Authentication identities, policies, tokens and environment-specific service
+bindings are not parity entries and remain separate. If the existing collector
+cannot check the required scope, report the blocked phase rather than adding
+permissions, using a different environment, or attempting the cutover.
+
+### Observe the two registered systemd processes without changing them
+
+The fixed hosted supervisor can run this under its **existing** identity:
+
+```sh
+python3 -B scripts/deploy/read-hosted-systemd.py "$PRIVATE_ENVIRONMENT_REGISTRATION"
+```
+
+Supply one mode-0600 registration per environment, owned by that reader or
+root. Use `schema: fundlix-hosted-systemd-registration@1`, `environment`
+(`stage` or `production`), `manager` (`system` or the reader's own `user` manager),
+canonical absolute `packageRoot` (the concrete version directory, not
+`current`) and `node` paths, and the approved installed launcher's
+`--release-info --json` output as `identity`. At verified installation record
+`receiptSha256` for `release.receipt` and `launcherSha256` for `bin/fundlix`.
+Set `units.web` and `units.worker` to the actual distinct unit IDs and
+non-root service UID, with the packaged entry file checksum in `entrySha256`
+(Account CLI for Web, GUI scheduled-worker CLI for Worker). Each unit object
+has exactly `name`, `uid` and `entrySha256`. Keep this register private and
+separate from the candidate, service credentials and public CI. Do not add
+permissions or fall back to another identity when observation is unavailable.
+
+The adapter issues only allowlisted `systemctl show` queries. It pairs the
+running MainPID with its Linux start time and exact cgroup-v2 unit membership,
+then verifies the UID, pinned Node/entry role and actual package directory
+against the registered archive metadata. It reads the same unit and process
+again to detect replacement during observation. It does not execute the
+installed launcher or read process environment variables. Output contains
+only redacted per-role state, enablement and verified version/archive digest;
+an inaccessible or ambiguous process is `unknown`, not stopped or up. Exit 0
+means both role observations are definite (including stopped); it is not a
+health or promotion verdict. `schedulerLease` is always `unknown` here.
+
+Before an owner-authorized activation, retain this readback and use the
+existing supervisor's independent read-only PostgreSQL lease/queue check.
+If either role or the lease is unknown, reobserve the same deployment and do
+not stop or retry it. After any guarded stop/start, read back again and verify
+one real Worker lease, authenticated Stage behavior, durable data and a
+no-email scheduled result before requesting production promotion. This script
+does not probe the database, provider or email and does not stop, enable or
+restart any service.
+
 ## Fresh-host recovery
 
 - Restore infrastructure from pinned templates: OS/architecture, Node,
