@@ -479,6 +479,13 @@ test(
     );
     assert.equal(one.profile.maxRequestsPerCase, 1);
     assert.equal(one.profile.maxRequestsPerVersion, 100);
+    const expanded = await evaluate({ ...request, maxRequestsPerVersion: 200 });
+    assert.equal(expanded.profile.maxRequestsPerVersion, 200);
+    assert.deepEqual(expanded.cases, one.cases);
+    await assert.rejects(
+      evaluate({ ...request, maxRequestsPerVersion: 9 }),
+      /INVALID_PLAN_REQUEST_LIMIT/
+    );
     assert.equal(one.profile.model, 'gpt-6.3-astra');
     assert.ok(
       one.cases

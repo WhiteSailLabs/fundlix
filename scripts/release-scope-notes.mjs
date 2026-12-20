@@ -44,7 +44,8 @@ function digestPlan(bytes) {
     ) &&
     plan.profile?.model === 'gpt-6.3-astra' &&
     plan.profile.maxRequestsPerCase === 1 &&
-    plan.profile.maxRequestsPerVersion === 100 &&
+    Number.isSafeInteger(plan.profile.maxRequestsPerVersion) &&
+    plan.profile.maxRequestsPerVersion >= 10 &&
     Array.isArray(plan.cases) &&
     plan.cases.length === 10 &&
     new Set(plan.cases.map((x) => x?.caseId)).size === 10 &&

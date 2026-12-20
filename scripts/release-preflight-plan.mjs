@@ -300,17 +300,15 @@ async function evalSelection(root) {
 }
 
 export async function buildPlan({ repo, evalRoot, request, casebookBytes }) {
-  require(shape(request, [
-    'schema',
-    'version',
-    'previousTag',
-    'candidateSha',
-    'poolVersion',
-    'seed',
-    'poolCaseIds',
-    'changes'
-  ]) && request.schema === 'fundlix-release-preflight-request@2', 'INVALID_PLAN_REQUEST');
-  const { version, previousTag, candidateSha, poolVersion, seed, poolCaseIds, changes } = request;
+  const fields = ['schema', 'version', 'previousTag', 'candidateSha',
+    'poolVersion', 'seed', 'poolCaseIds', 'changes'];
+  require((shape(request, fields) || shape(request, [...fields, 'maxRequestsPerVersion'])) &&
+    request.schema === 'fundlix-release-preflight-request@2', 'INVALID_PLAN_REQUEST');
+  const { version, previousTag, candidateSha, poolVersion, seed, poolCaseIds, changes,
+    maxRequestsPerVersion = 100 } = request;
+  // Preserve prior frozen bytes; Stage's registered policy independently limits execution.
+  require(Number.isSafeInteger(maxRequestsPerVersion) && maxRequestsPerVersion >= 10,
+    'INVALID_PLAN_REQUEST_LIMIT');
   require(typeof version === 'string' &&
     stable.test(version) &&
     typeof previousTag === 'string' &&
@@ -416,7 +414,7 @@ export async function buildPlan({ repo, evalRoot, request, casebookBytes }) {
     profile: {
       model: 'gpt-6.3-astra',
       maxRequestsPerCase: 1,
-      maxRequestsPerVersion: 100,
+      maxRequestsPerVersion,
       defaultRubric: rubricMode
     },
     eval: {

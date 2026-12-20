@@ -1,0 +1,278 @@
+#!/usr/bin/env python3
+"""One local Fundlix Stage handoff. No provider, network, service, or release calls."""
+
+import argparse
+import base64
+from datetime import datetime, timedelta, timezone
+import hashlib
+import json
+import os
+import pathlib
+import re
+import stat
+import sys
+import zipfile
+
+
+# Pin the reviewed Release Doctor implementation; never run candidate code.
+DOCTOR_SHA256 = "29297858fa1843c30dd21099ba273dadf82d8621589807cd218b8d60e28cefc4"
+POLICY_FILE = "stage-target.json"
+OBSERVATION_FILE = "stage-observation.json"
+HEX40 = re.compile(r"[a-f0-9]{40}")
+HEX64 = re.compile(r"[a-f0-9]{64}")
+UUID = re.compile(r"[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}")
+VERSION = re.compile(r"(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}")
+TARGET = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
+
+
+class Block(Exception):
+    pass
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, _message):
+        raise Block("INVALID_ARGUMENTS")
+
+
+def require(condition, code):
+    if not condition:
+        raise Block(code)
+
+
+def matches(pattern, value):
+    return isinstance(value, str) and pattern.fullmatch(value) is not None
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def decode(data):
+    def distinct(pairs):
+        result = {}
+        for name, value in pairs:
+            require(name not in result, "DUPLICATE_JSON_KEY")
+            result[name] = value
+        return result
+
+    def reject_constant(_):
+        raise Block("INVALID_JSON")
+
+    return json.loads(data, object_pairs_hook=distinct, parse_constant=reject_constant)
+
+
+def absolute(path):
+    p = pathlib.Path(path)
+    require(p.is_absolute() and p.resolve(strict=True) == p, "CANONICAL_PATH_REQUIRED")
+    return p
+
+
+def read_regular(path, limit, *, dir_fd=None, owner_only=False):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dir_fd)
+    with os.fdopen(fd, "rb") as stream:
+        meta = os.fstat(stream.fileno())
+        require(stat.S_ISREG(meta.st_mode) and meta.st_size <= limit, "INVALID_EVIDENCE_FILE")
+        if owner_only:
+            require(meta.st_uid == os.geteuid() and meta.st_mode & 0o077 == 0,
+                    "UNTRUSTED_STAGE_CONTROL")
+        data = stream.read(limit + 1)
+    require(len(data) <= limit, "EVIDENCE_FILE_TOO_LARGE")
+    return data
+
+
+def trusted_doctor(path):
+    source = read_regular(absolute(path), 256 * 1024)
+    require(digest(source) == DOCTOR_SHA256, "DOCTOR_CHECKSUM_MISMATCH")
+    module = {"__name__": "_verified_fundlix_release_doctor"}
+    # Execute the same audited bytes just checked; no length of a mutable file is trusted.
+    exec(compile(source, "<pinned-release-doctor>", "exec"), module)
+    return module
+
+
+def response(state, blocker, counts=None):
+    return {
+        "state": state,
+        "blocker": blocker,
+        "counts": counts if counts is not None else {
+            "sent": None, "originals": None, "qualified": None
+        },
+        "willDispatch": False,
+        "releaseAuthorized": False,
+    }
+
+
+def local_observation(control, doctor, binding, root, bundle):
+    try:
+        observed = decode(read_regular(
+            OBSERVATION_FILE, 64 * 1024, dir_fd=control, owner_only=True
+        ))
+    except FileNotFoundError:
+        raise Block("NO_TRUSTED_STAGE_OBSERVATION") from None
+    require(observed["schema"] == "fundlix.stage-observation/v1"
+            and observed["binding"] == binding
+            and observed["scope"] == "observe-frozen-batch", "STAGE_OBSERVATION_MISMATCH")
+    require(observed["stageOnly"] is True and observed["isolated"] is True
+            and observed["singleExecutor"] is True and observed["productionAccess"] is False
+            and observed["mailEnabled"] is False and observed["schedulerEnabled"] is False
+            and observed["providerProfile"] == "gpt-6.3-astra", "STAGE_NOT_ISOLATED")
+    issued, expires = (doctor["stamp"](observed[name]) for name in ("issuedAt", "expiresAt"))
+    now = datetime.now(timezone.utc)
+    require(issued <= now < expires and expires - issued <= timedelta(minutes=15),
+            "STAGE_OBSERVATION_EXPIRED_OR_FUTURE")
+    raw = doctor["filebytes"](root, bundle["files"]["tasks"]["path"], "tasks.json", 2 * 1024 * 1024)
+    require(digest(raw) == binding["tasksSha256"], "TASKS_CHANGED_AFTER_VERIFICATION")
+    pairs = {(x["caseId"], x["runId"]) for x in decode(raw)["tasks"]}
+    runs = observed["runs"]
+    require(isinstance(runs, list) and len(runs) == len(pairs) == 10
+            and { (x["caseId"], x["runId"]) for x in runs } == pairs
+            and all(set(row) == {"caseId", "runId", "state"} and row["state"]
+                    in {"not_sent", "sent", "unknown", "failed", "returned"} for row in runs),
+            "STAGE_RUN_INVENTORY_MISMATCH")
+    states = {row["state"] for row in runs}
+    if "unknown" in states:
+        return observed, response("OBSERVE_ONLY", "UNKNOWN_RUN_DO_NOT_RETRY")
+    if states != {"not_sent"}:
+        return observed, response("OBSERVE_ONLY", "EXISTING_RUNS_NO_NEW_HANDOFF")
+    return observed, None
+
+def handoff(args):
+    require(all(value is None or matches(pattern, value) for pattern, value in (
+        (HEX40, args.candidate), (HEX64, args.inner_sha256),
+        (HEX64, args.plan_sha256), (UUID, args.project),
+    )), "INPUT_BINDING_INVALID")
+    control = os.open(absolute(args.control_dir), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        meta = os.fstat(control)
+        require(meta.st_uid == os.geteuid() and meta.st_mode & 0o777 == 0o700,
+                "UNTRUSTED_STAGE_CONTROL")
+        try:
+            policy = decode(read_regular(POLICY_FILE, 4096, dir_fd=control, owner_only=True))
+        except FileNotFoundError:
+            raise Block("STAGE_TARGET_NOT_REGISTERED") from None
+        require(set(policy) == {"schema", "projectId", "targetId", "evidenceMode", "observationKeySha256"}
+                and policy["schema"] == "fundlix.stage-handoff-policy/v1"
+                and matches(UUID, policy["projectId"]) and matches(TARGET, policy["targetId"])
+                and ((policy["evidenceMode"] == "local" and policy["observationKeySha256"] is None)
+                     or (policy["evidenceMode"] == "signed"
+                         and matches(HEX64, policy["observationKeySha256"]))), "INVALID_STAGE_POLICY")
+        project = policy["projectId"]
+        require(args.project is None or args.project == project, "PROJECT_NOT_APPROVED_ON_STAGE")
+
+        root = absolute(args.evidence_dir)
+        require(root.is_dir(), "INVALID_EVIDENCE_DIR")
+        bundle = decode(read_regular(absolute(args.bundle), 2 * 1024 * 1024))
+        doctor = trusted_doctor(args.doctor)
+        if policy["evidenceMode"] == "local":
+            require(bundle.get("stage") is None, "STAGE_EVIDENCE_MODE_MISMATCH")
+        try:
+            verified = doctor["check"](bundle, root, policy["observationKeySha256"])
+            plan_file = bundle["files"]["plan"]["path"]
+            plan_bytes = doctor["filebytes"](
+                root, plan_file, pathlib.PurePosixPath(plan_file).name, 2 * 1024 * 1024
+            )
+        except doctor["Stop"] as error:
+            # Pinned upstream returns stable machine codes, never echo arbitrary input.
+            code = str(error)
+            raise Block(code if re.fullmatch(r"[A-Z0-9_]{1,80}", code) else "DOCTOR_REJECTED") from None
+        binding = verified["binding"]
+        require(all(expected is None or expected == actual for expected, actual in (
+            (args.candidate, binding["sha"]), (args.inner_sha256, binding["tarSha256"]),
+            (args.plan_sha256, binding["planSha256"]),
+        )) and matches(VERSION, binding["version"]), "CANDIDATE_HANDOFF_MISMATCH")
+
+        if policy["evidenceMode"] == "local":
+            try:
+                observed, no_handoff = local_observation(control, doctor, binding, root, bundle)
+            except doctor["Stop"]:
+                raise Block("INVALID_STAGE_OBSERVATION") from None
+            counts = {"sent": 0, "originals": 0, "qualified": 0}
+        else:
+            if verified["state"] == "WAIT_STAGE":
+                return response("BLOCKED", "NO_AUTHENTICATED_STAGE_BINDING")
+            # Decode the same payload bytes the pinned Doctor has verified.
+            observed = decode(base64.b64decode(bundle["stage"]["payloadBase64"], validate=True))
+            counts = verified["counts"]
+            no_handoff = (response(
+                "OBSERVE_ONLY", verified["blocker"] or "EXISTING_RUNS_NO_NEW_HANDOFF", counts
+            ) if verified["state"] != "READY_FOR_EXECUTOR" else None)
+
+        require(observed.get("projectId") == project
+                and observed.get("stageTargetId") == policy["targetId"]
+                and observed.get("projectPersistence") == "postgres@1",
+                "STAGE_PROJECT_PROOF_MISSING_OR_MISMATCH")
+        require(digest(plan_bytes) == binding["planSha256"], "PLAN_CHANGED_AFTER_VERIFICATION")
+        profile = decode(plan_bytes)["profile"]
+        require(profile["model"] == "gpt-6.3-astra"
+                and type(profile["maxRequestsPerCase"]) is int and profile["maxRequestsPerCase"] == 1
+                and type(profile["maxRequestsPerVersion"]) is int and
+                # This literal is the original handoff CLI's v1 compatibility default only;
+                # the managed executor always supplies its protected registered version budget.
+                10 <= profile["maxRequestsPerVersion"] <= getattr(args,"authorized_budget",100),
+                "STAGE_BUDGET_NOT_BOUND")
+
+        if no_handoff is not None:
+            return no_handoff
+        require(counts == {"sent": 0, "originals": 0, "qualified": 0}, "UNSENT_INVENTORY_REQUIRED")
+
+        # Only one handoff per version in this authoritative Stage directory,
+        # even if a competing caller supplies a different candidate or plan.
+        name = "v" + binding["version"] + ".claim.json"
+        if not args.claim:
+            try:
+                os.stat(name, dir_fd=control, follow_symlinks=False)
+            except FileNotFoundError:
+                return response("READY_FOR_HANDOFF", None, counts)
+            return response("OBSERVE_ONLY", "VERSION_HANDOFF_EXISTS", counts)
+
+        try:
+            fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                         0o600, dir_fd=control)
+        except FileExistsError:
+            return response("OBSERVE_ONLY", "VERSION_HANDOFF_EXISTS", counts)
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                record = {
+                    "schema": "fundlix.stage-handoff-claim/v1",
+                    "candidate": binding["sha"],
+                    "version": binding["version"],
+                    "innerSha256": binding["tarSha256"],
+                    "planSha256": binding["planSha256"],
+                    "tasksSha256": binding["tasksSha256"],
+                    "projectId": project,
+                    "targetId": policy["targetId"],
+                }
+                if getattr(args, "managed_executor", False):
+                    record["executor"] = "fundlix-managed-stage/v1"
+                stream.write((json.dumps(record, sort_keys=True) + "\n").encode())
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.fsync(control)
+        except OSError:
+            # A partial or uncertain record is sticky. Do not remove it or try again.
+            return response("OBSERVE_ONLY", "HANDOFF_RECORD_UNCERTAIN", counts)
+        return response("HANDOFF_RECORDED", None, counts)
+    finally:
+        os.close(control)
+
+
+def main():
+    parser = Parser(description=__doc__)
+    for arg in ("control-dir", "evidence-dir", "bundle"):
+        parser.add_argument("--" + arg, required=True)
+    for arg in ("candidate", "inner-sha256", "plan-sha256", "project"):
+        parser.add_argument("--" + arg, help="optional assertion on verified evidence")
+    parser.add_argument("--doctor", default=pathlib.Path(__file__).resolve().with_name("release_doctor.py"))
+    parser.add_argument("--claim", action="store_true", help="record one local handoff; never dispatch")
+    try:
+        result = handoff(parser.parse_args())
+    except Block as error:
+        result = response("BLOCKED", str(error))
+    except (OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError,
+            IndexError, zipfile.BadZipFile):
+        result = response("BLOCKED", "INVALID_OR_UNAVAILABLE_EVIDENCE")
+    print(json.dumps(result, separators=(",", ":")))
+    return 0 if result["state"] in {"READY_FOR_HANDOFF", "HANDOFF_RECORDED"} else 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
