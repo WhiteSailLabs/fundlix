@@ -433,15 +433,20 @@ function selectedTurnSkill(): Pick<Draft, 'chartSkill' | 'skillId'> {
   return activeWorkspace().toolCatalog ? { skillId: value || 'auto' } : {};
 }
 function configureDataPanel() {
-  const old = document.getElementById('owner-direct-data');
-  old?.remove();
+  const section = byId('owner-direct-data');
+  section.hidden = true;
+  section.replaceChildren();
   const { dataSources, usageScope } = activeWorkspace();
   if (!dataSources?.length || !usageScope) return;
-  const section = make('section');
-  section.id = 'owner-direct-data';
+  section.hidden = false;
   const select = make('select');
   select.setAttribute('aria-label', '数据来源');
-  for (const source of dataSources) select.add(new Option(source.title, source.handle));
+  for (const source of dataSources) {
+    const option = make('option', source.title);
+    option.value = source.handle;
+    select.append(option);
+  }
+  select.value = dataSources[0].handle;
   const fields = make('div');
   const note = make('small');
   const result = make('div');
@@ -583,7 +588,6 @@ function configureDataPanel() {
     }
   };
   section.append(make('h3', 'Fundlix Data 直接查询'), select, note, fields, submit, clear, result);
-  byId('owner-tool-inventory').after(section);
   configure();
 }
 
