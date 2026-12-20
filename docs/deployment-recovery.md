@@ -63,6 +63,55 @@ to the tested commit. Do not point external users to a curl install until
 both files are present under the official release's Assets and a fresh
 download verifies the same tarball digest.
 
+### Hosted promotion rehearsal (#653)
+
+`install.sh --verify-only --version vX.Y.Z` and the ordinary no-sudo
+installation check the official package. Installed `bin/fundlix --release-info
+--json` gives version, commit, tree, and archive digest. That is the package's
+recorded identity, not proof of the running services. Likewise, the existing
+deployment doctor's loopback HTTP check is reachability only; its
+`serviceVersion: null` must not be converted into a green version readback.
+
+```sh
+python3 -B scripts/deploy/rehearse-open-release.py --hosted-profile "$SYNTHETIC_PROFILE"
+python3 -B -m unittest discover -s test -p deploy_rehearsal_test.py
+```
+
+This mode is deliberately synthetic-only and has no service, network, model,
+email or database side effects. The schema's fixtures in
+`test/deploy_rehearsal_test.py` exercise the same package identity across Stage
+and production; two distinct environment bindings; a separate live Web and
+scheduled Worker with one observed scheduler; and attached Stage login, native
+answer, independently observed tool/data returns and a no-email scheduled
+execution. The acceptance facts are pinned to the Stage configuration, Project,
+database, observed activation and full package identity. A wrong or missing fact
+does not produce a production-ready result. The CLI exposes no binding values
+or raw answer. A local synthetic result neither authenticates the source nor
+authorizes a real deployment.
+
+For the eventual live path, one existing environment-owned supervisor must
+hold the single-writer fence and supply a scoped, current observation from the
+two actual processes and the PostgreSQL scheduler/queue. A differing digest,
+missing configuration or second scheduler blocks the operation. For an
+unresolved attempt, reobserve that deployment; do not issue another stop/start
+or move the install pointer based on an empty or partial report. A complete
+readback of the same version and digest by both roles can reconcile the
+attempt. Neither an offline launcher nor an automatic downgrade is a hosted
+fallback. Keep the old scratch-reader rollback drill separate: it is not the
+hosted deployment executor. A production blocker does not revoke a qualified
+public release.
+
+Reuse the packaged Account Web entry (`dist/src/account-cli.mjs serve --config`)
+and the separate `dist/src/gui-cli.mjs --role scheduled-worker` on the bound
+existing Project and live configuration. The Worker already acquires a
+Project-scoped PostgreSQL advisory lease and stops on lost leadership. The
+host's registered supervisor, not the build job or this script, must map and
+verify the existing units, stop/disable the legacy scheduler, activate exactly
+one replacement, and read back each process's version and digest. Do not stop a
+healthy legacy instance until the replacement archive has been verified and
+installed and the queue's state has been confirmed. There is no unit or
+permission change bundled in the rehearsal.
+
 ## Fresh-host recovery
 
 - Restore infrastructure from pinned templates: OS/architecture, Node,
