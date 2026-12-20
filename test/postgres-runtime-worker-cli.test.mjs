@@ -52,5 +52,5 @@ test('other typed host rejections stay generic even with sensitive input', (t) =
       OPEN_ETF_AGENT_RUNTIME_DATABASE_URL: 'postgresql://fixture:private-value@127.0.0.1:9/unused',
       ETF_GUI_CONCURRENT_ADMISSION: 'private-setting'
     },
-    /^GUI_START_FAILED: Usage: npm run workspace -- --project DIR \[--port N\] \[--live-config FILE\] \[--role combined\|web\|scheduled-worker\]\n$/
+    /^GUI_START_FAILED: Usage: npm run workspace -- --project DIR \[--port N\] \[--live-config FILE\] \[--role combined\|web\|scheduled-worker\] \[--existing-project-id UUID \(scheduled-worker only\)\]\n$/
   ));

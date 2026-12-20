@@ -27,6 +27,7 @@ import {
   submitResearchTask,
   updateResearchProject
 } from '../src/research-project/project.mts';
+import { runDueScheduledTasks } from '../src/schedule/tasks.mts';
 
 const testPostgres = process.env.OPEN_ETF_TEST_POSTGRES_URL;
 const key = 'synthetic-do-not-use-as-credential';
@@ -209,6 +210,16 @@ test(
     const approved = prepareGuiLiveConfig(webConfig, noGo()).config;
     const project = await createResearchProject({ directory: projectDir, config: approved });
     await initializeEmptyDaily(projectDir);
+    await assert.rejects(
+      runDueScheduledTasks({
+        projectDir,
+        expectedPostgresProjectId: project.projectId,
+        resolveControls() {
+          assert.fail('the independent Owner profile cannot enter a generic scheduler');
+        }
+      }),
+      { code: 'PROJECT_OWNER_OPENAI_DAILY_WORKER_REQUIRED' }
+    );
     const oldProjectDir = join(dirname(projectDir), 'legacy');
     const legacy = await createResearchProject({
       directory: oldProjectDir,

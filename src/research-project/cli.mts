@@ -5,10 +5,7 @@ import type {
   ProjectConfig,
   SubmitTask
 } from './contracts.mts';
-import {
-  OWNER_OPENAI_PRIMARY_PROFILE,
-  type OpenAIResponsesUsageDiagnostic
-} from '../providers/openai-responses.mts';
+import type { OpenAIResponsesUsageDiagnostic } from '../providers/openai-responses.mts';
 import { readProviderKey, type KeyInput } from '../providers/byok-input.mts';
 
 type Sink = { write(text: string): unknown };
@@ -730,9 +727,6 @@ export async function runResearchCli(
       return 0;
     }
     if (command === 'schedule run-due') {
-      const owner = await inspectResearchProject({ projectDir });
-      if (owner.config.openAIResponsesProfile === OWNER_OPENAI_PRIMARY_PROFILE)
-        fail('PROJECT_OWNER_OPENAI_DAILY_WORKER_REQUIRED');
       const host = new AbortController(),
         stop = () => host.abort();
       signals.on('SIGINT', stop);
