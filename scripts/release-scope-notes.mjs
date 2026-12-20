@@ -6,6 +6,7 @@ const {
   boundedText,
   digest,
   firstParentReleaseRange,
+  reviewedBackMergeArgs,
   git,
   hex,
   id,
@@ -44,7 +45,8 @@ function digestPlan(bytes) {
     ) &&
     plan.profile?.model === 'gpt-6.3-astra' &&
     plan.profile.maxRequestsPerCase === 1 &&
-    plan.profile.maxRequestsPerVersion === 100 &&
+    Number.isSafeInteger(plan.profile.maxRequestsPerVersion) &&
+    plan.profile.maxRequestsPerVersion >= 10 &&
     Array.isArray(plan.cases) &&
     plan.cases.length === 10 &&
     new Set(plan.cases.map((x) => x?.caseId)).size === 10 &&
@@ -69,7 +71,7 @@ function matchExpected(value, fields, schema, ref) {
 
 // All source facts are frozen by the authorized reviewer from GitHub first.
 // The script checks coverage and consistency, not the provenance of that export.
-export function releaseNotes({ repo, planBytes, evidence }) {
+export function releaseNotes({ repo, planBytes, evidence, backMergeReview }) {
   const ref = digestPlan(planBytes),
     { plan } = ref;
   matchExpected(
@@ -105,7 +107,9 @@ export function releaseNotes({ repo, planBytes, evidence }) {
     git(repo, 'rev-parse', candidate + '^{tree}').trim() === plan.candidateTree &&
     pkg(prior) === plan.previousTag.slice(1) &&
     pkg(candidate) === plan.version, 'FINAL_CANDIDATE_OR_VERSION_MISMATCH');
-  const history = firstParentReleaseRange(repo, prior, candidate);
+  const history = firstParentReleaseRange(repo, prior, candidate, {
+    previousTag: plan.previousTag, backMergeReview
+  });
   require(evidence.entries.length === history.length, 'SCOPE_FIRST_PARENT_COVERAGE');
   const first = new Set(history),
     net = paths(repo, prior, candidate);
@@ -287,13 +291,16 @@ function parse(value) {
   require(n <= 2 * 1024 * 1024, 'RELEASE_DOCUMENT_TOO_LARGE');
   return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.from(value)));
 }
-function main(args) {
+function main(cli) {
+  const { args, backMergeReview } = cli[0] === 'notes'
+    ? reviewedBackMergeArgs(cli[1], cli) : { args: cli };
   if (args[0] === 'notes' && args.length === 4) {
     const [, repo, plan, evidence] = args;
     return releaseNotes({
       repo,
       planBytes: read(plan, 256 * 1024),
-      evidence: parse(read(evidence, 2 * 1024 * 1024))
+      evidence: parse(read(evidence, 2 * 1024 * 1024)),
+      backMergeReview
     });
   }
   if (args[0] === 'report' && args.length === 3) {

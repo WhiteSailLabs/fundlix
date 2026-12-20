@@ -3,12 +3,12 @@
 
 ## Release branch workflow
 
-1. Cut `release/<version>` from the reviewed scope, for example `release/1.4.3`. Keep unrelated development on `main`.
-2. Finish and test fixes on the release branch. Freeze the exact branch HEAD as the Stage candidate. Its push starts the read-only `Verify` workflow (version/documentation alignment, formatting, lint, native build and runtime shards) and, for changes covered by the Compose path filters, the image tryout. Before any model call, confirm successful applicable runs for the exact SHA and the `release/<version>` ref, not a PR merge simulation or another candidate. A missing, cancelled or failed required check is not a pass. Prepare an independent PostgreSQL project and the frozen 3+3+4 batch, checking the installed preflight tool and that no case is reserved. Do not make authenticated provider requests during preflight. If the candidate changes, preserve old answers and qualify only the new, explicitly bound candidate. Do not substitute `main` for it.
+1. Assemble the vetted changes on a normal integration branch. Align `package.json`, the top-level and root-package versions in `package-lock.json`, and the inputs that generate the CLI version metadata. Once those agree with the intended version, cut `release/<version>` from that exact reviewed commit and tree. Keep unrelated development on `main`.
+2. After the cut, keep candidate fixes and provider-free verification on the release branch. Freeze the exact branch HEAD as the Stage candidate. Its push starts the read-only `Verify` workflow (version/documentation alignment, formatting, lint, native build and runtime shards) and, for changes covered by the Compose path filters, the image tryout. Before any model call, confirm successful applicable runs for the exact SHA and the `release/<version>` ref, not a PR merge simulation or another candidate. A missing, cancelled or failed required check is not a pass. Prepare an independent PostgreSQL project and the frozen 3+3+4 batch, checking the installed preflight tool and that no case is reserved. Do not make authenticated provider requests during preflight. If the candidate changes, preserve old answers and qualify only the new, explicitly bound candidate. Do not substitute `main` for it.
 3. Open a publication-only PR into the release branch with `publish`, `version`, `notes`, and the Stage-tested `candidateSha` in `.github/release.json`. Update only the two bilingual recent-release lists to name the new release, and keep the tested candidate at the target tip until the owner merges. The publisher runs the existing qualification workflows and requires all other bytes, including the rest of both READMEs, to match the tested first parent.
 4. Verify the public GitHub Release and its immutable tag. Only then merge the release branch back into `main` (preserve its ancestry and concurrent main changes). The main workflow verifies the published tag is in the back-merge and does not publish it again.
 
-先切 `release/版本号`，在该分支修复、验收并发布。核对正式 Release 和 tag 后再合回 `main`，保留 `main` 同期改动。回合不会重复发版。
+先在普通集成分支确认纳入的改动，对齐包版本、锁文件的顶层和根包版本，以及生成 CLI 版本信息的输入，再从审过的确切提交切出 `release/<版本>`。切分支后，候选修复和无模型验收都留在该分支。核对正式 Release 和 tag 后再合回 `main`，保留同期改动，不重复发版。
 
 An operator can also [run the optional provider-free rehearsal](#optional-provider-free-rehearsal) as a local diagnostic. It does not change the release workflow or Stage admission.
 
@@ -25,6 +25,7 @@ The request uses `fundlix-release-preflight-request@2` and these fields:
 | `version`, `previousTag`, `candidateSha` | Proposed stable version, previous `vX.Y.Z` tag, and full candidate SHA. The baseline's package must match its tag. The candidate package may still carry the baseline version, or already carry the proposed version.               |
 | `poolVersion`, `seed`, `poolCaseIds`     | Versioned public pool label, a seed committed before dispatch, and at least three eligible distinct IDs. Exclude the fixed and change cases.                                                                                        |
 | `changes`                                | Exactly four distinct objects with `caseId`, full first-parent `commit`, repo-relative changed `path`, and a concise observable `assertion`. A path must be changed by the specified commit and still appear in the final net diff. |
+| `maxRequestsPerVersion`                   | Defaults to 200 for new plans. Keep an explicitly frozen historic value unchanged. |
 
 The casebook uses the public Eval casebook schema. Every eligible case uses rubric v2's single optional terminal Chinese full stop. The same three fundamentals (`lantern-envelope`, `asof-stale`, `missing-holdings`) must keep their pinned public v2 IDs, prompt contents and rubric contents. The three pool draws use Eval's existing deterministic selection, not a new randomizer.
 
@@ -36,11 +37,47 @@ node scripts/release-preflight-plan.mjs verify \
   "$FUNDLIX_CHECKOUT" "$PINNED_EVAL_CHECKOUT" "$REQUEST" "$CASEBOOK" "$PLAN"
 ```
 
-The plan binds the previous tag and its commit, candidate commit/tree, exact casebook bytes, deterministic draw, and ten IDs with question/rubric hashes. Review and retain it before dispatch; the tool cannot prove when someone froze it. Do not replace a failed case, change the seed after seeing answers, or treat this tool as authority to call a provider. Plan metadata fixes Astra, one request per case, and the existing per-version ceiling.
+The plan binds the previous tag and its commit, candidate commit/tree, exact casebook bytes, deterministic draw, and ten IDs with question/rubric hashes. Review and retain it before dispatch; the tool cannot prove when someone froze it. Do not replace a failed case, change the seed after seeing answers, or treat this tool as authority to call a provider. New plans fix Astra, the 200-request per-version ceiling, and one request per case in the ten-case batch, not 200 dispatches. If a historic request omitted the former default of 100, `verify`, `prepare-native` and the local rehearsal can still reproduce its canonical frozen bytes without rewriting any input or establishing that plan's age.
 
 The previous stable tag normally appears directly in bounded first-parent history. A back-merge can act as a baseline only when it has exactly two parents and its second parent is the exact previous stable tag. An identical tree adds no release changes. When concurrent main work makes the trees differ, the tool verifies the committed tree path by path against the only conflict-free three-way result from the unique common base on main's bounded first-parent chain. It permits disjoint or identical changes, keeps the original main commits for PR attribution, and excludes the mechanical back-merge. Divergent edits to the same path, missing or ambiguous ancestry, and a result that differs from the committed tree fail closed. Neither path lookup nor this proof replaces exact candidate checks.
 
 A path/commit check demonstrates traceability, not that the test assertion captures the change's behavior. The reviewer still checks the roadmap, actual behavior, and the separately verified PR/Issue index. Changes that land through squash/merge are bound to their actual first-parent commit, not a side-branch SHA. Do not conflate this `fundlix-release-preflight-plan@2` artifact with the publisher's existing fixed `fundlix-eval-release-plan@1` gate.
+
+## A reviewed site-only resolution in a normal back-merge PR
+
+Ordinary history needs no exception. Some owner-approved back-merges use a
+resolution merge with parents `[previous main, official stable tag]`, then an
+ordinary GitHub PR merge with parents `[previous main, resolution merge]`.
+This is a valid boundary only when the two merges have the **same complete
+tree**, the inner second parent is the **exact official stable tag commit**,
+and there is exactly one such boundary. An arbitrary side branch, another
+wrapping layer, a moved tag or an ambiguous merge base is not supported.
+
+A trusted release operator independently reads the current official stable
+tag and the merged PR (including merge actor, parents and tree) using existing
+GitHub access, and reviews each conflict resolution **against all four blobs**.
+Record `schema: fundlix-reviewed-backmerge-anchor@1`, `stableRef` (for example
+`refs/tags/v2.0.0`), `stableCommit`, `candidateSha`, `outer` (actual PR merge),
+`inner` (resolution merge), `main` (their common first parent), `mergeBase`,
+numeric `pullRequest`, and `conflicts`. A conflict has `path`, `base`,
+`main`, `stable` and `resolved`, each identity in the format
+`100644 blob <40-character Git object ID>`. Only actual content conflicts in
+the public site's `docs-site/build.mjs` or the static presentation files in
+`docs-site/public/` qualify. Every other path must match the computed
+three-way result exactly. No conflict allowance exists for runtime, package,
+dependency, credential, CI or publication files. Extra approvals fail.
+
+Keep the independently approved review outside the checkout in an operator-owned
+private directory with a mode-0600 file, alongside other release qualification
+inputs. Pass it as a trailing `--reviewed-backmerge /absolute/private/review.json`
+to `build`, `verify`, `prepare-native`, the optional provider-free rehearsal
+and the separate scope `notes` command. Do not put it in the question request,
+a candidate artifact, or a PR-supplied file. The tool checks graph, path, blob
+and file-custody consistency; it does not authenticate the reviewer, prove
+that the remote ref was read, approve Markdown or site code, grant access to
+Stage, or authorize publication. The unchanged plan still binds the exact
+stable commit and candidate tree; retain the separate review for all rechecks.
+Neither merge is attributed as new work.
 
 ## Prepare an opt-in native Eval batch
 
@@ -133,4 +170,4 @@ node scripts/release-scope-notes.mjs report "$PLAN" "$RESULT_ROWS"
 }
 ```
 
-Other dispatch states are `sent` (confirmed) and `unknown` (not counted as sent). Use `original: {runId, answerSha256}` only for an independently read-back same-Run answer. A scored row's Eval verdict (`pass`/`fail`) binds to that answer hash and the frozen rubric hash. Report sent/original answers/Eval passes separately, alongside planned and unknown. No raw answer, token counts, receipt lookup, price, or previous-version budget belongs in the report. The 100 Astra requests are a **new per-version ceiling** and one request per case remains the cap; neither the plan nor this report authorizes spending, retries, or release.
+Other dispatch states are `sent` (confirmed) and `unknown` (not counted as sent). Use `original: {runId, answerSha256}` only for an independently read-back same-Run answer. A scored row's Eval verdict (`pass`/`fail`) binds to that answer hash and the frozen rubric hash. Report sent/original answers/Eval passes separately, alongside planned and unknown. No raw answer, token counts, receipt lookup, price, or previous-version budget belongs in the report. The new per-version ceiling is 200 Astra requests; the frozen batch still has ten cases and permits at most one request per case. Neither the plan nor this report authorizes spending, retries, or release.

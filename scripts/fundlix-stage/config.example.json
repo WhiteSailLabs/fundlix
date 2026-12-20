@@ -1,0 +1,21 @@
+{
+  "control": "/replace-with-managed-path/control",
+  "inbox": "/replace-with-managed-path/inbox",
+  "projectPath": "/replace-with-managed-path/projectPath",
+  "installs": "/replace-with-managed-path/installs",
+  "evaluators": "/replace-with-managed-path/evaluators",
+  "node": "/replace-with-managed-path/node",
+  "prepare": "/replace-with-managed-path/prepare",
+  "submit": "/replace-with-managed-path/submit",
+  "read": "/replace-with-managed-path/read",
+  "readTimeout": 15,
+  "askTimeout": 120,
+  "observerRevision": "fea7b9b96fbe9f74e6a6964c0d10865a9abbd50d",
+  "observerFiles": {
+    "integrations/observe.mjs": "80e8dc9c1059032140aff97050de8dd3da1394dac405723a32ba4fc1a9514f48",
+    "src/native-report-adapter.mjs": "f35bd11aff2edfeb12765c009b58d7467db8d1b847cf8f7a37fbc3ecef3d061b",
+    "src/evaluate.mjs": "c60e41fbdbf5f7338cad7ac4f6e0ccd94912d327149de19ad4f39447deba9050",
+    "src/is-main.mjs": "0ab7614140ba37671e2ea305dcdaf67bb5634eddbbdb92a3bc89e016d0a558dc"
+  },
+  "versionBudget": 200
+}
