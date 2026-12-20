@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "2.0.0",
-  "reviewedSource": "5f599b71b43605e002d3de4ccc4ef67841c527c0",
+  "reviewedVersion": "2.0.1",
+  "reviewedSource": "0e5dd35452f52f372c801489e2b4b54359a7b12f",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/handoffs/v2.0.0-release-preflight.md",
+  "evidence": "docs/handoffs/v2.0.1-release-preflight.md",
   "layers": [
     {
       "id": "L1",
