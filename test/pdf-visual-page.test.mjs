@@ -1,4 +1,6 @@
 import test from 'node:test';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -19,7 +21,45 @@ import { importProjectSources } from '../src/research-project/sources.mts';
 import { runResearchCli } from '../src/research-project/cli.mts';
 import { sha256, validateSource } from '../src/artifacts/source.mts';
 import { renderSelectedPage } from '../src/pdf/render-selected-page.mts';
-import { caution, visualSourceId } from '../src/pdf/visual-proof.mts';
+import { caution, visualBinding, visualSourceId } from '../src/pdf/visual-proof.mts';
+
+const exec = promisify(execFile);
+const postgres = process.env.OPEN_ETF_TEST_POSTGRES_URL;
+if (postgres) {
+  // The PostgreSQL qualification supplies its own disposable, unprivileged role.
+  assert.ok(['127.0.0.1', 'localhost', '[::1]'].includes(new URL(postgres).hostname));
+  process.env.OPEN_ETF_AGENT_RUNTIME_STORE = 'postgres';
+  process.env.OPEN_ETF_AGENT_RUNTIME_DATABASE_URL = postgres;
+}
+
+async function reopen({ projectDir, runId }) {
+  const guard =
+    'data:text/javascript,' + encodeURIComponent('globalThis.fetch=()=>process.exit(92)');
+  const { stdout } = await exec(
+    process.execPath,
+    [
+      '--import',
+      guard,
+      'src/research-cli.mjs',
+      'run',
+      'report',
+      '--project',
+      projectDir,
+      '--run',
+      runId
+    ],
+    {
+      timeout: 30000,
+      env: postgres
+        ? {
+            OPEN_ETF_AGENT_RUNTIME_STORE: 'postgres',
+            OPEN_ETF_AGENT_RUNTIME_DATABASE_URL: postgres
+          }
+        : {}
+    }
+  );
+  return JSON.parse(stdout);
+}
 
 const available = {
   skip:
@@ -92,6 +132,40 @@ async function setup(t, override = config) {
   const work = (fetchImpl, extra = {}) => workResearchTask({ ...ref, apiKey, fetchImpl, ...extra });
   return { ref, projectDir, path, bytes, bundle, submit, work };
 }
+test('visual receipts bind one image-only physical page and enforce size limits without Poppler', () => {
+  const snapshot = { originalSha256: 'a'.repeat(64), pages: ['', ''], tables: [[], []] };
+  const receipt = {
+    profile: 'selected-pdf-png@1',
+    page: 2,
+    originalSha256: snapshot.originalSha256,
+    imageSha256: 'b'.repeat(64),
+    imageBytes: 300 * 1024,
+    width: 1024,
+    height: 1024
+  };
+  assert.deepEqual(visualBinding(snapshot, receipt), receipt);
+  for (const change of [
+    { imageBytes: 300 * 1024 + 1 },
+    { imageBytes: 24 },
+    { width: 1025 },
+    { height: 1025 },
+    { width: 0 },
+    { height: 1.5 },
+    { page: 0 },
+    { page: 17 },
+    { originalSha256: 'c'.repeat(64) },
+    { imageURL: 'extra' }
+  ]) {
+    assert.throws(() => visualBinding(snapshot, { ...receipt, ...change }), /PDF_VISUAL_BINDING/);
+  }
+  assert.throws(() => visualBinding(snapshot, { ...receipt, page: 3 }), /PDF_INVALID_PAGE/);
+  for (const change of [{ pages: ['', 'native text'] }, { tables: [[], [{}]] }])
+    assert.throws(
+      () => visualBinding({ ...snapshot, ...change }, receipt),
+      /PDF_VISUAL_REQUIRES_SCAN/
+    );
+});
+
 test(
   'one explicit physical page travels once on the original reservation; saved visual evidence reopens',
   available,
@@ -185,11 +259,28 @@ test(
       },
       true
     );
-    // The visual warning must not detach the summary from its original usage receipt.
     assert.deepEqual(
-      tickets.map((ticket) => ticket?.usageReceipt?.total),
-      [360, 360, 360]
+      tickets.map((ticket) => ticket?.state),
+      ['completed', 'completed', 'completed']
     );
+    assert.equal(run.rootUsage.model, 3);
+    if (postgres) {
+      // The visual warning must not detach the summary from its original usage receipt.
+      assert.deepEqual(
+        tickets.map((ticket) => ticket?.usageReceipt?.total),
+        [360, 360, 360]
+      );
+      for (const ticket of tickets) {
+        const receipt = ticket.usageReceipt;
+        assert.deepEqual(
+          [receipt.kind, receipt.protocol, receipt.input, receipt.output],
+          ['reported', 'responses', 320, 40]
+        );
+      }
+    } else {
+      // SQLite tracks reservations, without the PostgreSQL usage ledger.
+      assert.ok(tickets.every((ticket) => !Object.hasOwn(ticket, 'usageReceipt')));
+    }
     const cold = await readResearchReport(ref);
     const src = cold.revision.sources[0];
     assert.deepEqual(src.pdf.visual, v);
@@ -212,6 +303,12 @@ test(
     await work(transport);
     assert.equal(requests.length, 3);
     assert.equal((await readResearchReport(ref)).report.sha256, cold.report.sha256);
+    const reopened = await reopen(ref);
+    assert.deepEqual(reopened.report, cold.report);
+    assert.deepEqual(reopened.revision, cold.revision);
+    assert.equal(reopened.revision.sources[0].sourceId, visualSourceId(v));
+    assert.doesNotMatch(JSON.stringify(reopened), /data:image/);
+    assert.deepEqual((await inspectResearchTask(ref)).run.rootUsage, run.rootUsage);
     await writeFile(path, scanFixture(['42', '17']));
     const changed = await importProjectSources({ projectDir, files: [path] });
     assert.notEqual(changed.manifestSha256, bundle.manifestSha256);
@@ -226,6 +323,22 @@ test(
       /PROJECT_TASK_ALREADY_DEFINED/
     );
     assert.equal((await readResearchReport(ref)).report.sha256, cold.report.sha256);
+    assert.deepEqual((await reopen(ref)).revision, cold.revision);
+    // Replacing the retained bytes must also invalidate a cold read, even when
+    // the user-facing input path now points to a different legitimate import.
+    await writeFile(
+      join(projectDir, 'sources', 'objects', v.originalSha256 + '.pdf'),
+      scanFixture(['42', '17'])
+    );
+    await assert.rejects(readResearchReport(ref), { code: 'PROJECT_SOURCE_HASH_MISMATCH' });
+    const damaged = await reopen(ref);
+    assert.equal(damaged.reportStatus, 'unavailable');
+    assert.equal(damaged.reportError, 'REPORT_ARTIFACT_UNAVAILABLE');
+    assert.equal(damaged.report, null);
+    assert.equal(damaged.revision, null);
+    assert.equal(damaged.receipt, null);
+    assert.ok(damaged.answer.text.includes(caution));
+    assert.deepEqual((await inspectResearchTask(ref)).run.rootUsage, run.rootUsage);
   }
 );
 
@@ -358,7 +471,7 @@ test(
   'large scanned image is rejected at the renderer before it can be approved for dispatch',
   available,
   async (t) => {
-    const { projectDir, path, submit } = await setup(t);
+    const { projectDir, path, submit, ref } = await setup(t);
     const bytes = scanFixture(['17', 'noise']);
     assert.ok(bytes.length < 1048576);
     await writeFile(path, bytes);
@@ -367,5 +480,6 @@ test(
       submit({ sourceManifestSha256: large.manifestSha256 }),
       /PDF_VISUAL_LIMIT/
     );
+    await assert.rejects(inspectResearchTask(ref), /ENOENT|PROJECT_TASK_NOT_FOUND/);
   }
 );
