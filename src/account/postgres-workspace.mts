@@ -1,3 +1,4 @@
+import { createFamilyReview } from '../household/family-review.mts';
 import { isAbsolute, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { createLocalGuiWorkspace } from '../gui-host/server.mts';
@@ -165,7 +166,8 @@ export async function startPostgresAccountSite(input: PostgresAccountSiteOptions
     process.env.FUNDLIX_OWNER_ENVIRONMENT !== config.ownerOpenAI.environment
   )
     fail('ACCOUNT_OWNER_OPENAI_ENVIRONMENT');
-  if (!configuredProjectPostgresUrl()) fail('ACCOUNT_PG_RUNTIME_REQUIRED');
+  const connectionString = configuredProjectPostgresUrl();
+  if (!connectionString) fail('ACCOUNT_PG_RUNTIME_REQUIRED');
   const auth = await openPostgresBetterAuth(
     config,
     config.owners.map(({ subject }) => subject)
@@ -191,7 +193,14 @@ export async function startPostgresAccountSite(input: PostgresAccountSiteOptions
       origin: config.origin,
       port: config.port,
       auth,
-      preparedWorkspaces: workspaces
+      preparedWorkspaces: workspaces,
+      familyReview: createFamilyReview(
+        config.owners.map(({ subject, projectId }) => ({
+          projectDir: join(root, accountProjectBasename(subject)),
+          projectId,
+          connectionString
+        }))
+      )
     });
     let closing: Promise<void> | undefined;
     return Object.freeze({
