@@ -85,9 +85,9 @@ These six layers map the public implementation, not a completion percentage.
 
 **Three recent GitHub releases**
 
+- **[v2.0.3](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.3) · Read Fundlix Data in Owner Web and reopen confirmed retirement examples.** [Query guide](docs/account-postgres-qualification.md#multiple-owner-data-sources)
 - **[v2.0.2](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.2) · Explicit OpenAI Owner tools and an opt-in Account installer.** [Scope and verification](docs/handoffs/v2.0.2-release-preflight.md)
 - **[v2.0.1](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.1) · Verify the Linux package before installation and its recorded identity afterward.** [Scope and verification](docs/handoffs/v2.0.1-release-preflight.md)
-- **[v2.0.0](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.0) · Compare a career break with continued retirement saving.** [Scope and verification](docs/handoffs/v2.0.0-release-preflight.md)
 
 GitHub releases cover the open-source project; hosted environments roll out separately.
 
