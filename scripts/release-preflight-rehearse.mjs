@@ -10,7 +10,7 @@ import {
   verifyFrozenPlanBytes
 } from './release-preflight-plan.mjs';
 
-const { digest, git, read, require, shape, stable } = releasePlanEvidence;
+const { digest, git, read, require, shape, stable, reviewedBackMergeArgs } = releasePlanEvidence;
 const observerCommit = '5784d8239bef35aae05135d39d3674c36889354c';
 const observerPins = Object.freeze({
   'integrations/observe.mjs': '6bd53f8e17f050fc294fa95ee94cfddf423349a40af7430c7f8409faf2c61519',
@@ -252,9 +252,10 @@ export async function rehearse({
   scratchParent,
   archivePath,
   archiveSha256,
-  installedRoot
+  installedRoot,
+  backMergeReview
 }) {
-  const plan = await buildPlan({ repo, evalRoot: selectorRoot, request, casebookBytes });
+  const plan = await buildPlan({ repo, evalRoot: selectorRoot, request, casebookBytes, backMergeReview });
   const planSha256 = verifyFrozenPlanBytes(plan, planBytes);
   const ref = verifyReleaseBinding(repo, plan, refReadback);
   const installed = verifyInstalledCandidate(repo, plan, archivePath, archiveSha256, installedRoot);
@@ -341,7 +342,8 @@ export async function rehearse({
   }
 }
 
-async function main(args) {
+async function main(cli) {
+  const { args, backMergeReview } = reviewedBackMergeArgs(cli[0], cli);
   const expectProof = args.length === 14 && args[12] === '--expect-proof' && isAbsolute(args[13]);
   require((args.length === 12 || expectProof) &&
     args.slice(0, 12).every((value, index) => index === 10 || isAbsolute(value)), 'USAGE');
@@ -368,6 +370,7 @@ async function main(args) {
     archivePath,
     archiveSha256,
     installedRoot,
+    backMergeReview,
     request: parse(read(requestPath, 64 * 1024)),
     casebookBytes: read(casebookPath, 2 * 1024 * 1024),
     planBytes: read(planPath, 256 * 1024),

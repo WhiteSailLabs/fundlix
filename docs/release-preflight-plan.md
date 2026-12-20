@@ -42,6 +42,42 @@ The previous stable tag normally appears directly in bounded first-parent histor
 
 A path/commit check demonstrates traceability, not that the test assertion captures the change's behavior. The reviewer still checks the roadmap, actual behavior, and the separately verified PR/Issue index. Changes that land through squash/merge are bound to their actual first-parent commit, not a side-branch SHA. Do not conflate this `fundlix-release-preflight-plan@2` artifact with the publisher's existing fixed `fundlix-eval-release-plan@1` gate.
 
+## A reviewed site-only resolution in a normal back-merge PR
+
+Ordinary history needs no exception. Some owner-approved back-merges use a
+resolution merge with parents `[previous main, official stable tag]`, then an
+ordinary GitHub PR merge with parents `[previous main, resolution merge]`.
+This is a valid boundary only when the two merges have the **same complete
+tree**, the inner second parent is the **exact official stable tag commit**,
+and there is exactly one such boundary. An arbitrary side branch, another
+wrapping layer, a moved tag or an ambiguous merge base is not supported.
+
+A trusted release operator independently reads the current official stable
+tag and the merged PR (including merge actor, parents and tree) using existing
+GitHub access, and reviews each conflict resolution **against all four blobs**.
+Record `schema: fundlix-reviewed-backmerge-anchor@1`, `stableRef` (for example
+`refs/tags/v2.0.0`), `stableCommit`, `candidateSha`, `outer` (actual PR merge),
+`inner` (resolution merge), `main` (their common first parent), `mergeBase`,
+numeric `pullRequest`, and `conflicts`. A conflict has `path`, `base`,
+`main`, `stable` and `resolved`, each identity in the format
+`100644 blob <40-character Git object ID>`. Only actual content conflicts in
+the public site's `docs-site/build.mjs` or the static presentation files in
+`docs-site/public/` qualify. Every other path must match the computed
+three-way result exactly. No conflict allowance exists for runtime, package,
+dependency, credential, CI or publication files. Extra approvals fail.
+
+Keep the independently approved review outside the checkout in an operator-owned
+private directory with a mode-0600 file, alongside other release qualification
+inputs. Pass it as a trailing `--reviewed-backmerge /absolute/private/review.json`
+to `build`, `verify`, `prepare-native`, the optional provider-free rehearsal
+and the separate scope `notes` command. Do not put it in the question request,
+a candidate artifact, or a PR-supplied file. The tool checks graph, path, blob
+and file-custody consistency; it does not authenticate the reviewer, prove
+that the remote ref was read, approve Markdown or site code, grant access to
+Stage, or authorize publication. The unchanged plan still binds the exact
+stable commit and candidate tree; retain the separate review for all rechecks.
+Neither merge is attributed as new work.
+
 ## Prepare an opt-in native Eval batch
 
 After freezing the plan, use the **same full question bank bytes** to prepare a new private batch. The tool re-verifies the plan and each case prompt and rubric, then copies only its selected cases in plan order. `tasks.casebookSha256` is the digest of the projected `release-casebook.json`, not of the complete source bank. It also creates the pre-bound `manifest.json`, question files and an empty `reports/` directory. The manifest appears last; this command never submits a question or grades anything.

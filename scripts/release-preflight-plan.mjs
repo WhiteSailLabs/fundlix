@@ -1,8 +1,8 @@
 // #499: freeze the next release's 3+3+4 plan. No model, publishing, or remote lookups.
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { closeSync, constants, fstatSync, mkdirSync, openSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const evalCommit = '5d5c7f2f83ba06f8aa537e71c360c398e110284a';
@@ -56,6 +56,32 @@ function read(path, maxBytes) {
   return b;
 }
 const doc = (b) => JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(b));
+
+// Only a trusted operator's protected file outside the candidate checkout can
+// supply this review. A candidate-owned request, commit message or casebook
+// cannot opt itself in. This checks file custody, not remote authorization.
+function reviewedBackMergeArgs(repo, args) {
+  const flag = '--reviewed-backmerge';
+  if (args.at(-2) !== flag) return { args };
+  require(!args.slice(0, -2).includes(flag), 'INVALID_RELEASE_BACKMERGE_REVIEW_INPUT');
+  const file = args.at(-1);
+  require(isAbsolute(file) && realpathSync(file) === file, 'INVALID_RELEASE_BACKMERGE_REVIEW_INPUT');
+  const fromRepo = relative(realpathSync(repo), file);
+  require(fromRepo === '..' || fromRepo.startsWith('..' + sep), 'INVALID_RELEASE_BACKMERGE_REVIEW_INPUT');
+  const dir = statSync(dirname(file));
+  const trusted = (st) => [0, process.geteuid?.()].includes(st.uid) && (st.mode & 0o077) === 0;
+  require(dir.isDirectory() && trusted(dir), 'INVALID_RELEASE_BACKMERGE_REVIEW_INPUT');
+  const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const st = fstatSync(fd);
+    require(st.isFile() && trusted(st) && st.size <= 64 * 1024, 'INVALID_RELEASE_BACKMERGE_REVIEW_INPUT');
+    const bytes = readFileSync(fd);
+    require(bytes.length <= 64 * 1024, 'INVALID_RELEASE_BACKMERGE_REVIEW_INPUT');
+    return { args: args.slice(0, -2), backMergeReview: doc(bytes) };
+  } finally {
+    closeSync(fd);
+  }
+}
 
 function gitOutput(repo, encoding, ...args) {
   const r = spawnSync('git', args, {
@@ -164,22 +190,90 @@ function treeLeaves(repo, tree, malformed) {
   return leaves;
 }
 
-function verifyCleanBackMerge(repo, baseTree, mainTree, stableTree, actualTree) {
+// Only the public site builder and static presentation files can be reviewed
+// conflicts. Runtime, dependencies, CI and publishing files never qualify.
+const siteConflictPath = (path) =>
+  safePath(path) &&
+  (path === 'docs-site/build.mjs' ||
+    /^docs-site\/public\/(?:[a-zA-Z0-9._-]+\/)*[a-zA-Z0-9._-]+\.(?:html|css|md)$/.test(path));
+const regularBlob = (v) => typeof v === 'string' && /^100644 blob [a-f0-9]{40}$/.test(v);
+
+function verifyCleanBackMerge(repo, baseTree, mainTree, stableTree, actualTree, approvals = []) {
   const [base, main, stable, actual] = [baseTree, mainTree, stableTree, actualTree].map((tree) =>
     treeLeaves(repo, tree, 'RELEASE_BACKMERGE_TREE_INVALID')
   );
-  for (const path of new Set([
-    ...base.keys(),
-    ...main.keys(),
-    ...stable.keys(),
-    ...actual.keys()
-  ])) {
+  const reviewed = new Map(approvals.map((row) => [row.path, row]));
+  for (const path of new Set([...base.keys(), ...main.keys(), ...stable.keys(), ...actual.keys()])) {
     const b = base.get(path),
       m = main.get(path),
-      s = stable.get(path);
-    require(m === s || m === b || s === b, 'RELEASE_BACKMERGE_PATH_CONFLICT');
+      s = stable.get(path),
+      a = actual.get(path);
+    if (m !== s && m !== b && s !== b) {
+      const review = reviewed.get(path);
+      require(review, 'RELEASE_BACKMERGE_PATH_CONFLICT');
+      require(
+        siteConflictPath(path) &&
+          [b, m, s, a].every(regularBlob) &&
+          review.base === b &&
+          review.main === m &&
+          review.stable === s &&
+          review.resolved === a,
+        'RELEASE_BACKMERGE_CONFLICT_PROOF_MISMATCH'
+      );
+      reviewed.delete(path);
+      continue;
+    }
     const expected = m === s ? m : m === b ? s : m;
-    require(actual.get(path) === expected, 'RELEASE_BACKMERGE_TREE_MISMATCH');
+    require(a === expected, 'RELEASE_BACKMERGE_TREE_MISMATCH');
+  }
+  require(reviewed.size === 0, 'RELEASE_BACKMERGE_UNUSED_CONFLICT_PROOF');
+}
+
+const decodeCommitRows = (text, code) =>
+  text
+    .replace(/\n$/u, '')
+    .split('\n')
+    .map((row) => {
+      const parts = row.split('\t');
+      const [sha, tree, parentList] = parts;
+      const parents = parentList?.split(' ').filter(Boolean) ?? [];
+      require(parts.length === 3 && hex.test(sha) && hex.test(tree) &&
+        parents.every((parent) => hex.test(parent)), code);
+      return { sha, tree, parents };
+    });
+
+function checkBackMergeReview(review, previousTag, prior, candidate) {
+  require(
+    shape(review, [
+      'schema', 'stableRef', 'stableCommit', 'candidateSha', 'outer',
+      'inner', 'main', 'mergeBase', 'pullRequest', 'conflicts'
+    ]) &&
+      review.schema === 'fundlix-reviewed-backmerge-anchor@1' &&
+      typeof previousTag === 'string' &&
+      previousTag.startsWith('v') &&
+      stable.test(previousTag.slice(1)) &&
+      review.stableRef === 'refs/tags/' + previousTag &&
+      review.stableCommit === prior &&
+      review.candidateSha === candidate &&
+      [review.outer, review.inner, review.main, review.mergeBase].every((v) =>
+        typeof v === 'string' && hex.test(v)
+      ) &&
+      Number.isSafeInteger(review.pullRequest) &&
+      review.pullRequest > 0 &&
+      Array.isArray(review.conflicts) &&
+      review.conflicts.length <= 20,
+    'RELEASE_BACKMERGE_REVIEW_BINDING_MISMATCH'
+  );
+  const names = new Set();
+  for (const row of review.conflicts) {
+    require(
+      shape(row, ['path', 'base', 'main', 'stable', 'resolved']) &&
+        siteConflictPath(row.path) &&
+        !names.has(row.path) &&
+        [row.base, row.main, row.stable, row.resolved].every(regularBlob),
+      'RELEASE_BACKMERGE_CONFLICT_PROOF_INVALID'
+    );
+    names.add(row.path);
   }
 }
 
@@ -187,50 +281,71 @@ function verifyCleanBackMerge(repo, baseTree, mainTree, stableTree, actualTree) 
 // attribution range. A content-identical release back-merge is a boundary,
 // never a new release change. A differing back-merge must independently
 // prove its exact tree; a side branch alone is not a release boundary.
-function firstParentReleaseRange(repo, prior, candidate) {
+function firstParentReleaseRange(repo, prior, candidate, { previousTag, backMergeReview } = {}) {
   const noBoundary = 'STABLE_TAG_NOT_IN_BOUNDED_FIRST_PARENT_HISTORY';
   require(hex.test(prior) && hex.test(candidate) && prior !== candidate, noBoundary);
-  const history = git(
-    repo,
-    'log',
-    '--first-parent',
-    '--max-count=4097',
-    '--no-notes',
-    '--no-show-signature',
-    '--format=%H%x09%T%x09%P',
-    candidate
-  )
-    .replace(/\n$/u, '')
-    .split('\n')
-    .map((row) => {
-      const parts = row.split('\t');
-      const [sha, tree, parentList] = parts;
-      const parents = parentList?.split(' ').filter(Boolean) ?? [];
-      require(parts.length === 3 &&
-        hex.test(sha) &&
-        hex.test(tree) &&
-        parents.every((parent) => hex.test(parent)), noBoundary);
-      return { sha, tree, parents };
-    });
+  if (backMergeReview !== undefined) {
+    checkBackMergeReview(backMergeReview, previousTag, prior, candidate);
+    // Resolve the actual tag here as well: direct consumers of this shared
+    // helper cannot supply a stale peeled SHA after a local ref move.
+    require(line(git(repo, 'rev-parse', '--verify', backMergeReview.stableRef + '^{commit}')) === prior,
+      'RELEASE_BACKMERGE_REVIEW_BINDING_MISMATCH');
+  }
+  const history = decodeCommitRows(
+    git(repo, 'log', '--first-parent', '--max-count=4097', '--no-notes',
+      '--no-show-signature', '--format=%H%x09%T%x09%P', candidate),
+    noBoundary
+  );
   require(history[0]?.sha === candidate && history.length <= 4097, noBoundary);
   const end = history.findIndex((row) => row.sha === prior);
-  if (end > 0) return history.slice(0, end).map((row) => row.sha);
+  if (end > 0) {
+    require(backMergeReview === undefined, 'RELEASE_BACKMERGE_UNUSED_REVIEW');
+    return history.slice(0, end).map((row) => row.sha);
+  }
 
-  const backMerges = history
-    .map((row, index) => ({ ...row, index }))
-    .filter(({ parents }) => parents.length === 2 && parents[1] === prior && parents[0] !== prior);
-  require(backMerges.length === 1 && backMerges[0].index > 0, noBoundary);
-  const anchor = backMerges[0];
+  const candidates = history.map((row, index) => ({ ...row, index }))
+    .filter(({ parents }) => parents.length === 2 && parents[0] !== prior);
+  const direct = candidates.filter(({ parents }) => parents[1] === prior);
+  let anchor;
+  if (backMergeReview === undefined) {
+    require(direct.length === 1 && direct[0].index > 0, noBoundary);
+    anchor = direct[0];
+  } else {
+    // Exactly one PR-wrapper layer may carry a conflict-resolution merge.
+    // An arbitrary branch/tip or a tree differing from that inner merge is
+    // not a boundary. Scan all bounded second parents to reject alternatives.
+    const sides = [...new Set(candidates.map((row) => row.parents[1]))];
+    require(sides.length > 0, noBoundary);
+    const sideCommits = new Map(decodeCommitRows(
+      git(repo, 'log', '--no-walk=unsorted', '--no-notes', '--no-show-signature',
+        '--format=%H%x09%T%x09%P', ...sides, '--'), noBoundary
+    ).map((row) => [row.sha, row]));
+    require(sideCommits.size === sides.length && sides.every((sha) => sideCommits.has(sha)), noBoundary);
+    const wrapped = candidates.filter((outer) => {
+      const inner = sideCommits.get(outer.parents[1]);
+      return inner.parents.length === 2 && inner.parents[1] === prior;
+    });
+    require(direct.length === 0 && wrapped.length === 1 && wrapped[0].index > 0, noBoundary);
+    anchor = wrapped[0];
+    const inner = sideCommits.get(anchor.parents[1]);
+    require(anchor.sha === backMergeReview.outer &&
+      inner.sha === backMergeReview.inner &&
+      anchor.parents[0] === backMergeReview.main &&
+      inner.parents[0] === anchor.parents[0] &&
+      anchor.tree === inner.tree, 'RELEASE_BACKMERGE_WRAPPER_MISMATCH');
+  }
   const stableTree = line(git(repo, 'rev-parse', '--verify', prior + '^{tree}'));
   require(hex.test(stableTree), noBoundary);
   git(repo, 'merge-base', '--is-ancestor', prior, candidate);
   const newer = history.slice(0, anchor.index);
-  if (anchor.tree === stableTree) return newer.map((row) => row.sha);
+  if (backMergeReview === undefined && anchor.tree === stableTree) return newer.map((row) => row.sha);
 
   const main = history[anchor.index + 1];
   require(main?.sha === anchor.parents[0], noBoundary);
   const base = line(git(repo, 'merge-base', '--all', main.sha, prior));
   require(hex.test(base), 'RELEASE_BACKMERGE_BASE_NOT_UNIQUE');
+  require(!backMergeReview || base === backMergeReview.mergeBase,
+    'RELEASE_BACKMERGE_REVIEW_BINDING_MISMATCH');
   let from = history.findIndex((row, i) => i > anchor.index && row.sha === base);
   if (from === -1) {
     // A prior stable tag may itself have reached main via a real back-merge.
@@ -257,7 +372,9 @@ function firstParentReleaseRange(repo, prior, candidate) {
     require(hex.test(bridgeBaseTree), 'RELEASE_BACKMERGE_TREE_INVALID');
     verifyCleanBackMerge(repo, bridgeBaseTree, bridgeMain.tree, commonTree, bridge.tree);
   }
-  verifyCleanBackMerge(repo, history[from].tree, main.tree, stableTree, anchor.tree);
+  const exactBaseTree = line(git(repo, 'rev-parse', '--verify', base + '^{tree}'));
+  require(hex.test(exactBaseTree) && history[from].tree === exactBaseTree, 'RELEASE_BACKMERGE_BASE_NOT_ON_MAIN');
+  verifyCleanBackMerge(repo, exactBaseTree, main.tree, stableTree, anchor.tree, backMergeReview?.conflicts);
   // Keep main's own commits after the common base, but never attribute a
   // case or a PR to the mechanical release anchor or the tag-side commits.
   return [...newer, ...history.slice(anchor.index + 1, from)].map((row) => row.sha);
@@ -267,6 +384,7 @@ export const releasePlanEvidence = Object.freeze({
   boundedText,
   digest,
   firstParentReleaseRange,
+  reviewedBackMergeArgs,
   git,
   hex,
   id,
@@ -299,7 +417,7 @@ async function evalSelection(root) {
   );
 }
 
-export async function buildPlan({ repo, evalRoot, request, casebookBytes }) {
+export async function buildPlan({ repo, evalRoot, request, casebookBytes, backMergeReview }) {
   const fields = ['schema', 'version', 'previousTag', 'candidateSha',
     'poolVersion', 'seed', 'poolCaseIds', 'changes'];
   require((shape(request, fields) || shape(request, [...fields, 'maxRequestsPerVersion'])) &&
@@ -347,7 +465,9 @@ export async function buildPlan({ repo, evalRoot, request, casebookBytes }) {
   require(actual === candidateSha &&
     hex.test(priorSha) &&
     priorSha !== actual, 'INVALID_GIT_RANGE');
-  const history = firstParentReleaseRange(repo, priorSha, actual);
+  const history = firstParentReleaseRange(repo, priorSha, actual, {
+    previousTag, backMergeReview
+  });
   const baselinePackage = doc(Buffer.from(git(repo, 'show', priorSha + ':package.json')));
   const candidatePackage = doc(Buffer.from(git(repo, 'show', actual + ':package.json')));
   require(baselinePackage.version === previousTag.slice(1) &&
@@ -511,7 +631,9 @@ export function verifyFrozenPlanBytes(plan, bytes) {
   return digest(expected);
 }
 
-async function main([
+async function main(cli) {
+  const { args, backMergeReview } = reviewedBackMergeArgs(cli[1], cli);
+  const [
   action,
   repo,
   evalRoot,
@@ -521,7 +643,7 @@ async function main([
   batch,
   prefix,
   ...extra
-]) {
+  ] = args;
   require(['build', 'verify', 'prepare-native'].includes(action) &&
     [repo, evalRoot, requestPath, casebookPath].every((p) => p && isAbsolute(p)) &&
     !extra.length &&
@@ -534,7 +656,8 @@ async function main([
     repo,
     evalRoot,
     request: doc(read(requestPath, 64 * 1024)),
-    casebookBytes
+    casebookBytes,
+    backMergeReview
   });
   const bytes = json(p);
   if (action === 'build') {
