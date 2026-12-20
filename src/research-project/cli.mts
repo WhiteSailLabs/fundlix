@@ -131,6 +131,8 @@ Usage: node src/research-cli.mjs <group> <command> [options]
   schedule list --project DIR
   schedule inspect|cancel --project DIR --run ID
   schedule run-due --project DIR --project-id UUID [--limit NUMBER (1..32)]
+  run preflight --project DIR
+      Check local configuration and binding for run ask. No model request or Run creation.
   run ask --project DIR --run NEW_ID --question TEXT_FILE|- --approve-provider --approve-data --approve-cost [--key-stdin]
       Submit and execute one new source-free direct Responses Run. No fixture or fallback.
       A failed or ambiguous call is not retried; inspect/read back the original Run.
@@ -316,6 +318,7 @@ const specifications = {
     'knowledge-vectors?',
     'skill?'
   ],
+  'run preflight': ['project'],
   'run ask': [
     'project',
     'run',
@@ -592,7 +595,9 @@ export function researchError(error: unknown) {
     hint:
       code === 'RESEARCH_OPERATION_FAILED'
         ? 'Check explicit input files, project state and configuration. No provider error body is displayed.'
-        : 'See help and verify the named operation inputs.'
+        : code === 'CLI_API_KEY_ENV_REQUIRED' || code === 'CLI_API_KEY_ENV_INVALID'
+          ? 'Check the authorized model binding named by gateway.apiKeyEnv in the same CLI process. The CLI does not load .env files or reuse Workbench logins.'
+          : 'See help and verify the named operation inputs.'
   };
 }
 function redact(text: string, secret?: string) {
@@ -601,6 +606,25 @@ function redact(text: string, secret?: string) {
   return value
     .replace(/\bBearer\s+[A-Za-z0-9._~+\/-]+=*/gi, 'Bearer [REDACTED]')
     .replace(/\bsk-[A-Za-z0-9_-]{8,}/g, '[REDACTED]');
+}
+function requireWorkGateway(config: ProjectConfig, directAsk: boolean) {
+  if (config.gateway.mode !== 'live') fail('CLI_LIVE_WORK_REQUIRED');
+  if (
+    directAsk &&
+    (config.gateway.protocol !== 'responses' ||
+      !isOpenAITextOnly(config) ||
+      config.limits.model !== 1 ||
+      config.limits.maxRounds !== 1)
+  )
+    fail('CLI_ASK_DIRECT_TEXT_PROJECT_REQUIRED');
+  return config.gateway;
+}
+function readWorkBinding(variable: string, directAsk: boolean) {
+  const value = process.env[variable];
+  if (!value) fail('CLI_API_KEY_ENV_REQUIRED');
+  if (directAsk && (!value.trim() || value !== value.trim() || /[\r\n]/.test(value)))
+    fail('CLI_API_KEY_ENV_INVALID');
+  return value;
 }
 export async function runResearchCli(
   args: readonly string[],
@@ -1056,6 +1080,19 @@ export async function runResearchCli(
         ...extra
       });
       emit(taskResult(await inspectResearchTask({ projectDir, runId })));
+      return 0;
+    }
+    if (command === 'run preflight') {
+      const { config } = await inspectResearchProject({ projectDir });
+      const gateway = requireWorkGateway(config, true);
+      await liveCredentialBinding(projectDir, config);
+      readWorkBinding(gateway.apiKeyEnv, true);
+      emit({
+        status: 'local-check-passed',
+        credentialEnv: gateway.apiKeyEnv,
+        model: gateway.model,
+        providerAuthorization: 'not-checked'
+      });
       return 0;
     }
     if (command === 'run work' || command === 'run ask') {

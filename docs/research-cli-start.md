@@ -25,7 +25,7 @@ Astra 使用官方模型 ID，不声称锁定不可变快照；使用 `fixtures/
 
 保留官方 Responses 地址与 `ETF_OPENAI_API_KEY` 变量名。最稳妥的是在 [OpenAI Platform](https://platform.openai.com/) 选中同一个 API Project，确认它有此快照的权限；文档列出模型与当前账户能调用是两回事。若服务商拒绝，先查看并保留原 Run，不会退回别的模型。固定快照必须与响应的模型 ID 完全一致，不能改成短别名。
 
-项目只初始化一次。三个参数分别同意使用配置中的提供方、发出这道题以及最多一次受限模型请求。不传 PDF、不启工具、不回落到假答案；用量没返回就视为未知，不记成零。失败或超时后别换 ID 重试同一问，先用 `run inspect` 和 `run report` 查看原 Run（不调用模型）。
+项目只初始化一次。若不确定真实 CLI 有没有拿到配置，可选：在同一执行身份下运行 `npm run research -- run preflight --project ./runs/real-cli`：它不发题、不创建 Run、不访问模型，也不会显示 Key。通过只表示本机 Project 与绑定的格式符合要求，不代表账户有模型权限。普通终端不会继承 Workbench 登录或服务进程的密钥。三个参数分别同意使用配置中的提供方、发出这道题以及最多一次受限模型请求。不传 PDF、不启工具、不回落到假答案；用量没返回就视为未知，不记成零。失败或超时后别换 ID 重试同一问，先用 `run inspect` 和 `run report` 查看原 Run（不调用模型）。
 
 **使用预构建的 Linux 归档：** 在解包后的根目录运行 `npm run research -- --help`。沿用上文随包配置时，将路径改为 `dist/fixtures/research-cli-live-public-model.json`。有自己的现金流输入文件时，可执行 `npm run wealth:cashfloor -- --input FILE --json`，不需要模型或数据库。
 
@@ -46,3 +46,5 @@ npm run research -- run report --project "$project" --run "$run" --eval-batch "$
 ```
 
 目录须属于当前操作者且仅限本人访问，Run 和实际题面必须与发题前的清单一致。如转交失败，CLI 原答及其状态不变，原因写入 stderr。本入口不会启用在线 Judge。
+
+Run `run preflight` under the same identity to check the environment binding before submitting a question. It creates no Run, makes no model request and cannot verify provider authorization or a key supplied through stdin.
