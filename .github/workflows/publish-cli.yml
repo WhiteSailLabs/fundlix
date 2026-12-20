@@ -109,7 +109,8 @@ jobs:
           CHANNEL: ${{ needs.verify.outputs.channel }}
         run: |
           set -euo pipefail
-          export npm_config_cache="$RUNNER_TEMP/clean-cache"
+          cd "$(mktemp -d "$RUNNER_TEMP/registry.XXXXXXXX")"
+          case "$CHANNEL" in latest|next) ;; *) exit 1 ;; esac
           for i in {1..50}; do
             if curl -fsS --max-time 10 'https://registry.npmjs.org/@fundlix%2fcli' > record.json &&
               jq -e --arg v "$VERSION" --arg tag "$CHANNEL" '.["dist-tags"][$tag] == $v' record.json &&
@@ -121,7 +122,24 @@ jobs:
           test "$(sha256sum public.tgz | cut -d' ' -f1)" = "$SHA256"
           sri="sha512-$(openssl dgst -sha512 -binary public.tgz | openssl base64 -A)"
           jq -e --arg v "$VERSION" --arg sri "$sri" '.versions[$v].dist.integrity == $sri' record.json
-          npm install "@fundlix/cli@$CHANNEL" --ignore-scripts --no-audit --no-fund
-          test "$(node_modules/.bin/fundlix --version)" = "$VERSION"
+          # npm's install metadata can lag the full registry record. Always resolve
+          # the real channel again, without reusing a lockfile or executing stale code.
+          for attempt in {1..6}; do
+            prefix=$(mktemp -d "$RUNNER_TEMP/consumer.XXXXXXXX")
+            cd "$prefix"
+            printf '%s\n' '{"private":true}' > package.json
+            npm install "@fundlix/cli@$CHANNEL" --prefix "$prefix" --cache "$prefix/cache" \
+              --registry=https://registry.npmjs.org/ --prefer-online --ignore-scripts --no-audit --no-fund
+            installed=$(jq -er '.version' node_modules/@fundlix/cli/package.json)
+            printf 'Install %s/6: channel=%s expected=%s installed=%q\n' "$attempt" "$CHANNEL" "$VERSION" "$installed"
+            if [[ "$installed" == "$VERSION" ]]; then break; fi
+            if [[ "$attempt" == 6 ]]; then exit 1; fi
+            sleep 15
+          done
+          jq -e --arg v "$VERSION" --arg sri "$sri" \
+            '.packages["node_modules/@fundlix/cli"] | .version == $v and .integrity == $sri' package-lock.json
+          actual=$(node_modules/.bin/fundlix --version)
+          printf 'CLI version: expected=%s actual=%q\n' "$VERSION" "$actual"
+          test "$actual" = "$VERSION"
           node_modules/.bin/fundlix doctor
           echo "@fundlix/cli@$VERSION $sri" >> "$GITHUB_STEP_SUMMARY"
