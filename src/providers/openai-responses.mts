@@ -30,7 +30,10 @@ import type {
   ReasoningItem,
   TransportOptions
 } from './contracts.mts';
+type NativeModelCapability = 'text' | 'native-tools';
+type ConfiguredNativeModel = Readonly<{ model: string; capability: NativeModelCapability }>;
 type ResponsesConfig = TransportOptions & {
+  configuredModel?: ConfiguredNativeModel;
   selectedImage?: SelectedImage;
   apiKey?: string;
   authorization?: GatewayGrant;
@@ -189,6 +192,69 @@ export function hasPrimaryResponsesBinding(bindings: unknown) {
   );
 }
 
+const configuredModelBindings = new WeakSet<object>();
+const modelId = (value: unknown): value is string =>
+  typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(value);
+
+/** Bind an exact selection against trusted host-declared capability metadata.
+ * A syntactically valid ID is not tool qualification. This does not load keys,
+ * discover providers, authenticate a caller, or change the registered route.
+ */
+export function bindConfiguredOpenAIResponsesModel(
+  approvedModels: unknown,
+  selectedModel: unknown,
+  required: NativeModelCapability = 'text'
+): ConfiguredNativeModel {
+  if (
+    !isList(approvedModels) ||
+    !approvedModels.length ||
+    approvedModels.length > 64 ||
+    (required !== 'text' && required !== 'native-tools')
+  )
+    fail('OPENAI_RESPONSES_CONFIGURED_POLICY_INVALID');
+
+  const seen = new Set<string>();
+  let selected: ConfiguredNativeModel | undefined;
+  for (const entry of approvedModels) {
+    if (!closed(entry) || Object.keys(entry).sort().join(',') !== 'capability,model')
+      fail('OPENAI_RESPONSES_CONFIGURED_POLICY_INVALID');
+    const { model, capability } = entry;
+    if (
+      !modelId(model) ||
+      seen.has(model) ||
+      (capability !== 'text' && capability !== 'native-tools')
+    )
+      fail('OPENAI_RESPONSES_CONFIGURED_POLICY_INVALID');
+    seen.add(model);
+    if (model === selectedModel) selected = { model, capability };
+  }
+  if (!selected) fail('OPENAI_RESPONSES_CONFIGURED_MODEL_NOT_ALLOWED');
+  if (required === 'native-tools' && selected.capability !== 'native-tools')
+    fail('OPENAI_RESPONSES_CONFIGURED_TOOL_CAPABILITY_REQUIRED');
+  const binding = Object.freeze(selected);
+  configuredModelBindings.add(binding);
+  return binding;
+}
+
+function requiresTextOnly(
+  model: string,
+  comparison: boolean,
+  publicSofr: boolean,
+  configuredCapability?: NativeModelCapability
+) {
+  return configuredCapability === undefined
+    ? comparison || (!publicSofr && model !== OPENAI_RESPONSES_MODEL)
+    : configuredCapability === 'text';
+}
+
+function denyResponsesTools(configuredCapability?: NativeModelCapability): never {
+  fail(
+    configuredCapability === undefined
+      ? 'OPENAI_RESPONSES_PINNED_TEXT_ONLY'
+      : 'OPENAI_RESPONSES_CONFIGURED_TOOL_CAPABILITY_REQUIRED'
+  );
+}
+
 const nativeGateways = new WeakSet<object>();
 export const isOpenAIResponsesGateway = (gateway: unknown) => nativeGateways.has(gateway as object);
 
@@ -231,16 +297,17 @@ function encode(
   standardTier?: true,
   selectedImage?: SelectedImage,
   comparison = false,
-  publicSofr = false
+  publicSofr = false,
+  configuredCapability?: NativeModelCapability
 ) {
-  const pinned = comparison || (!publicSofr && model !== OPENAI_RESPONSES_MODEL);
+  const pinned = requiresTextOnly(model, comparison, publicSofr, configuredCapability);
   if (
     pinned &&
     (tools.length ||
       Object.keys(reasoningByCall).length ||
       messages.some((m) => m.role === 'tool' || (m.role === 'assistant' && m.calls)))
   )
-    fail('OPENAI_RESPONSES_PINNED_TEXT_ONLY');
+    denyResponsesTools(configuredCapability);
   const input: InputItem[] = [];
   const seenCalls = new Set<string>(),
     seenOutputs = new Set<string>();
@@ -293,7 +360,9 @@ function encode(
     store: false,
     stream: false,
     ...(pinned ? {} : { include: ['reasoning.encrypted_content'] }),
-    ...(!comparison && model === OPENAI_ASTRA_TEXT_MODEL ? { reasoning: { effort: 'low' } } : {}),
+    ...(configuredCapability === undefined && !comparison && model === OPENAI_ASTRA_TEXT_MODEL
+      ? { reasoning: { effort: 'low' } }
+      : {}),
     max_output_tokens: maxOutputTokens,
     ...(standardTier ? { service_tier: 'default' } : {}),
     input,
@@ -315,7 +384,8 @@ function project(
   model: string,
   strictMaximumOutput?: number,
   comparison = false,
-  publicSofr = false
+  publicSofr = false,
+  configuredCapability?: NativeModelCapability
 ): Proposal {
   if (
     !closed(reply) ||
@@ -330,7 +400,7 @@ function project(
     fail('OPENAI_RESPONSES_OUTPUT_INVALID');
   if (reply.model !== model)
     fail(
-      !comparison && model === OPENAI_RESPONSES_MODEL
+      configuredCapability === undefined && !comparison && model === OPENAI_RESPONSES_MODEL
         ? 'OPENAI_RESPONSES_OUTPUT_INVALID'
         : 'OPENAI_RESPONSES_MODEL_MISMATCH'
     );
@@ -351,8 +421,8 @@ function project(
         encrypted_content: i.encrypted_content
       });
     } else if (i.type === 'function_call') {
-      if (comparison || (!publicSofr && model !== OPENAI_RESPONSES_MODEL))
-        fail('OPENAI_RESPONSES_PINNED_TEXT_ONLY');
+      if (requiresTextOnly(model, comparison, publicSofr, configuredCapability))
+        denyResponsesTools(configuredCapability);
       if (publicSofr && i.name !== SOFR_TOOL) fail('PUBLIC_DATA_CALL_SCOPE');
       if (i.status !== 'completed' || !callId(i.call_id)) fail('OPENAI_RESPONSES_OUTPUT_INVALID');
       calls.push({
@@ -437,8 +507,21 @@ export function createOpenAIResponsesGateway({
   standardTier,
   pinnedTextModel,
   comparisonTextModel,
-  publicSofrRun
+  publicSofrRun,
+  configuredModel
 }: ResponsesConfig = {}) {
+  if (
+    configuredModel !== undefined &&
+    (!configuredModelBindings.has(configuredModel) ||
+      pinnedTextModel !== undefined ||
+      comparisonTextModel !== undefined ||
+      publicSofrRun !== undefined ||
+      selectedImage ||
+      privateReference ||
+      ownerRecentContext ||
+      standardTier)
+  )
+    fail('OPENAI_RESPONSES_CONFIGURED_BINDING_INVALID');
   if (
     (selectedImage &&
       (privateReference || ownerRecentContext || authorization?.dataApproved !== true)) ||
@@ -490,9 +573,12 @@ export function createOpenAIResponsesGateway({
       standardTier)
   )
     fail('OPENAI_RESPONSES_PINNED_MODEL_INVALID');
-  const model = publicSofr
-    ? OPENAI_ASTRA_TEXT_MODEL
-    : (comparisonTextModel ?? pinnedTextModel ?? OPENAI_RESPONSES_MODEL);
+  const model =
+    configuredModel?.model ??
+    (publicSofr
+      ? OPENAI_ASTRA_TEXT_MODEL
+      : (comparisonTextModel ?? pinnedTextModel ?? OPENAI_RESPONSES_MODEL));
+  const configuredCapability = configuredModel?.capability;
   const encodeRequest = (input: GatewayInput) =>
     encode(
       publicSofr && input.messages.some((m) => m.role === 'tool')
@@ -503,7 +589,8 @@ export function createOpenAIResponsesGateway({
       standardTier,
       selectedImage,
       comparison,
-      publicSofr
+      publicSofr,
+      configuredCapability
     );
   let sentPublicTurns = 0;
   let admittedPromptDigest: string | undefined;
@@ -667,7 +754,8 @@ export function createOpenAIResponsesGateway({
               model,
               requireExactUsage ? maxOutputTokens : undefined,
               comparison,
-              publicSofr
+              publicSofr,
+              configuredCapability
             );
             if (publicSofrRun) {
               if (
