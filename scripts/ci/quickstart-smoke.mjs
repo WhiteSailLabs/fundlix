@@ -19,6 +19,18 @@ try {
   if (artifact) {
     assert.equal(existsSync(join(root, 'src')), false, 'no source checkout inside the archive');
     assert.equal(existsSync(join(root, 'node_modules/typescript')), false, 'no dev compiler');
+    const runAlias = (alias, args) => run('npm', ['run', '--silent', alias, '--', ...args]);
+    assert.match(runAlias('research', ['--help']), /run ask --project DIR/);
+    assert.ok(existsSync(join(root, 'dist/fixtures/research-cli-live-public-model.json')));
+    const cashfloor = JSON.parse(
+      runAlias('wealth:cashfloor', [
+        '--json',
+        '--input',
+        'dist/fixtures/wealth-life/cashfloor-opening-funding.v1.json'
+      ])
+    );
+    assert.equal(cashfloor.monthlyAdditional, '1500.00');
+    assert.equal(cashfloor.months.length, 12);
     const cashInput = run(process.execPath, [
       join(root, 'dist/fixtures/planning-comparison/examples.mjs'),
       'cash'
