@@ -1,3 +1,5 @@
+import { planningPanel } from './planning-panel.mts';
+import { privateHoldingIntent } from './portfolio-intent.mts';
 import type { AnswerReference } from '../conversation/answer-reference.mts';
 import type { EffortReceipt } from '../gui-host/progress.mts';
 import type { readConversationProgress } from '../conversation/progress.mts';
@@ -45,6 +47,7 @@ type Workspace = {
   liveNotice?: {
     freeform?: boolean;
     maxModelCallsPerRun?: number;
+    publicSofrDate?: string;
     connectivity?: {
       linkedPdf?: boolean;
       search?: boolean;
@@ -130,6 +133,7 @@ type ReadSourceReply = {
   conversationId?: string;
   projectId?: string;
   availability: string;
+  publicData?: { source: string; requestedOn: string; value: string | null; status: string };
   readSources?: {
     kind: string;
     id: string;
@@ -682,9 +686,514 @@ function formDraft(): Draft {
     ...selectedTurnSkill()
   };
 }
+
+type Interest = { market: string; code: string; share: string };
+type Panel = {
+  scope: { items: { fund: Interest; origins: string[] }[] };
+  unresolved: number | null;
+  versions?: { version: string; asOf: string }[];
+  board?: {
+    asOf: string;
+    version: string;
+    covered: number;
+    total: number;
+    counts: Record<string, number>;
+    items: {
+      key: string;
+      group: string;
+      reasons: string[];
+      evidence: { id: string; text: string }[];
+    }[];
+    pending: { source: string; received: string; fund: Interest }[];
+  };
+};
+type HouseholdHome = {
+  head: string | null;
+  current: { asOf: string } | null;
+  baseline: string | null;
+  versions: { version: string; asOf: string }[];
+  pending: { draft: string; asOf: string; expires: number }[];
+};
+function householdPanel(scope: string) {
+  const dialog = make('dialog');
+  dialog.id = 'household-panel';
+  dialog.setAttribute('aria-label', '家庭账本');
+  const close = make('button', '关闭', 'secondary');
+  close.onclick = () => dialog.close();
+  const title = make('header');
+  title.append(make('h2', '家庭账本'), close);
+  const body = make('section'),
+    result = make('pre'),
+    summary = make('section'),
+    notice = make('p', '读取中…', 'muted');
+  dialog.append(title, notice, body, summary, result);
+  const dismiss = () => {
+    if (document.hidden) dialog.close();
+  };
+  dialog.onclose = () => {
+    document.removeEventListener('visibilitychange', dismiss);
+    dialog.remove();
+  };
+  document.addEventListener('visibilitychange', dismiss);
+  document.body.append(dialog);
+  dialog.showModal();
+  const request = <T,>(data: unknown) => api<T>('/api/owner/household', data, 15000, scope);
+  function action(text: string, run: () => Promise<void>) {
+    const button = make('button', text, 'secondary');
+    button.onclick = () => void perform(run);
+    return button;
+  }
+  let busy = false;
+  async function perform(run: () => Promise<void>) {
+    if (busy) return;
+    busy = true;
+    summary.replaceChildren();
+    result.textContent = '';
+    notice.textContent = '正在核对…';
+    try {
+      await run();
+      notice.textContent = '金额单位为分。仅供本人核对，不发送给模型。';
+    } catch {
+      body.replaceChildren(action('重新读取', open));
+      result.textContent = '';
+      notice.textContent = '请求未完成，请检查权限、数据格式和版本，重新读取后再操作。';
+    } finally {
+      busy = false;
+    }
+  }
+  const show = (value: unknown) => {
+    const view = value as {
+      detail?: {
+        month: string;
+        income: number;
+        expense: number;
+        interest: number;
+        principal: number;
+        knownSavingCents: number;
+        complete: boolean;
+        missing: string[];
+        preferenceDifferenceCents: number | null;
+      };
+      history?: boolean[];
+      totals?: { cashCents: number; debtCents: number };
+      balances?: { cashCents: number; debtCents: number };
+      overlap?: string[];
+      knownSecuritiesCents?: number | null;
+      netCents?: number | null;
+      coverage?: string;
+      mode?: string;
+      actualSavingCents?: number;
+      plannedSavingCents?: number;
+      unexplainedIncludingInteractionsCents?: number | null;
+    };
+    const line = (s: string) => summary.append(make('p', s));
+    const money = (v: number | undefined | null) =>
+      v == null
+        ? '待核对'
+        : (v / 100).toLocaleString('zh-CN', {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2
+          }) + ' 元';
+    const totals = view.totals ?? view.balances;
+    if (totals) line('现金 ' + money(totals.cashCents) + ' · 负债 ' + money(totals.debtCents));
+    if (view.coverage) {
+      line('证券市值 ' + money(view.knownSecuritiesCents) + ' · 净资产 ' + money(view.netCents));
+      if (view.overlap?.length) line('账户重叠，请人工核对 ' + view.overlap.join('、'));
+      if (view.coverage === 'manual-only') line('只包含手工数据，未接入持仓。');
+      if (view.coverage === 'partial') line('覆盖不完整，仅列已知金额。');
+    }
+    if (view.detail) {
+      const m = view.detail;
+      line(m.month + ' · ' + (view.history?.at(-1) ? '已处理' : '待核对'));
+      line('收入 ' + money(m.income) + ' · 支出 ' + money(m.expense));
+      line('贷款本金 ' + money(m.principal) + ' · 利息 ' + money(m.interest));
+      line(
+        '已知储蓄 ' + money(m.knownSavingCents) + ' · 较期望 ' + money(m.preferenceDifferenceCents)
+      );
+      if (!m.complete) line('资料不足，不计算完整储蓄率。待匹配 ' + m.missing.length + ' 项。');
+    }
+    if (view.mode === 'confirmed') {
+      line(
+        '计划储蓄 ' +
+          money(view.plannedSavingCents) +
+          ' · 实际储蓄 ' +
+          money(view.actualSavingCents)
+      );
+      line('未解释差额（含交互影响） ' + money(view.unexplainedIncludingInteractionsCents));
+    } else if (view.mode)
+      line(
+        view.mode === 'plans-only'
+          ? '仅比较两版计划，未核对实绩。'
+          : '覆盖期或资料不完整，暂不计算实际偏差。'
+      );
+    result.textContent = JSON.stringify(value, null, 2);
+  };
+  async function review(draft: string) {
+    const view = await request<{ preview?: string }>({ action: 'review', draft });
+    if (!view.preview) return open();
+    body.replaceChildren(
+      make('h3', '复核完整快照'),
+      make('p', '确认后追加一个版本，原版保留。请核对下方各行及来源。'),
+      action('返回', open),
+      action('确认入账', async () => {
+        await request({ action: 'confirm', draft, preview: view.preview, confirm: true });
+        await open();
+      })
+    );
+    show(view);
+  }
+  async function open() {
+    const home = await request<HouseholdHome>({ action: 'open' });
+    body.replaceChildren(make('h3', '已确认版本 · ' + home.versions.length));
+    for (const pending of home.pending)
+      body.append(action('继续复核 ' + pending.asOf, () => review(pending.draft)));
+    const editor = make('textarea');
+    editor.setAttribute('aria-label', '账本快照 JSON');
+    editor.spellcheck = false;
+    editor.value = JSON.stringify(
+      home.current ?? {
+        from: '',
+        asOf: '',
+        currency: 'CNY',
+        complete: false,
+        planVersion: '',
+        reason: '',
+        balances: [],
+        plans: [],
+        payments: [],
+        desiredSavingCents: null,
+        assumptions: null,
+        objectives: [],
+        uncovered: []
+      },
+      null,
+      2
+    );
+    const file = make('input');
+    file.type = 'file';
+    file.accept = '.json';
+    file.setAttribute('aria-label', '选择账本 JSON');
+    file.onchange = () =>
+      void perform(async () => {
+        const selected = file.files?.[0];
+        if (!selected || selected.size > 16000) throw Error();
+        editor.value = JSON.stringify(JSON.parse(await selected.text()), null, 2);
+      });
+    body.append(
+      make('p', '手工填写或导入完整 JSON，代号不授予访问权限。请勿填姓名、证件或银行凭据。'),
+      file,
+      editor,
+      action('预检并保存草稿', async () => {
+        const d = await request<{ draft: string }>({
+          action: 'prepare',
+          input: JSON.parse(editor.value),
+          parent: home.head
+        });
+        body.replaceChildren(
+          make('h3', '草稿已保存'),
+          action('复核明细', () => review(d.draft)),
+          action('返回', open)
+        );
+        show(d);
+      })
+    );
+    if (!home.versions.length) return;
+    function choose(label: string, defaultValue: string | null) {
+      const select = make('select');
+      select.setAttribute('aria-label', label);
+      for (const { version, asOf } of home.versions)
+        select.add(new Option(asOf + ' · ' + version.slice(0, 10), version));
+      if (defaultValue) select.value = defaultValue;
+      select.onchange = () => {
+        result.textContent = '';
+        summary.replaceChildren();
+      };
+      return select;
+    }
+    const active = choose('核对版本', home.head),
+      base = choose('对照版本', home.baseline);
+    const month = make('input');
+    month.type = 'month';
+    month.setAttribute('aria-label', '核对月份');
+    month.value = home.current?.asOf.slice(0, 7) ?? '';
+    const months = make('input');
+    months.placeholder = '实绩月份，逗号分隔，留空只比较计划';
+    months.setAttribute('aria-label', '实绩月份');
+    const snapshots = make('input');
+    snapshots.placeholder = '可选持仓版本，逗号分隔';
+    snapshots.setAttribute('aria-label', '持仓版本');
+    const split = (s: string) =>
+      s
+        .split(/[,，]/)
+        .map((v) => v.trim())
+        .filter(Boolean);
+    const inspect = (text: string, data: () => unknown) =>
+      action(text, async () => {
+        show(await request(data()));
+        summary.scrollIntoView({ block: 'start' });
+      });
+    body.append(
+      make('h3', '月度核对'),
+      active,
+      month,
+      inspect('查看收支', () => ({ action: 'monthly', version: active.value, month: month.value })),
+      inspect('标为已处理', () => ({
+        action: 'resolve',
+        version: active.value,
+        month: month.value,
+        handled: true
+      })),
+      inspect('重新待核', () => ({
+        action: 'resolve',
+        version: active.value,
+        month: month.value,
+        handled: false
+      })),
+      make('h3', '资产和负债'),
+      snapshots,
+      inspect('查看总览', () => ({
+        action: 'overview',
+        version: active.value,
+        holdings: split(snapshots.value)
+      })),
+      make('h3', '复盘 · 对照版本'),
+      base,
+      months,
+      inspect('比较两版', () => ({
+        action: 'compare',
+        original: base.value,
+        current: active.value,
+        months: split(months.value)
+      })),
+      action('确认将核对版本设为基线', async () => {
+        await request({ action: 'baseline', version: active.value, confirm: true });
+        await open();
+      })
+    );
+  }
+  void perform(open);
+}
+
+function portfolioPanel(scope: string) {
+  const dialog = make('dialog');
+  dialog.id = 'portfolio-panel';
+  dialog.setAttribute('aria-label', '自选与复盘');
+  const close = make('button', '关闭', 'secondary');
+  close.onclick = () => dialog.close();
+  const header = make('header');
+  header.append(make('h2', '自选与复盘'), close);
+  const body = make('section');
+  dialog.append(header, body);
+  const hide = () => {
+    if (document.hidden) dialog.close();
+  };
+  dialog.onclose = () => {
+    document.removeEventListener('visibilitychange', hide);
+    dialog.remove();
+  };
+  document.addEventListener('visibilitychange', hide);
+  document.body.append(dialog);
+  dialog.showModal();
+  let busy = false;
+  async function refresh(request: unknown) {
+    if (busy) return;
+    busy = true;
+    body.replaceChildren(make('p', '读取中…'));
+    try {
+      const data = await api<Panel>('/api/owner/portfolio/panel', request, 12000, scope);
+      if (!dialog.open) return;
+      body.replaceChildren(make('p', '自选只记录研究兴趣，不计入持仓金额或风险权重。', 'muted'));
+      const form = make('form'),
+        market = make('select'),
+        code = make('input'),
+        share = make('input');
+      market.setAttribute('aria-label', '市场');
+      for (const name of ['SSE', 'SZSE', 'CN-OTC', 'HKEX']) market.add(new Option(name, name));
+      code.placeholder = '基金代码';
+      code.required = true;
+      code.pattern = '[0-9]{5,6}';
+      code.setAttribute('aria-label', '基金代码');
+      share.placeholder = '份额类别';
+      share.required = true;
+      share.setAttribute('aria-label', '份额类别');
+      share.maxLength = 12;
+      form.append(market, code, share, make('button', '加入自选'));
+      form.onsubmit = (e) => {
+        e.preventDefault();
+        void refresh({
+          action: 'add',
+          fund: { market: market.value, code: code.value, share: share.value.trim().toUpperCase() }
+        });
+      };
+      body.append(form, make('h3', '研究范围 · ' + data.scope.items.length));
+      if (data.unresolved === null)
+        body.append(make('p', '持仓未授权或不可用，仅显示自选。', 'muted'));
+      else if (data.unresolved)
+        body.append(make('p', data.unresolved + ' 项持仓缺少明确市场或份额，暂未合并。', 'muted'));
+      for (const { fund, origins } of data.scope.items) {
+        const line = make(
+          'p',
+          fund.market +
+            ' ' +
+            fund.code +
+            ' ' +
+            fund.share +
+            ' · ' +
+            origins.map((x) => (x === 'manual' ? '手动自选' : '已确认持仓')).join('、')
+        );
+        if (origins.includes('manual')) {
+          const remove = make('button', '移除自选', 'secondary');
+          remove.onclick = () => void refresh({ action: 'remove', fund });
+          line.append(remove);
+        }
+        body.append(line);
+      }
+      const b = data.board;
+      if (!b) {
+        body.append(make('p', '暂无获准查看的复盘报告。', 'muted'));
+        return;
+      }
+      const versions = make('select');
+      versions.setAttribute('aria-label', '复盘日期');
+      for (const v of data.versions ?? [])
+        versions.add(new Option(v.asOf + ' · ' + v.version, v.version));
+      versions.value = b.version;
+      versions.onchange = () => void refresh({ action: 'view', version: versions.value });
+      body.append(make('h3', '复盘 · 资料覆盖 ' + b.covered + ' / ' + b.total), versions);
+      const labels: Record<string, string> = {
+        review: '需核对',
+        changed: '已有变化',
+        unchanged: '无变化',
+        insufficient: '资料不足',
+        breach: '硬约束超限'
+      };
+      for (const group of ['review', 'changed', 'unchanged', 'insufficient']) {
+        body.append(make('h4', labels[group] + ' · ' + b.counts[group]));
+        for (const r of b.items.filter((r) => r.group === group)) {
+          const details = make('details');
+          details.append(
+            make('summary', r.key + ' · ' + r.reasons.map((k) => labels[k]).join('、'))
+          );
+          for (const source of r.evidence)
+            details.append(make('strong', source.id), make('pre', source.text));
+          body.append(details);
+        }
+      }
+      for (const arrival of b.pending)
+        body.append(
+          make(
+            'p',
+            '待复核 · ' + arrival.fund.code + ' · ' + arrival.source + ' · ' + arrival.received
+          )
+        );
+    } catch {
+      body.replaceChildren(make('p', '未能读取或修改自选，请核对登录、市场、代码和份额。'));
+    } finally {
+      busy = false;
+    }
+  }
+  void refresh({ action: 'view' });
+}
+type LocalHoldings = {
+  status: string;
+  message?: string;
+  answer?: string;
+  scopeLabel?: string;
+  snapshots?: {
+    asOf: string;
+    currency: string;
+    versionId: string;
+    complete: boolean;
+    missingValue: number;
+    missingUnits: number;
+    missingNav: number;
+  }[];
+  rows?: { accountId: string; fundCode: string; units: string | null; valueCents: number | null }[];
+  changes?: { rowId: string; shareDelta: string | null; totalDeltaCents: number | null }[];
+};
+async function localHoldings(question: string, scope: string) {
+  const data = await api<LocalHoldings>('/api/owner/portfolio/query', { question }, 12000, scope);
+  if (data.status !== 'available') {
+    message(data.message ?? '无法读取持仓，未调用模型。');
+    return;
+  }
+  const dialog = make('dialog');
+  dialog.id = 'private-holdings';
+  dialog.setAttribute('aria-label', '本地持仓核对');
+  const header = make('header'),
+    close = make('button', '关闭', 'secondary');
+  close.type = 'button';
+  close.onclick = () => dialog.close();
+  header.append(make('h2', '已确认持仓'), close);
+  dialog.append(
+    header,
+    make('p', '仅本机核对 · ' + data.scopeLabel + ' · 未调用模型', 'muted'),
+    make('p', data.answer)
+  );
+  const money = (v: number | null) => (v === null ? '金额未知' : (v / 100).toFixed(2) + ' 元');
+  const list = make('ul');
+  for (const r of data.rows ?? [])
+    list.append(
+      make(
+        'li',
+        r.accountId +
+          ' · ' +
+          r.fundCode +
+          ' · ' +
+          (r.units ?? '未知') +
+          ' 份 · ' +
+          money(r.valueCents)
+      )
+    );
+  for (const r of data.changes ?? [])
+    list.append(
+      make(
+        'li',
+        r.rowId +
+          ' · 份额变化 ' +
+          (r.shareDelta ?? '未知') +
+          ' · 金额变化 ' +
+          money(r.totalDeltaCents)
+      )
+    );
+  dialog.append(list);
+  for (const v of data.snapshots ?? []) {
+    dialog.append(
+      make(
+        'p',
+        v.asOf +
+          ' · ' +
+          v.currency +
+          ' · ' +
+          (v.complete ? '完整' : '部分') +
+          ' · 缺金额 ' +
+          v.missingValue +
+          '、缺份额 ' +
+          v.missingUnits +
+          '、缺净值 ' +
+          v.missingNav
+      ),
+      make('code', v.versionId)
+    );
+  }
+  const dismiss = () => {
+    if (document.hidden) dialog.close();
+  };
+  dialog.onclose = () => {
+    document.removeEventListener('visibilitychange', dismiss);
+    dialog.remove();
+  };
+  document.addEventListener('visibilitychange', dismiss);
+  document.body.append(dialog);
+  dialog.showModal();
+}
 function saveDraft(draft = formDraft(), id = state.conversation) {
   if (!state.workspace) return;
   try {
+    if (state.workspace.usageScope && privateHoldingIntent(draft.question)) {
+      window.localStorage.removeItem(draftKey(id));
+      return;
+    }
     if (
       draft.question ||
       draft.materialSelectionId ||
@@ -765,6 +1274,15 @@ const liveMode = () => state.workspace?.mode === 'live-research';
 const ownerMode = () => liveMode() && state.workspace?.liveNotice?.freeform === true;
 function confirmLive(pdf: boolean, frozen = false) {
   const budget = activeWorkspace().liveNotice!.maxModelCallsPerRun;
+  const publicSofrDate = activeWorkspace().liveNotice!.publicSofrDate;
+  if (publicSofrDate)
+    return window.confirm(
+      '将向配置的模型发送本次问题，并读取纽约联储 ' +
+        publicSofrDate +
+        ' 的公开 SOFR。最多调用模型 ' +
+        budget +
+        ' 次，可能计费。请勿提交敏感信息。确定继续？'
+    );
   const material = frozen
     ? '已冻结的 PDF 和文本摘录'
     : pdf
@@ -1319,6 +1837,29 @@ function readSourcesContent(target: HTMLElement, value?: ReadSourceReply) {
     } as Record<string, string>
   )[value.availability];
   if (note) target.append(make('p', note, 'muted'));
+  const publicData = value.publicData;
+  if (publicData && /^\d{4}-\d{2}-\d{2}$/.test(publicData.requestedOn)) {
+    const date = publicData.requestedOn;
+    const official =
+      'https://markets.newyorkfed.org/api/rates/secured/sofr/search.json?startDate=' +
+      date +
+      '&endDate=' +
+      date;
+    if (publicData.source === official) {
+      const link = make('a', '纽约联储 · SOFR 原始数据');
+      link.href = official;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      target.append(link);
+      const available =
+        publicData.status === 'available' &&
+        typeof publicData.value === 'string' &&
+        /^-?\d+(?:\.\d+)?$/.test(publicData.value);
+      target.append(
+        make('p', date + (available ? '：' + publicData.value + '%' : '：未读到可用观测值。'))
+      );
+    }
+  }
   for (const source of Array.isArray(value.readSources) ? value.readSources : []) {
     const pdf =
       source?.kind === 'web-pdf-original-page' || source?.kind === 'web-pdf-original-cell@1';
@@ -2228,6 +2769,31 @@ async function load() {
   if (workspace.projectId !== state.workspace?.projectId) state.readSources.clear();
   state.workspace = workspace;
   byId('saved-research-link').hidden = !workspace.capabilities.includes('owner-saved-research');
+  const portfolioScope = workspace.usageScope;
+  document.getElementById('planning-link')?.remove();
+  if (portfolioScope && workspace.capabilities.includes('owner-planning')) {
+    const button = make('button', '财富与人生试算', 'secondary');
+    button.id = 'planning-link';
+    button.onclick = () =>
+      planningPanel((body) => api('/api/owner/planning', body, 15000, portfolioScope));
+    byId('owner-timeline-link').after(button);
+  }
+  if (
+    portfolioScope &&
+    workspace.capabilities.includes('owner-household') &&
+    !document.getElementById('household-link')
+  ) {
+    const button = make('button', '家庭账本', 'secondary');
+    button.id = 'household-link';
+    button.onclick = () => householdPanel(portfolioScope);
+    byId('owner-timeline-link').after(button);
+  }
+  if (portfolioScope && !document.getElementById('portfolio-link')) {
+    const button = make('button', '自选与复盘', 'secondary');
+    button.id = 'portfolio-link';
+    button.onclick = () => portfolioPanel(portfolioScope);
+    byId('owner-timeline-link').after(button);
+  }
   byId('owner-timeline-link').hidden = !workspace.capabilities.includes('owner-timeline');
   byId('pdf-picker').hidden = !workspace.capabilities.includes('pdf-attachment');
   byId('material-preflight').hidden = !materialsAvailable();
@@ -2267,6 +2833,14 @@ async function load() {
     configureToolCatalog();
     byId('source').required = false;
     byId('question').placeholder = '输入你的问题';
+  } else if (workspace.liveNotice?.publicSofrDate) {
+    const date = workspace.liveNotice.publicSofrDate;
+    byId('mode-badge').textContent = '真实模型 · SOFR 单日';
+    byId('mode-intro').textContent = '只支持纽约联储 ' + date + ' 的公开 SOFR。';
+    byId('mode-note').textContent = '不读取其他来源、历史会话或附件。每题单独确认，可能计费。';
+    byId('source-picker').hidden = true;
+    byId('source').required = false;
+    byId('question').placeholder = '纽约联储 ' + date + ' 的 SOFR 是多少？';
   } else if (liveMode()) {
     const badge = byId('mode-badge');
     badge.textContent = '真实模型 · 仅本机';
@@ -2832,6 +3406,23 @@ byId('composer').addEventListener('submit', async (e) => {
     return;
   const q = byId('question');
   if (!q.value.trim() && !state.pending) return;
+  const portfolioScope = state.workspace?.usageScope;
+  if (!state.pending && portfolioScope && privateHoldingIntent(q.value)) {
+    state.submitting = true;
+    controls();
+    message();
+    try {
+      await localHoldings(q.value, portfolioScope);
+      q.value = '';
+      saveDraft();
+    } catch {
+      message('本地持仓不可用，请检查登录和授权。未调用模型。');
+    } finally {
+      state.submitting = false;
+      controls();
+    }
+    return;
+  }
   if (!state.pending && (materialsEditing || (chosenMaterials && !materialsReady))) return;
   const file = !state.pending && !byId('pdf-picker').hidden ? byId('pdf-file').files?.[0] : null;
   if (file && selectedAnswer) {

@@ -1,3 +1,5 @@
+import { progressEvents, windowSize } from './progress-events.mts';
+import { LEGACY_CLOSE_TOOL, DATA_TOOL_LABELS } from '../data/tools.mts';
 import { createHash } from 'node:crypto';
 import { readConversationTurn } from './service.mts';
 import { readResearchPublication, readResearchReport } from '../research-project/project.mts';
@@ -62,7 +64,8 @@ const TOOLS = Object.freeze({
   public_web_search_yuanbao: '腾讯元宝网页搜索',
   public_web_read: '读取公开网页',
   public_web_continue: '继续读取已取得的网页',
-  wind_fund_daily_close: '查询 Wind 基金日收盘价',
+  ...DATA_TOOL_LABELS,
+  [LEGACY_CLOSE_TOOL]: '查询 Wind 基金日收盘价',
   read_page: '读取所选资料',
   read_pdf_page: '读取 PDF 文字',
   read_pdf_cell: '核对 PDF 表格',
@@ -164,7 +167,6 @@ async function readMilestones(
   return { status: 'available', steps, omitted: 0 };
 }
 
-const windowSize = 80;
 export async function readProgressWindow(
   projectDir: string,
   run: ProgressRun | null | undefined
@@ -234,39 +236,20 @@ async function executionState(projectDir: string, run: Run) {
   return recovery.canResume && recovery.action !== 'settle-expiry' ? 'recoverable' : 'interrupted';
 }
 
-const schemaVersion = 'run-progress@1' as const;
 export async function readConversationProgress(ref: MessageRef, after?: string) {
   // Resolve the immutable conversation intent and checked Admission every time.
   // The cursor is neither a Run selector nor an authorization credential.
   const run = (await readConversationTurn(ref))?.task?.run;
   if (!run) return null;
   const timeline = await readMilestones(ref.projectDir, run);
-  const omitted = Math.max(0, timeline.steps.length - windowSize);
-  // Trace sequence can restart at 1. Hash only the ordered, safe projection,
-  // including its omitted prefix, so a changed prefix is a gap, not a match.
-  const hash = createHash('sha256').update(JSON.stringify([schemaVersion, run.runId, run.rootId]));
-  const events = [];
-  for (const [index, step] of timeline.steps.entries()) {
-    hash.update(JSON.stringify([step.code, step.label]));
-    if (index >= omitted)
-      events.push({
-        position: index + 1,
-        cursor: hash.copy().digest('hex'),
-        code: step.code,
-        label: step.label
-      });
-  }
-  const seen = after === undefined ? -1 : events.findIndex((event) => event.cursor === after);
+  const { omitted, ...page } = progressEvents(run.runId, run.rootId, timeline.steps, after);
   return {
-    schemaVersion,
-    mode: after === undefined ? 'snapshot' : seen < 0 ? 'reset' : 'delta',
-    cursor: events.at(-1)?.cursor ?? null,
+    ...page,
     snapshot: {
       status: timeline.status,
       execution: await executionState(ref.projectDir, run),
       publication: await publicationIdentity(ref.projectDir, run),
       omitted
-    },
-    events: events.slice(seen + 1)
+    }
   };
 }

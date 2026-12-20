@@ -22,7 +22,22 @@ Each config is a mode-0600 JSON file. The common keys are `origin`, `secretFile`
 
 `serve` instead adds `projectRoot`, `port` and `owners`. Each owner entry has exactly `subject` and `projectId`, which the operator pins from the existing stores. Preserve the directory computed from the original account subject and the original immutable Project UUID. The Workspace runtime role and configuration come from `OPEN_ETF_AGENT_RUNTIME_STORE=postgres` and `OPEN_ETF_AGENT_RUNTIME_DATABASE_URL`, separately from authentication. No browser request can supply these settings or choose a Project path.
 
-Before listening, the server checks the store UUID, requires already provisioned credential subjects, and verifies every pinned existing Project and its PostgreSQL registration. It does not initialize a missing Project, change its configuration or install its database schema. This mounts the restricted fixture Workspace profile only, with no provider credentials or scheduler. Removing a subject from the operator pins excludes it on restart even if it has an otherwise valid session. Guest remains separate.
+Before listening, the server checks the store UUID, requires already provisioned credential subjects, and verifies every pinned existing Project and its PostgreSQL registration. It does not initialize a missing Project, change its configuration or install its database schema. Without an explicit `ownerOpenAI` launch binding, this mounts only the restricted fixture Workspace, with no provider credentials or scheduler. Removing a subject from the operator pins excludes it on restart even if it has an otherwise valid session. Guest remains separate.
+
+## Opt in to a single live Owner on an installed account host
+
+The standard Linux archive includes the optional installer and the reviewed manifest/lock, but **does not install or start the Account adapter by default**. On the verified, freshly installed archive directory, use pinned Node 26 and explicitly run:
+
+```sh
+node dist/scripts/install-account-deps.mjs
+node dist/src/account-cli.mjs serve --config /absolute/private/serve.json
+```
+
+The installer uses the exact public npm registry, a SHA-pinned dependency lock (including Better Auth 1.7.27), and no lifecycle scripts. Nothing copies the old account identity/PG state, changes package roots or services, or contacts a provider. For a source checkout the corresponding commands use `scripts/` and `src/` (without the `dist/` prefix).
+
+For the live path pin exactly one of the already provisioned `owners` entries; add `ownerOpenAI` with exactly `environment` (`stage` or `production`), `configSha256` (the existing native Owner Project's verified SHA-256), and `liveConfigFile` (an absolute mode-0600 path to the reviewed [native Owner configuration](local-gui-live.md#direct-openai-in-the-authenticated-owner-workbench)). The private supervisor sets `FUNDLIX_OWNER_ENVIRONMENT` to the same environment and maps its existing authorized OpenAI secret to `fundlix-owner-openai-stage.key` or `fundlix-owner-openai-production.key` in that service's `CREDENTIALS_DIRECTORY`, not both. The named mode-0400 or mode-0600 regular credential file is read only after the account identity, existing PG Project and exact config match. The Web host never reads ambient OpenAI/Go values, never falls back, and listens only on loopback for the authorized same-origin HTTPS account boundary. Keep provider/DB secrets, this config and host state out of the public release and do not pass them in process arguments.
+
+Start the [separate Worker](local-gui-live.md#direct-openai-in-the-authenticated-owner-workbench) against the same externally verified PG Project ID/config and the matching environment's OpenAI slot through the operator's managed credential delivery. The Web host does not run that Worker. Do not reuse the historical Go launcher. This is not authority to convert an existing Project or restart legacy work; a Stage rollout still needs an approved private listener, correct account/runtime roles and original history/schedule separation, real owner login and deliberate provider/tool/scheduler checks before traffic changes.
 
 ## Qualification
 

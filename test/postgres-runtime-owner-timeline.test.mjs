@@ -1742,3 +1742,487 @@ test(
     assert.equal(f.modelCalls(), 5);
   }
 );
+
+test(
+  'portfolio desk keeps local reads separate from owner messages and validates session scope',
+  { skip: !postgres, timeout: 60000 },
+  async (t) => {
+    const wire = [];
+    const f = await fixture(t, 1, (m) => wire.push(m)),
+      [a, b] = subjects;
+    const { projectId, usageScope } = (await f.read('/api/workspace', a)).body;
+    const path = '/api/owner/portfolio/query';
+    const question = '上个月末我有哪些基金？';
+    const post = (subject, body = { question }, url = path) =>
+      f.request(url, { method: 'POST', subject, body, headers: { [scopeHeader]: usageScope } });
+    assert.equal((await post(null)).status, 401);
+    assert.equal((await post(b)).status, 412);
+    assert.equal((await post(a)).body.status, 'denied');
+    const { funds, publication } = await import('../fixtures/portfolio-desk/demo.mjs');
+    const { digest, inspectPortfolioInput } = await import('../src/portfolio-ledger/model.mts');
+    const raw = JSON.parse(await readFile('fixtures/portfolio-ledger/january.json', 'utf8'));
+    raw.accounts.length = 1;
+    raw.asOf = '2020-01-31';
+    for (const p of raw.accounts[0].positions) p.navDate = raw.asOf;
+    const { input } = inspectPortfolioInput(raw);
+    const grant = join(f.root, 'portfolio-' + projectId + '.json');
+    await writeFile(
+      grant,
+      JSON.stringify({
+        schemaVersion: 'confirmed-portfolio-read@1',
+        projectId,
+        expiresAt: Date.now() + 300000,
+        identities: funds,
+        versions: [{ input, versionId: 'portfolio:' + digest(input), revision: 1 }]
+      }),
+      { mode: 0o600 }
+    );
+    await writeFile(
+      join(f.root, 'review-' + projectId + '.json'),
+      JSON.stringify(publication(projectId)),
+      { mode: 0o600 }
+    );
+    const result = await post(a);
+    assert.equal(result.body.status, 'available');
+    assert.equal(result.body.snapshots[0].asOf, raw.asOf);
+    assert.equal(result.body.rows.length, 2);
+    assert.equal(result.body.externalCalls, 0);
+    assert.equal((await post(a, { question: '查看持仓并删除全部' })).body.status, 'read-only');
+    const conversationId = 'desk-privacy';
+    await createConversation({ projectDir: f.projectDir(a), conversationId });
+    const messages = '/api/conversations/' + conversationId + '/messages';
+    assert.equal((await post(a, { question, messageId: 'private' }, messages)).status, 400);
+    assert.equal(f.modelCalls(), 0);
+    await rm(grant);
+    assert.equal((await post(a)).body.status, 'denied');
+    f.allowFixtureModel();
+    assert.equal(
+      (await post(a, { question: 'Public fixture.', messageId: 'ordinary' }, messages)).status,
+      202
+    );
+    for (let n = 0; n < 160 && !wire.length; n++) await new Promise((r) => setTimeout(r, 25));
+    assert.equal(f.modelCalls(), 1);
+    assert.doesNotMatch(JSON.stringify(wire), /synthetic-a|上个月末|000001|2020-01-31/);
+  }
+);
+
+test(
+  'portfolio desk browser reopens interests and inspects historical reports offline',
+  { skip: !postgres || !playwright, timeout: 60000 },
+  async (t) => {
+    const f = await fixture(t);
+    const { projectId } = (await f.read('/api/workspace')).body;
+    const { publication } = await import('../fixtures/portfolio-desk/demo.mjs');
+    await writeFile(
+      join(f.root, 'review-' + projectId + '.json'),
+      JSON.stringify(publication(projectId)),
+      { mode: 0o600 }
+    );
+    const { digest, inspectPortfolioInput } = await import('../src/portfolio-ledger/model.mts');
+    const raw = JSON.parse(await readFile('fixtures/portfolio-ledger/january.json', 'utf8'));
+    const { input } = inspectPortfolioInput(raw);
+    await writeFile(
+      join(f.root, 'portfolio-' + projectId + '.json'),
+      JSON.stringify({
+        schemaVersion: 'confirmed-portfolio-read@1',
+        projectId,
+        expiresAt: Date.now() + 300000,
+        versions: [{ input, versionId: 'portfolio:' + digest(input), revision: 1 }]
+      }),
+      { mode: 0o600 }
+    );
+    const { chromium } = await import(playwright);
+    const browser = await chromium.launch({
+      executablePath: process.env.GUI_PDF_CHROMIUM || '/usr/bin/chromium',
+      headless: true
+    });
+    t.after(() => browser.close());
+    for (const width of [390, 1280]) {
+      const ctx = await browser.newContext({
+        viewport: { width, height: 760 },
+        isMobile: width === 390,
+        serviceWorkers: 'block'
+      });
+      await ctx.addCookies([
+        {
+          name: '__Secure-open-etf-account.session_token',
+          value: subjects[0],
+          url: origin,
+          secure: true,
+          httpOnly: true
+        }
+      ]);
+      const page = await ctx.newPage();
+      page.setDefaultTimeout(5000);
+      const failures = [];
+      page.on('pageerror', (e) => failures.push(e.message));
+      await page.route('**/*', async (route) => {
+        const req = route.request(),
+          url = new URL(req.url());
+        if (url.origin !== origin) {
+          failures.push(url.origin);
+          return route.abort();
+        }
+        const h = await req.allHeaders(),
+          headers = { Cookie: h.cookie };
+        if (h[scopeHeader]) headers[scopeHeader] = h[scopeHeader];
+        if (req.method() === 'POST' && !url.pathname.startsWith('/api/owner/portfolio/'))
+          failures.push(url.pathname);
+        const res = await f.request(url.pathname + url.search, {
+          method: req.method(),
+          headers,
+          body: req.postData() ? req.postDataJSON() : undefined
+        });
+        return route.fulfill({ status: res.status, headers: res.headers, body: res.raw });
+      });
+      const open = async () => {
+        await page.locator('#portfolio-link').waitFor({ state: 'attached' });
+        if (!(await page.locator('#portfolio-link').isVisible()))
+          await page.locator('#history-toggle').click();
+        await page.locator('#portfolio-link').click();
+        await page.getByText('复盘 · 资料覆盖 3 / 4').waitFor();
+      };
+      await page.goto(origin + '/');
+      await open();
+      await page.getByLabel('基金代码', { exact: true }).fill('510001');
+      await page.getByLabel('份额类别', { exact: true }).fill('A');
+      await page.getByText('加入自选', { exact: true }).click();
+      await page.getByText(/510001 A/).waitFor();
+      await page.reload();
+      await open();
+      await page.locator('#portfolio-panel summary').first().click();
+      await page.getByText(/hard-v1/).waitFor();
+      if (process.env.DESK_SCREENSHOTS)
+        await page.screenshot({
+          path: join(process.env.DESK_SCREENSHOTS, 'board-' + width + '.png')
+        });
+      await page.getByLabel('复盘日期').selectOption('board-1');
+      await page.getByText('无变化 · 4').waitFor();
+      await page.getByText('移除自选', { exact: true }).click();
+      await page.getByText('研究范围 · 0').waitFor();
+      await page.locator('#portfolio-panel header button').click();
+      await page.reload();
+      await page.locator('#portfolio-link').waitFor({ state: 'attached' });
+      await page.locator('#question').fill('全部账户 2030-01-31 持仓');
+      await page.locator('#send').click();
+      await page.locator('#private-holdings').waitFor();
+      assert.match(await page.locator('#private-holdings').innerText(), /synthetic-a/);
+      if (process.env.DESK_SCREENSHOTS)
+        await page.screenshot({
+          path: join(process.env.DESK_SCREENSHOTS, 'query-' + width + '.png')
+        });
+      await page.locator('#private-holdings button').click();
+      assert.deepEqual(failures, []);
+      await ctx.close();
+    }
+    assert.equal(f.modelCalls(), 0);
+  }
+);
+
+async function householdGrant(f, projectId) {
+  const file = join(f.root, 'household-' + projectId + '.json');
+  const grant = {
+    owner: accountProjectBasename(subjects[0]),
+    projectId,
+    householdId: '425f7d55-1f71-41c8-a8b1-57aeadc3db63',
+    expiresAt: Date.now() + 172800000,
+    operations: ['read', 'confirm'],
+    revoked: []
+  };
+  const save = () => writeFile(file, JSON.stringify(grant), { mode: 0o600 });
+  await save();
+  return { file, grant, save };
+}
+
+test(
+  'household authorization, concurrent confirmation, cold corrections, monthly handling and revoked comparisons',
+  { skip: !postgres, timeout: 60000 },
+  async (t) => {
+    const f = await fixture(t),
+      [a, b] = subjects;
+    const { projectId, usageScope } = (await f.read('/api/workspace')).body;
+    const { sample } = await import('../fixtures/household/demo.mjs');
+    const { household } = await import('../src/household/workspace.mts');
+    const host = { projectDir: f.projectDir(a), projectId, connectionString: postgres };
+    const call = (body, subject = a) =>
+      f.request('/api/owner/household', {
+        subject,
+        method: 'POST',
+        headers: { [scopeHeader]: usageScope },
+        body
+      });
+    const ok = async (body) => {
+      const r = await call(body);
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      assert.match(r.headers['cache-control'], /no-store/);
+      return r.body;
+    };
+    const open = { action: 'open' };
+    assert.equal((await call(open, null)).status, 401);
+    assert.equal((await call(open, b)).status, 412);
+    assert.equal((await call(open)).status, 403);
+    const { file, grant, save } = await householdGrant(f, projectId);
+    for (const body of [
+      { ...open, householdId: grant.householdId },
+      { action: 'model' },
+      { action: 'export' },
+      { ...open, path: '/tmp' }
+    ])
+      assert.equal((await call(body)).status, 403);
+    await assert.rejects(household({ ...host, projectDir: f.projectDir(b) }, open));
+    const prepare = (parent, input) => ok({ action: 'prepare', parent, input });
+    const invalid = sample();
+    invalid.payments[0].basis = 'scenario';
+    assert.equal((await call({ action: 'prepare', parent: null, input: invalid })).status, 403);
+    const first = await prepare(null, sample());
+    const restored = await household(host, open);
+    assert.equal(restored.pending[0].draft, first.draft);
+    const review = { action: 'review', draft: first.draft };
+    await assert.rejects(household(host, review, () => first.expires + 1));
+    const r = await ok(review);
+    const cmd = { action: 'confirm', draft: first.draft, confirm: true, preview: r.preview };
+    assert.equal((await call({ ...cmd, preview: '0'.repeat(64) })).status, 403);
+    const receipts = await Promise.all([ok(cmd), ok(cmd)]);
+    assert.equal(receipts.filter((v) => !v.duplicate).length, 1);
+    const original = r.preview;
+    assert.equal((await ok(open)).versions.length, 1);
+    await ok({ action: 'baseline', version: original, confirm: true });
+    const next = await prepare(original, sample(true));
+    const stale = await prepare(original, sample());
+    const checked = await ok({ action: 'review', draft: next.draft });
+    const { version } = await ok({ ...cmd, draft: next.draft, preview: checked.preview });
+    assert.equal((await call({ action: 'review', draft: stale.draft })).status, 403);
+    const cold = await household(host, open);
+    assert.equal(cold.head, version);
+    assert.equal(cold.baseline, original);
+    assert.equal(cold.versions.length, 2);
+    const m = { action: 'monthly', month: '2026-03', version };
+    const d = (await ok(m)).detail;
+    assert.deepEqual(
+      [d.income, d.internalTransfers, d.principal, d.interest, d.knownSavingCents],
+      [2100000, 300000, 200000, 100000, 1500000]
+    );
+    assert.equal(d.preferenceDifferenceCents, -500000);
+    assert.equal((await ok({ ...m, month: '2026-02' })).detail.savingRate, null);
+    for (const handled of [true, true, false]) await ok({ ...m, action: 'resolve', handled });
+    assert.deepEqual(await ok(m), { detail: d, version, history: [true, false] });
+    const compare = { action: 'compare', original, current: version, months: [] };
+    const plans = await ok(compare);
+    assert.equal(plans.mode, 'plans-only');
+    assert.equal(plans.actualSavingCents, undefined);
+    const actual = await ok({ ...compare, months: ['2026-03'] });
+    assert.equal(actual.changes.retirementGapCents, 6000000);
+    assert.deepEqual(
+      actual.steps.map((s) => s.cents),
+      [2000000, null, 3000000, 0, 0]
+    );
+    assert.equal(actual.unexplainedIncludingInteractionsCents, 1000000);
+    assert.equal(actual.objectives[0].expired, true);
+    const { digest, inspectPortfolioInput } = await import('../src/portfolio-ledger/model.mts');
+    const raw = JSON.parse(await readFile('fixtures/portfolio-ledger/january.json', 'utf8'));
+    raw.asOf = '2026-01-31';
+    for (const account of raw.accounts) for (const row of account.positions) row.navDate = raw.asOf;
+    const { input } = inspectPortfolioInput(raw);
+    const versionId = 'portfolio:' + digest(input);
+    const projection = join(f.root, 'portfolio-' + projectId + '.json');
+    const snapshot = JSON.stringify({
+      schemaVersion: 'confirmed-portfolio-read@1',
+      projectId,
+      expiresAt: Date.now() + 60000,
+      versions: [{ input, versionId, revision: 1 }]
+    });
+    await writeFile(projection, snapshot, { mode: 0o600 });
+    const request = { action: 'overview', version, holdings: [versionId, versionId] };
+    assert.equal((await ok(request)).knownSecuritiesCents, 220000);
+    assert.equal(await readFile(projection, 'utf8'), snapshot);
+    await rm(projection);
+    assert.equal((await call(request)).status, 403);
+    assert.equal((await ok({ ...request, holdings: [] })).coverage, 'manual-only');
+    grant.operations = ['read'];
+    grant.revoked = [original];
+    await save();
+    assert.equal((await call(compare)).status, 403);
+    assert.equal((await call({ ...m, action: 'resolve', handled: true })).status, 403);
+    assert.doesNotMatch(JSON.stringify(await ok(open)), new RegExp(original));
+    await rm(file);
+    await assert.rejects(household(host, open));
+    assert.equal((await call(open)).status, 403);
+    assert.equal(f.modelCalls(), 0);
+  }
+);
+
+test(
+  'household browser resumes a private snapshot after closing, confirms and reads a month',
+  { skip: !postgres || !playwright, timeout: 60000 },
+  async (t) => {
+    const f = await fixture(t);
+    const { projectId } = (await f.read('/api/workspace')).body;
+    await householdGrant(f, projectId);
+    const { sample } = await import('../fixtures/household/demo.mjs');
+    const { chromium } = await import(playwright);
+    const browser = await chromium.launch({
+      executablePath: process.env.GUI_PDF_CHROMIUM || '/usr/bin/chromium',
+      headless: true
+    });
+    t.after(() => browser.close());
+    for (const width of [390, 1280]) {
+      const ctx = await browser.newContext({
+        viewport: { width, height: 760 },
+        isMobile: width === 390,
+        serviceWorkers: 'block'
+      });
+      await ctx.addCookies([
+        {
+          name: '__Secure-open-etf-account.session_token',
+          value: subjects[0],
+          url: origin,
+          secure: true,
+          httpOnly: true
+        }
+      ]);
+      const page = await ctx.newPage();
+      page.setDefaultTimeout(5000);
+      const failures = [];
+      page.on('pageerror', (e) => failures.push(e.message));
+      await page.route('**/*', async (route) => {
+        const req = route.request(),
+          url = new URL(req.url());
+        if (url.origin !== origin) {
+          failures.push(url.origin);
+          return route.abort();
+        }
+        const h = await req.allHeaders(),
+          headers = { Cookie: h.cookie };
+        if (h[scopeHeader]) headers[scopeHeader] = h[scopeHeader];
+        if (req.method() === 'POST' && url.pathname !== '/api/owner/household')
+          failures.push(url.pathname);
+        const res = await f.request(url.pathname + url.search, {
+          method: req.method(),
+          headers,
+          body: req.postData() ? req.postDataJSON() : undefined
+        });
+        return route.fulfill({ status: res.status, headers: res.headers, body: res.raw });
+      });
+
+      const open = async () => {
+        const link = page.locator('#household-link');
+        await link.waitFor({ state: 'attached' });
+        if (!(await link.isVisible())) await page.locator('#history-toggle').click();
+        await link.click();
+        await page.getByLabel('账本快照 JSON').waitFor();
+      };
+      await page.goto(origin + '/');
+      await open();
+      await page.getByLabel('账本快照 JSON').fill(JSON.stringify(sample(width === 1280)));
+      await page.getByText('预检并保存草稿', { exact: true }).click();
+      await page.getByText('草稿已保存').waitFor();
+      await page.reload();
+      await open();
+      await page.getByText('继续复核 2026-03-31').click();
+      await page.getByText('确认入账', { exact: true }).click();
+      await page.getByText('已确认版本 · ' + (width === 390 ? 1 : 2)).waitFor();
+      await page.getByText('查看收支', { exact: true }).click();
+      await page.locator('#household-panel pre').filter({ hasText: 'knownSavingCents' }).waitFor();
+      if (process.env.DESK_SCREENSHOTS)
+        await page.screenshot({
+          path: join(process.env.DESK_SCREENSHOTS, 'household-' + width + '.png')
+        });
+      await page.locator('#household-panel header button').click();
+      assert.deepEqual(failures, []);
+      await ctx.close();
+    }
+    assert.equal(f.modelCalls(), 0);
+  }
+);
+
+test(
+  'retirement workbench binds a transient calculation to only the signed-in workspace',
+  { skip: !postgres && 'requires disposable PostgreSQL' },
+  async (t) => {
+    const f = await fixture(t);
+    const { usageScope, capabilities } = (await f.read('/api/workspace')).body;
+    assert.ok(capabilities.includes('owner-planning'));
+    const call = (body, subject = subjects[0], scope = usageScope) =>
+      f.request('/api/owner/planning', {
+        subject,
+        method: 'POST',
+        headers: { [scopeHeader]: scope },
+        body
+      });
+    const plan = {
+      principal: '180000',
+      monthlySaving: '3000',
+      monthlySpending: '8000',
+      currentAge: 50,
+      stopAge: 60,
+      planThroughAge: 70,
+      pension: { kind: 'specified', fromAge: 65, monthly: '3000' }
+    };
+    const baseline = await call(plan);
+    assert.equal(baseline.status, 200);
+    assert.equal(baseline.body.gap, '24000000');
+    assert.match(baseline.headers['cache-control'], /no-store/);
+    assert.equal((await call(plan, subjects[1])).status, 412);
+    assert.notEqual((await call(plan, null)).status, 200);
+    assert.equal((await call({ ...plan, pension: undefined })).status, 400);
+    assert.equal((await call({ ...plan, save: true })).status, 400);
+    assert.equal((await call({ ...plan, firstYearIncomeLoss: '3001' })).status, 400);
+    const variant = await call({ ...plan, firstYearIncomeLoss: '1500' });
+    assert.equal(variant.body.comparison.delta, '1800000');
+    assert.deepEqual((await call(plan)).body, baseline.body);
+    assert.equal(f.modelCalls(), 0);
+  }
+);
+test(
+  'retirement workbench shares one baseline between two views and discards private notes',
+  { skip: !postgres || !playwright, timeout: 60000 },
+  async (t) => {
+    const f = await fixture(t);
+    const { page, writes, responses } = await ownerBrowser(t, f, subjects[0]);
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(origin + '/');
+      const open = async () => {
+        const entry = page.locator('#planning-link');
+        await entry.waitFor({ state: 'attached' });
+        if (!(await entry.isVisible())) await page.locator('#history-toggle').click();
+        await entry.click();
+      };
+      await open();
+      const dialog = page.locator('#planning-panel');
+      const click = (text) => dialog.getByRole('button', { name: text, exact: true }).click();
+      await click('人生');
+      await dialog.locator('textarea').fill('synthetic-private-note');
+      await click('财富');
+      await click('载入 50 万元合成家庭');
+      await dialog.getByText('原方案缺口 240,000 元').waitFor();
+      await click('人生');
+      await click('停存一年');
+      await dialog.getByText('调整后缺口 276,000 元，增加 36,000 元').waitFor();
+      await click('财富');
+      await dialog.getByText('逐月核对第 1–12 月').click();
+      await dialog.getByText('第 12 月 3,000 元 → 0 元', { exact: true }).waitFor();
+      assert.ok(await dialog.evaluate((e) => e.scrollWidth <= e.clientWidth + 1));
+      if (process.env.DESK_SCREENSHOTS)
+        await page.screenshot({
+          path: join(process.env.DESK_SCREENSHOTS, 'plan-' + width + '.png')
+        });
+      await click('恢复原方案');
+      await dialog.getByText('原方案缺口 240,000 元').waitFor();
+      assert.equal(await dialog.getByText(/调整后缺口/).count(), 0);
+      await dialog.getByText('为什么不能拿全部资产做养老本金？').click();
+      await dialog.getByText(/1500.00 元/).waitFor();
+      await click('关闭并清空');
+      await open();
+      assert.equal(await dialog.locator('textarea').inputValue(), '');
+      assert.equal(await dialog.getByLabel('养老可用本金（元）').inputValue(), '');
+      await click('关闭并清空');
+    }
+    assert.ok(writes.length >= 8 && writes.every((path) => path === '/api/owner/planning'));
+    assert.doesNotMatch(
+      JSON.stringify(responses.map((r) => r.requestBody)),
+      /synthetic-private-note/
+    );
+    assert.equal(f.modelCalls(), 0);
+  }
+);

@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { readProjectJson } from './project-json.mts';
 export { readProjectJson };
 import {
@@ -148,6 +149,15 @@ import {
   visualInstructions
 } from './selected-scan.mts';
 import { visualBinding, visualSourceId } from '../pdf/visual-proof.mts';
+import {
+  PROFILE as PUBLIC_SOFR_PROFILE,
+  TOOL as PUBLIC_SOFR_TOOL,
+  isSofrDate,
+  scopedProfile,
+  publicSofrToolSpec,
+  openPublicSofrRun,
+  getPublicSofrWebAuthority
+} from '../data/public-sofr-profile.mjs';
 import { readAdmissionReservation } from '../admission/reservation.mts';
 import {
   OWNER_LINKED_PDF_REVISION,
@@ -208,7 +218,8 @@ import {
   createOpenAIResponsesGateway as createOpenAIResponsesGatewayImpl,
   matchesOpenAIResponsesRoute,
   OPENAI_RESPONSES_MODEL,
-  OPENAI_OWNER_REQUEST_BYTES
+  OPENAI_OWNER_REQUEST_BYTES,
+  OWNER_OPENAI_PRIMARY_PROFILE
 } from '../providers/openai-responses.mts';
 import { openMemoryLibrary as openMemoryLibraryImpl } from '../memory/library.mts';
 import { openDurableMemory as openDurableMemoryImpl } from '../memory/durable.mts';
@@ -734,6 +745,7 @@ export function validateResearchConfig(input: ConfigInput): ProjectConfig {
     'ownerReasoningEffort',
     'ownerGoMimoFallback',
     'openAIResponsesProfile',
+    'publicSofrDate',
     'ownerOpenAIResponses',
     'ownerGeminiFree',
     'toolMenu',
@@ -807,9 +819,21 @@ export function validateResearchConfig(input: ConfigInput): ProjectConfig {
     input.capabilities.some((v) => !CAPABILITIES.includes(v))
   )
     fail('PROJECT_CAPABILITIES');
+  const publicSofr = input.openAIResponsesProfile === PUBLIC_SOFR_PROFILE;
+  const primaryOwner = input.openAIResponsesProfile === OWNER_OPENAI_PRIMARY_PROFILE;
+  if (
+    publicSofr
+      ? !isSofrDate(input.publicSofrDate) ||
+        input.limits?.model !== 2 ||
+        input.limits?.maxRounds !== 2 ||
+        input.limits?.tool !== 1 ||
+        input.limits?.maxTools !== 1
+      : input.publicSofrDate !== undefined
+  )
+    fail('PROJECT_PUBLIC_SOFR_CONFIG');
   if (
     input.openAIResponsesProfile !== undefined &&
-    (g.protocol !== 'responses' || !isOpenAITextOnly(input))
+    (g.protocol !== 'responses' || (!publicSofr && !isOpenAITextOnly(input) && !primaryOwner))
   )
     fail('PROJECT_OPENAI_RESPONSES_CONFIG');
   if (g.protocol === 'responses') {
@@ -821,12 +845,26 @@ export function validateResearchConfig(input: ConfigInput): ProjectConfig {
       'limits',
       'contextBytes',
       'capabilities',
-      'openAIResponsesProfile'
+      'openAIResponsesProfile',
+      ...(primaryOwner ? ['ownerConnectivity'] : []),
+      ...(publicSofr ? ['publicSofrDate'] : [])
     ]);
     if (
-      !matchesOpenAIResponsesRoute(g, input.openAIResponsesProfile === 'text-only-pinned@1') ||
-      !integer(g.maxOutputTokens, 256, 32768) ||
-      (isOpenAITextOnly(input)
+      !matchesOpenAIResponsesRoute(
+        g,
+        input.openAIResponsesProfile === 'text-only-comparison@1'
+          ? 'comparison'
+          : publicSofr || input.openAIResponsesProfile === 'text-only-astra@1'
+            ? 'astra'
+            : input.openAIResponsesProfile === 'text-only-pinned@1'
+              ? 'pinned-public'
+              : 'default'
+      ) ||
+      (!(
+        input.openAIResponsesProfile === 'text-only-comparison@1' && g.maxOutputTokens === undefined
+      ) &&
+        !integer(g.maxOutputTokens, 256, 32768)) ||
+      (publicSofr || primaryOwner || isOpenAITextOnly(input)
         ? input.capabilities.length !== 1 || input.capabilities[0] !== 'report'
         : input.capabilities.length !== 2 || !input.capabilities.includes('pdf'))
     )
@@ -1082,7 +1120,6 @@ export async function createResearchProject({
   directory: string;
   config: ConfigInput;
 }) {
-  directory = await ensureSafeDirectory(directory);
   const config = validateResearchConfig(
     newKnowledgeProjectConfig(
       newProjectConfig({
@@ -1091,8 +1128,14 @@ export async function createResearchProject({
       })
     )
   );
-  const persistence = newProjectPersistence(),
-    entries = await readdir(directory);
+  const persistence = newProjectPersistence();
+  if (
+    config.openAIResponsesProfile === OWNER_OPENAI_PRIMARY_PROFILE &&
+    persistence !== 'postgres@1'
+  )
+    fail('PROJECT_OWNER_OPENAI_POSTGRES_REQUIRED');
+  directory = await ensureSafeDirectory(directory);
+  const entries = await readdir(directory);
   const resuming = persistence && entries.includes('project-init.json');
   const allowed = resuming
     ? ['.gitignore', 'project-init.json', 'admission-owners', 'tasks']
@@ -1154,6 +1197,11 @@ async function readProjectRecord(projectDir: string): Promise<ProjectRecord> {
     fail('PROJECT_CONFIG_CHANGED');
   validateResearchConfig(record.config);
   projectPostgres(record);
+  if (
+    record.config.openAIResponsesProfile === OWNER_OPENAI_PRIMARY_PROFILE &&
+    record.persistence !== 'postgres@1'
+  )
+    fail('PROJECT_OWNER_OPENAI_POSTGRES_REQUIRED');
   let current;
   try {
     current = await readProjectJson<ProjectRecord>(join(projectDir, 'config-current.json'));
@@ -1170,6 +1218,11 @@ async function readProjectRecord(projectDir: string): Promise<ProjectRecord> {
     )
       fail('PROJECT_CONFIG_CHANGED');
     validateResearchConfig(current.config);
+    if (
+      current.config.openAIResponsesProfile === OWNER_OPENAI_PRIMARY_PROFILE &&
+      current.persistence !== 'postgres@1'
+    )
+      fail('PROJECT_OWNER_OPENAI_POSTGRES_REQUIRED');
     return current;
   }
   return record;
@@ -1192,6 +1245,19 @@ export async function inspectResearchProject({
     );
   return project;
 }
+
+// Call before looking up any secret from a frozen Run. When this workspace
+// selected its independent OpenAI owner, old Go definitions are read-only.
+export async function liveCredentialBinding(projectDir: string, frozen: ProjectConfig) {
+  const current = await readProjectRecord(projectDir);
+  if (
+    current.config.openAIResponsesProfile !== OWNER_OPENAI_PRIMARY_PROFILE &&
+    frozen.openAIResponsesProfile !== OWNER_OPENAI_PRIMARY_PROFILE
+  )
+    return undefined;
+  if (current.configSha256 !== hash(frozen)) fail('PROJECT_LIVE_CREDENTIAL_BINDING_CHANGED');
+  return current.configSha256;
+}
 // A configuration revision affects future admissions only. Existing task records
 // retain their original config/grant and are never rewritten by this operation.
 export async function updateResearchProject({
@@ -1202,6 +1268,14 @@ export async function updateResearchProject({
   projectDir = await safeDirectory(projectDir);
   if (!hex(expectedConfigSha256)) fail('PROJECT_CONFIG_EXPECTED_REQUIRED');
   const config = validateResearchConfig(newProjectConfig(requested));
+  // Provider handoff needs its own quiesced Project/capacity registration and
+  // original history proof. Never enable it as an ordinary settings update.
+  if (
+    config.openAIResponsesProfile === OWNER_OPENAI_PRIMARY_PROFILE &&
+    (await inspectResearchProject({ projectDir })).config.openAIResponsesProfile !==
+      OWNER_OPENAI_PRIMARY_PROFILE
+  )
+    fail('PROJECT_OWNER_OPENAI_MIGRATION_REQUIRED');
   for (const p of config.trustedPackages ?? []) p.modulePath = resolve(projectDir, p.modulePath);
   const lockPath = join(projectDir, 'config-update.lock');
   let lock;
@@ -1221,6 +1295,12 @@ export async function updateResearchProject({
     await lock.sync();
     const previous = await inspectResearchProject({ projectDir });
     if (previous.configSha256 !== expectedConfigSha256) fail('PROJECT_CONFIG_CONFLICT');
+    if (
+      (previous.config.openAIResponsesProfile === OWNER_OPENAI_PRIMARY_PROFILE ||
+        config.openAIResponsesProfile === OWNER_OPENAI_PRIMARY_PROFILE) &&
+      previous.config.openAIResponsesProfile !== config.openAIResponsesProfile
+    )
+      fail('PROJECT_OWNER_OPENAI_MIGRATION_REQUIRED');
     if (
       previous.schemaVersion === PROJECT_V1 &&
       hash(previous.config.gateway) !== hash(config.gateway)
@@ -1408,7 +1488,9 @@ async function readTask(projectDir: string, runId: string): Promise<FrozenTask> 
 export function isOpenAITextOnly(config: ConfigInput) {
   return (
     config.openAIResponsesProfile === 'text-only@1' ||
-    config.openAIResponsesProfile === 'text-only-pinned@1'
+    config.openAIResponsesProfile === 'text-only-pinned@1' ||
+    config.openAIResponsesProfile === 'text-only-astra@1' ||
+    config.openAIResponsesProfile === 'text-only-comparison@1'
   );
 }
 
@@ -1417,6 +1499,13 @@ function assertOpenAITextOnlyScope(
   manifest: string | null,
   restricted: readonly unknown[]
 ) {
+  if (config.openAIResponsesProfile === OWNER_OPENAI_PRIMARY_PROFILE && manifest !== null)
+    fail('PROJECT_OWNER_OPENAI_ATTACHMENT_UNSUPPORTED');
+  if (
+    config.openAIResponsesProfile === PUBLIC_SOFR_PROFILE &&
+    (manifest !== null || restricted.some((v) => v !== undefined))
+  )
+    fail('PROJECT_PUBLIC_SOFR_SCOPE');
   if (isOpenAITextOnly(config) && (manifest !== null || restricted.some((v) => v !== undefined)))
     fail('PROJECT_OPENAI_TEXT_ONLY_SCOPE');
 }
@@ -1427,8 +1516,9 @@ export function supportsOwnerFreeform(config: ConfigInput) {
   const g = config?.gateway;
   return (
     g?.mode === 'live' &&
-    g.provider === OPENCODE_GO_OWNER_PROVIDER &&
-    g.endpoint === OPENCODE_GO_CURRENT_ENDPOINT &&
+    ((g.provider === OPENCODE_GO_OWNER_PROVIDER && g.endpoint === OPENCODE_GO_CURRENT_ENDPOINT) ||
+      (config.openAIResponsesProfile === OWNER_OPENAI_PRIMARY_PROFILE &&
+        matchesOpenAIResponsesRoute(g))) &&
     config.capabilities.length === 1 &&
     config.capabilities[0] === 'report' &&
     config.allowedTools === undefined
@@ -1498,7 +1588,10 @@ function gatewayBinding(config: ProjectConfig) {
     provider: g.provider,
     protocol: g.protocol,
     model: g.model,
-    version: 'project-' + hash(g)
+    version:
+      config.openAIResponsesProfile === PUBLIC_SOFR_PROFILE
+        ? 'project-' + PUBLIC_SOFR_PROFILE + '-' + hash(config)
+        : 'project-' + hash(g)
   };
 }
 function questionFor(
@@ -1715,6 +1808,16 @@ function validateChartSkill({
     fail('PROJECT_CHART_SKILL_UNAVAILABLE');
 }
 function frozenTaskQuestion(definition: FrozenTask, sources: Sources) {
+  if (definition.config.openAIResponsesProfile === PUBLIC_SOFR_PROFILE)
+    return (
+      definition.question +
+      '\n\nUse read_public_sofr exactly once for ' +
+      definition.config.publicSofrDate +
+      ', the only approved date and data source. ' +
+      'Use the returned New York Fed SOFR percentage and exact source. If there is no observation, ' +
+      'say it is unavailable; never guess or use another date. Do not claim other sources or tools.'
+    );
+
   if (definition.visualPdf) {
     const request = definition.question + '\n\n' + visualInstructions(definition.visualPdf);
     if (Buffer.byteLength(request) > 16000) fail('PROJECT_TASK_INPUT');
@@ -1797,6 +1900,7 @@ async function assemble(
     ownerWindSettings,
     ownerSearchSettings,
     ownerWindFetch,
+    publicSofrHost,
     observeGuiRun,
     observeOpenAIResponsesUsage,
     ownerAdmission = false,
@@ -1843,10 +1947,14 @@ async function assemble(
     caps = config.capabilities,
     p = paths(projectDir, definition.runId);
   const freeform = definition.sourceManifestSha256 === null,
-    textOnly = isOpenAITextOnly(config);
+    textOnly = isOpenAITextOnly(config),
+    publicSofr = config.openAIResponsesProfile === PUBLIC_SOFR_PROFILE;
+  const sofRHost = getPublicSofrWebAuthority(publicSofrHost);
+  if (dispatch && publicSofr && (!sofRHost || sofRHost.signal.aborted))
+    fail('PROJECT_PUBLIC_SOFR_WEB_AUTHORITY');
   if (
     freeform &&
-    ((!textOnly && !supportsOwnerFreeform(config)) ||
+    ((!publicSofr && !textOnly && !supportsOwnerFreeform(config)) ||
       definition.reportDelivery !== undefined ||
       definition.schedule)
   )
@@ -1900,10 +2008,51 @@ async function assemble(
       config.compaction?.pressureMode === 'encoded-request@1'
     )
       fail('PROJECT_FIXTURE_COMPACTION_METER_UNBOUND');
+    const runId = definition.schedule ? scheduleRunId(definition.schedule) : definition.runId;
+    const readToolRun = async () =>
+      store.inspectAsync ? store.inspectAsync(runId) : store.inspect(runId);
+    const publicSofrRun =
+      publicSofr && dispatch
+        ? openPublicSofrRun({
+            profile: scopedProfile,
+            runId,
+            requestedOn: config.publicSofrDate!,
+            authorized: () =>
+              !!sofRHost &&
+              !sofRHost.signal.aborted &&
+              definition.authorization?.providerApproved === true &&
+              definition.authorization?.costApproved === true &&
+              definition.authorization?.dataApproved === true,
+            fetchImpl: sofRHost?.fetchImpl
+          })
+        : undefined;
+    async function verifySofrModelReservation(ticket: Reservation, callSignal?: AbortSignal) {
+      callSignal?.throwIfAborted();
+      sofRHost?.signal.throwIfAborted();
+      const current = await inspectResearchProject({ projectDir });
+      const view = await readToolRun(),
+        binding = readAdmissionReservation(runId, true, view);
+      if (
+        current.projectId !== definition.projectId ||
+        current.configSha256 !== hash(config) ||
+        binding.rootId !== runId ||
+        ticket.runId !== runId ||
+        ticket.rootId !== runId ||
+        binding.leaseUntil <= Date.now() ||
+        binding.purpose !== undefined ||
+        view.definition.grantId !== definition.grantId ||
+        binding.inputHash !== ticket.inputHash ||
+        view.rootUsage.model !== ticket.modelOrdinal
+      )
+        fail('PUBLIC_DATA_RESERVATION_INVALID');
+      callSignal?.throwIfAborted();
+      sofRHost?.signal.throwIfAborted();
+    }
     const privateReference =
       dispatch &&
       freeform &&
       !textOnly &&
+      !publicSofr &&
       !definition.dailyBriefBudget &&
       !definition.geminiPublicSha256 &&
       !definition.memoryMode
@@ -1933,18 +2082,31 @@ async function assemble(
                 await confirmScan(ticket, options?.signal ?? undefined);
                 return fetchImpl ? fetchImpl(url, options, ticket) : globalThis.fetch(url, options);
               }
-            : fetchImpl
-              ? (url, options) => fetchImpl(url, options, requestContext.getStore())
-              : undefined
+            : publicSofr
+              ? async (url, options) => {
+                  const ticket = requestContext.getStore();
+                  if (!ticket) fail('PUBLIC_DATA_RESERVATION_INVALID');
+                  await verifySofrModelReservation(ticket, options?.signal ?? undefined);
+                  return fetchImpl
+                    ? fetchImpl(url, options, ticket)
+                    : globalThis.fetch(url, options);
+                }
+              : fetchImpl
+                ? (url, options) => fetchImpl(url, options, requestContext.getStore())
+                : undefined
         };
         selectedGateway =
           config.gateway.protocol === 'responses'
             ? createOpenAIResponsesGateway({
                 ...transport,
                 observeUsageShape: observeOpenAIResponsesUsage,
-                ...(config.openAIResponsesProfile === 'text-only-pinned@1'
-                  ? { pinnedTextModel: config.gateway.model }
-                  : {}),
+                ...(config.openAIResponsesProfile === 'text-only-comparison@1'
+                  ? { comparisonTextModel: config.gateway.model }
+                  : config.openAIResponsesProfile === 'text-only-pinned@1' ||
+                      config.openAIResponsesProfile === 'text-only-astra@1'
+                    ? { pinnedTextModel: config.gateway.model }
+                    : {}),
+                ...(publicSofrRun ? { publicSofrRun } : {}),
                 selectedImage,
                 maxOutputTokens: config.gateway.maxOutputTokens,
                 maxInputBytes: OPENAI_OWNER_REQUEST_BYTES
@@ -2025,10 +2187,7 @@ async function assemble(
       },
       binding
     );
-    const runId = definition.schedule ? scheduleRunId(definition.schedule) : definition.runId;
-    // Tools read the same persisted Run, never a derived in-flight snapshot.
-    const readToolRun = async () =>
-      store.inspectAsync ? store.inspectAsync(runId) : store.inspect(runId);
+
     // Recheck the current scope before Admission records dispatch and again at
     // transport. The reservation covers the immutable visual source marker,
     // not the large, transient data URL.
@@ -2235,11 +2394,16 @@ async function assemble(
       ...(independentFallback && goHealth
         ? { shouldUseDirect: (signal: AbortSignal) => goHealth.outage(signal) }
         : {}),
-      ...(selectedImage
-        ? { beforeDispatch: async (input, ticket) => confirmScan(ticket, input.signal) }
-        : definition.memoryMode === SELECTED_MEMORY_MODE || projectMemoryEnabled(definition)
-          ? { beforeDispatch: memoryGate }
-          : {})
+      ...(publicSofrRun
+        ? {
+            beforeDispatch: async (input, ticket) =>
+              verifySofrModelReservation(ticket, input.signal)
+          }
+        : selectedImage
+          ? { beforeDispatch: async (input, ticket) => confirmScan(ticket, input.signal) }
+          : definition.memoryMode === SELECTED_MEMORY_MODE || projectMemoryEnabled(definition)
+            ? { beforeDispatch: memoryGate }
+            : {})
     });
     if (dispatch && definition.chatFirstHop) {
       // Bind the existing admitted adapter directly; never manufacture an outage.
@@ -2323,6 +2487,50 @@ async function assemble(
     }
     const adapters: Adapter[] = [PUBLICATION_BINDING],
       extensions = [];
+    if (publicSofr) {
+      const toolSpec = publicSofrToolSpec();
+      extensions.push({
+        ...toolSpec,
+        validate(args: unknown) {
+          if (!isDeepStrictEqual(args, { on: config.publicSofrDate }))
+            fail('PUBLIC_DATA_CALL_SCOPE');
+        },
+        async execute(
+          args: unknown,
+          { callId, signal: toolSignal }: { callId: string; signal?: AbortSignal }
+        ) {
+          toolSignal?.throwIfAborted();
+          sofRHost?.signal.throwIfAborted();
+          if (!publicSofrRun) fail('PROJECT_PUBLIC_SOFR_WEB_AUTHORITY');
+          const current = await inspectResearchProject({ projectDir });
+          const view = await readToolRun(),
+            checkpoint = view.snapshot;
+          const call = checkpoint.proposal?.calls?.[0];
+          if (
+            current.projectId !== definition.projectId ||
+            current.configSha256 !== hash(config) ||
+            view.runId !== runId ||
+            view.rootId !== runId ||
+            view.status !== 'active' ||
+            view.definition.grantId !== definition.grantId ||
+            view.leaseUntil <= Date.now() ||
+            view.rootUsage.model !== 1 ||
+            view.rootUsage.tool !== 1 ||
+            checkpoint.phase !== 'tool-dispatched' ||
+            checkpoint.inFlight?.callId !== callId ||
+            checkpoint.proposal?.calls?.length !== 1 ||
+            call?.id !== callId ||
+            call.name !== PUBLIC_SOFR_TOOL ||
+            !isDeepStrictEqual(args, call.arguments)
+          )
+            fail('PUBLIC_DATA_TOOL_RESERVATION_INVALID');
+          const dataSignal =
+            toolSignal && sofRHost ? AbortSignal.any([toolSignal, sofRHost.signal]) : toolSignal;
+          return publicSofrRun.execute(call, { signal: dataSignal });
+        }
+      });
+      adapters.push({ id: 'public-sofr', version: '1' });
+    }
     if (definition.harness !== undefined) {
       if (
         definition.harness !== 'single-call@1' ||
@@ -2703,25 +2911,27 @@ async function assemble(
     // Only exact existing native Memory names are removed from the explicit
     // allowlist. Unknown ordinary tool names still fail the original validation.
     if (textOnly && (extensions.length || plugins.length)) fail('PROJECT_OPENAI_TEXT_ONLY_SCOPE');
-    const allowedTools = textOnly
-      ? []
-      : definition.visualPdf
-        ? ['read_pdf_page', 'save_report']
-        : freeform
-          ? [
-              ...extensions.map((x) => x.name),
-              ...(ownerClarification(definition) ? ['ask_response'] : [])
-            ]
-          : ((definition.memoryMode === TEMPORARY_MEMORY_MODE
-              ? config.allowedTools?.filter((name) => !isNativeMemoryTool(name))
-              : definition.memoryMode === SELECTED_MEMORY_MODE
-                ? config.allowedTools?.filter(
-                    (name) => !isNativeMemoryTool(name) || available.includes(name)
-                  )
-                : config.allowedTools) ?? available);
+    const allowedTools = publicSofr
+      ? [PUBLIC_SOFR_TOOL]
+      : textOnly
+        ? []
+        : definition.visualPdf
+          ? ['read_pdf_page', 'save_report']
+          : freeform
+            ? [
+                ...extensions.map((x) => x.name),
+                ...(ownerClarification(definition) ? ['ask_response'] : [])
+              ]
+            : ((definition.memoryMode === TEMPORARY_MEMORY_MODE
+                ? config.allowedTools?.filter((name) => !isNativeMemoryTool(name))
+                : definition.memoryMode === SELECTED_MEMORY_MODE
+                  ? config.allowedTools?.filter(
+                      (name) => !isNativeMemoryTool(name) || available.includes(name)
+                    )
+                  : config.allowedTools) ?? available);
     if (
       allowedTools.some((t) => !available.includes(t)) ||
-      (!freeform && !allowedTools.includes('save_report'))
+      (!publicSofr && !freeform && !allowedTools.includes('save_report'))
     )
       fail('PROJECT_UNAVAILABLE_TOOL');
     if (
@@ -2979,7 +3189,9 @@ export async function submitResearchTask({
 
   if (
     sourceManifestSha256 === null &&
-    ((!isOpenAITextOnly(config) && !supportsOwnerFreeform(config)) ||
+    ((config.openAIResponsesProfile !== PUBLIC_SOFR_PROFILE &&
+      !isOpenAITextOnly(config) &&
+      !supportsOwnerFreeform(config)) ||
       reportDelivery !== undefined ||
       schedule)
   )
@@ -3374,19 +3586,27 @@ export async function submitResearchTask({
   }
 }
 // Bounded enumeration of original immutable task records, not a second job queue.
-export async function listResearchScheduledTasks({ projectDir }: ProjectRef) {
+export async function listResearchRunIds(
+  { projectDir }: ProjectRef,
+  limitError = 'PROJECT_RUN_SCAN_LIMIT'
+) {
   await inspectResearchProject({ projectDir });
-  const entries = await readdir(join(projectDir, 'tasks'), { withFileTypes: true });
+  const entries = await readdir(await safeDirectory(join(projectDir, 'tasks')), {
+    withFileTypes: true
+  });
   const files = entries.filter(
     (e) => e.name.endsWith('.json') && !e.name.endsWith('.schedule.json')
   );
-  if (files.length > 256) fail('PROJECT_SCHEDULE_SCAN_LIMIT');
-  const ids = files
+  if (files.length > 256) fail(limitError);
+  return files
     .map((e) => {
       if (!e.isFile() || e.isSymbolicLink()) fail('PROJECT_UNSAFE_FILE');
       return id(e.name.slice(0, -5));
     })
     .sort();
+}
+export async function listResearchScheduledTasks({ projectDir }: ProjectRef) {
+  const ids = await listResearchRunIds({ projectDir }, 'PROJECT_SCHEDULE_SCAN_LIMIT');
   const items = [];
   for (const runId of ids) {
     const definition = await readTask(projectDir, runId);
@@ -3441,6 +3661,14 @@ export async function workResearchTask({
   if (typeof requireFreshSchedule !== 'boolean') fail('INVALID_SCHEDULE_OBSERVATION');
   projectDir = await safeDirectory(projectDir);
   const definition = await readTask(projectDir, runId);
+  await liveCredentialBinding(projectDir, definition.config);
+  if (
+    controls.expectedLiveConfigSha256 !== undefined &&
+    (!hex(controls.expectedLiveConfigSha256) ||
+      definition.config.gateway.mode !== 'live' ||
+      hash(definition.config) !== controls.expectedLiveConfigSha256)
+  )
+    fail('PROJECT_LIVE_CREDENTIAL_BINDING_CHANGED');
   await maintainProjectRouteBeforeWork(projectDir, definition, controls.ownerAdmission === true);
   const opened = await assemble(projectDir, definition, { ...controls, dispatch: true });
   try {

@@ -135,7 +135,7 @@ async function readBounded(
   path: string,
   limit: number,
   signal?: AbortSignal,
-  provenance?: 'retained-evidence'
+  provenance?: 'retained-evidence' | 'immutable-object'
 ) {
   let handle;
   try {
@@ -157,8 +157,15 @@ async function readBounded(
     const after = await handle.stat({ bigint: true }),
       named = await lstat(path, { bigint: true });
     if (offset > limit) fail('PROJECT_SOURCE_LIMIT_BYTES');
+    // publishImmutable unlinks its temporary name after linking the final name.
+    // Only byte- or digest-verified objects can tolerate that single ctime change.
+    const stableLinks = (a: typeof before, b: typeof before) =>
+      (a.nlink === b.nlink && a.ctimeNs === b.ctimeNs) ||
+      (provenance !== undefined && a.nlink === 2n && b.nlink === 1n);
     if (
-      (['dev', 'ino', 'size', 'mtimeNs', 'ctimeNs'] as const).some(
+      !stableLinks(before, after) ||
+      !stableLinks(after, named) ||
+      (['dev', 'ino', 'size', 'mtimeNs', 'mode', 'uid', 'gid'] as const).some(
         (k) => before[k] !== after[k] || after[k] !== named[k]
       ) ||
       after.size !== BigInt(offset) ||
@@ -205,7 +212,7 @@ async function put(
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
   }
-  const stored = await readBounded(path, bytes.length, signal);
+  const stored = await readBounded(path, bytes.length, signal, 'immutable-object');
   if (!stored.equals(bytes)) fail('PROJECT_SOURCE_HASH_MISMATCH');
   return digest;
 }
@@ -567,7 +574,12 @@ async function readObject<T = unknown>(
   maximum: number,
   signal?: AbortSignal
 ): Promise<T> {
-  const bytes = await readBounded(join(dirs.objects, `${digest}.json`), maximum, signal);
+  const bytes = await readBounded(
+    join(dirs.objects, `${digest}.json`),
+    maximum,
+    signal,
+    'immutable-object'
+  );
   if (sha256(bytes) !== digest) fail('PROJECT_SOURCE_HASH_MISMATCH');
   try {
     return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
@@ -577,7 +589,12 @@ async function readObject<T = unknown>(
 }
 async function readBaseManifest(dirs: Directories, digest: string | null, signal?: AbortSignal) {
   if (digest === null) return null;
-  const bytes = await readBounded(join(dirs.manifests, `${digest}.json`), 65536, signal);
+  const bytes = await readBounded(
+    join(dirs.manifests, `${digest}.json`),
+    65536,
+    signal,
+    'immutable-object'
+  );
   if (sha256(bytes) !== digest) fail('PROJECT_SOURCE_HASH_MISMATCH');
   let m;
   try {
@@ -677,7 +694,8 @@ async function loadWebEntries(
     const original = await readBounded(
       join(dirs.objects, `${web.originalSha256}.bin`),
       web.originalBytes,
-      signal
+      signal,
+      'immutable-object'
     );
     webOriginalBytes(web, original.toString('base64'));
     originalTotal += original.length;
