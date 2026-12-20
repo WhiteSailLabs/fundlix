@@ -119,6 +119,59 @@ class Wire(unittest.TestCase):
     def test_connect_failure_before_ask_recovers_without_duplicate(self):
         self.fault="connect";self.assertEqual(self.go()["attemptedThisInvocation"],0)
         self.fault=None;self.assertEqual(self.go()["counts"]["originals"],10);self.assertEqual(len(self.asks()),10)
+    def broker_transport(self, fault=None, refresh=True, pg_override=None):
+        intent_path=self.h.control/"v2.0.0.stage-events.jsonl"
+        def transport(argv,*rest):
+            a=list(map(str,argv))
+            if a[0]==self.cfg["prepare"] and refresh:
+                self.h.payload["preflightNonce"]=a[2]
+                if pg_override:self.h.payload["runs"][0]["state"]=pg_override
+                self.snapshot()
+            if "ask" in a and fault:
+                self.seen.append(a)
+                sha,rid,kind,nonce=json.loads(intent_path.read_bytes().splitlines()[-1])
+                self.assertEqual(kind,"intent")
+                value=dict(schema="fundlix-stage-submit-local@1",state="never-launched",reason="STAGE_BROKER_REFUSED",
+                           candidateSha=sha,runId=rid,attempt=nonce)
+                if fault=="wrong-nonce":value["attempt"]="f"*64
+                if fault=="wrong-run":value["runId"]="wrong"
+                if fault=="extra-data":value["unexpected"]="never log this"
+                return value
+            return self.invoke(argv,*rest)
+        return transport
+    def test_known_never_launch_only_reopens_after_new_pg_proof(self):
+        invoke=lambda t:app.safe_dispatch(self.config,self.h.bundle_path,t,self.log.append)
+        r=invoke(self.broker_transport("refuse"))
+        self.assertEqual(r["code"],"PRE_NATIVE_REFUSAL_NEEDS_FRESH_PG")
+        self.assertIsNone(r["counts"]["sent"]);self.assertEqual(len(self.asks()),1)
+        r=invoke(self.broker_transport(refresh=False))
+        self.assertEqual(r["code"],"SUBMISSION_UNKNOWN");self.assertEqual(len(self.asks()),1)
+        r=invoke(self.broker_transport())
+        self.assertEqual(r["counts"]["originals"],10)
+        call_ids=[a[a.index("--run")+1] for a in self.asks()]
+        self.assertEqual(len(call_ids),11);self.assertEqual(len(set(call_ids)),10)
+        rec=[json.loads(x) for x in (self.h.control/"v2.0.0.stage-events.jsonl").read_bytes().splitlines()]
+        self.assertEqual([x[2] for x in rec if x[1]==call_ids[0]],["owner","intent","never-launched","intent","sent"])
+        self.assertNotEqual(rec[1][3],rec[3][3])
+    def test_affirmative_pg_unknown_poison_survives_later_empty_lookup(self):
+        run=lambda t:app.safe_dispatch(self.config,self.h.bundle_path,t)
+        self.assertEqual(run(self.broker_transport("refuse"))["code"],"PRE_NATIVE_REFUSAL_NEEDS_FRESH_PG")
+        self.assertEqual(run(self.broker_transport(pg_override="unknown"))["code"],"SUBMISSION_UNKNOWN")
+        self.assertEqual(run(self.broker_transport(pg_override="not_sent"))["code"],"SUBMISSION_UNKNOWN")
+        self.assertEqual(len(self.asks()),1)
+    def test_uncorrelated_or_malformed_helper_output_keeps_unknown_sticky(self):
+        # Each subtest gets a fresh fenced fixture; legacy unknown stays sticky irrespective of PG.
+        with self.subTest("mismatched nonce"):
+            run=lambda t:app.safe_dispatch(self.config,self.h.bundle_path,t)
+            self.assertEqual(run(self.broker_transport("wrong-nonce"))["code"],"SUBMISSION_UNKNOWN")
+            self.assertEqual(run(self.broker_transport())["code"],"SUBMISSION_UNKNOWN")
+            self.assertEqual(len(self.asks()),1)
+    def test_explicit_broker_recovery_is_bounded_without_repeat_native(self):
+        run=lambda t:app.safe_dispatch(self.config,self.h.bundle_path,t)
+        self.assertEqual(run(self.broker_transport("refuse"))["code"],"PRE_NATIVE_REFUSAL_NEEDS_FRESH_PG")
+        self.assertEqual(run(self.broker_transport("refuse"))["code"],"PRE_NATIVE_REFUSAL_NEEDS_FRESH_PG")
+        r=run(self.broker_transport());self.assertEqual(r["code"],"KNOWN_UNSENT_RECOVERY_LIMIT")
+        self.assertEqual(r["counts"]["sent"],0);self.assertEqual(len(self.asks()),2)
     def test_two_new_versions_unicode_and_independent_batches(self):
         for v,q in (("0.12.38","中文问题：比较两个长期目标。"),("23456789.4.50","¿Distintos costes? 行末。")):
             self.variant(v,q)

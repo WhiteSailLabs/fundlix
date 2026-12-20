@@ -29,6 +29,8 @@ FUNDLIX_STAGE_CONFIG="$MANAGED_STAGE_CONFIG" python3 -B scripts/fundlix-stage/st
 | OBSERVER_PROCESS_FAILED / OBSERVER_PROTOCOL_INVALID | 已固定的开源 Eval 进程未成功运行，或未返回有效观察协议；不转发原始 stderr。 |
 | ACTIVE_EXECUTOR | 现有受管角色正处理一次事件；不再启动另一批。 |
 | ASK_TIMEOUT_RESULT_UNKNOWN / SUBMISSION_UNKNOWN | 远端可能已经收到；立刻停止新分派，绝不换 Run 或重送。 |
+| PRE_NATIVE_REFUSAL_NEEDS_FRESH_PG | 受管凭据桥明确拒绝且证实这条 intent 未启动 native。先保留 UNKNOWN；下一次重新核验同一 Run 的 PG 后才确定能否继续。 |
+| KNOWN_UNSENT_RECOVERY_LIMIT | 已证实两次均未启动 native，发出仍为 0；停止，修受管凭据通道，不自动重复。 |
 | SENT_AWAITING_ORIGINAL | 已有同 Run 发送证据，原答还没回来；只读同 Run。 |
 | BATCH_OBSERVED | 完成 10 项观察；合格数可能不是 10。须按既有发布流程比对。 |
 
@@ -50,3 +52,6 @@ python3 -B scripts/fundlix-stage/rehearse_observer.py \
 ```
 
 Python 标准库；既有签名交接合成测试另用 cryptography。模拟测试不使用真实凭据；覆盖错目标、篡改、重复事件、独立版本和中英文/其他合法问题、并发、超时、已发待答、单题不合格、去重和机器接口。公开 observer 演练：初始十项 pending，一条合成原答为 fail，改 Run 后 unscored。全是工程资格证据，不计任何版真实题数。
+
+
+仅当可信受管写入程序的凭据桥明确拒绝、且在 native 子进程调用之前，才会发出候选、原 Run 和随机 attempt 的否定证明。证明与之前落盘的同一 intent 绑定；不能来自 CLI 原答、原始 stderr、退出码或模型用量。下一次预检必须绑定全新预检 nonce，独立地确认同一 Project/Run 的 PG/准入确实未发，开源观察仍是 pending、没有报告，且原 claim 不变。最多开放一次同 Run 的恢复机会；保留历史 intent，不补题、不换 ID。超时、崩溃、缺失/错绑证明、旧预检皆仍为 UNKNOWN。若 PG 或已有报告显示可能存在相反事实，保存冲突，后续空查询也不得重新发这一题。

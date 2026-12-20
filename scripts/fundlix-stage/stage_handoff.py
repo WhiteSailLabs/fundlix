@@ -80,6 +80,39 @@ def read_regular(path, limit, *, dir_fd=None, owner_only=False):
     return data
 
 
+def managed_progress(raw, candidate, run_ids):
+    """Parse append-only intent facts; legacy uncorrelated intent is never recoverable."""
+    require(not raw or raw.endswith(b"\n"),"INCOMPLETE_PROGRESS_RECORD")
+    attempts={}; pending={}; no_launch={}; sent=set(); conflicts=set(); owner=False
+    for line in raw.splitlines():
+        r=decode(line)
+        require(isinstance(r,list) and len(r) in (3,4) and r[0]==candidate and r[1] in run_ids,
+                "PROGRESS_RECORD_MISMATCH")
+        _,rid,kind,*extra=r
+        if kind=="owner":
+            require(not extra and not owner,"PROGRESS_RECORD_MISMATCH");owner=True
+        elif kind=="intent":
+            nonce=extra[0] if extra else None
+            require(rid not in pending and rid not in sent and
+                    (not extra or matches(HEX64,nonce)) and attempts.get(rid,0)<2 and
+                    (not attempts.get(rid) or (extra and rid in no_launch)),
+                    "PROGRESS_RECORD_MISMATCH")
+            attempts[rid]=attempts.get(rid,0)+1
+            pending[rid]=nonce;no_launch.pop(rid,None)
+        elif kind=="never-launched":
+            require(len(extra)==1 and matches(HEX64,extra[0]) and
+                    rid in pending and rid not in conflicts and pending[rid]==extra[0], "PROGRESS_RECORD_MISMATCH")
+            no_launch[rid]=pending.pop(rid)
+        elif kind=="pg-conflict":
+            require(len(extra)==1 and matches(HEX64,extra[0]) and no_launch.get(rid)==extra[0],
+                    "PROGRESS_RECORD_MISMATCH")
+            pending[rid]=no_launch.pop(rid);conflicts.add(rid)
+        elif kind=="sent":
+            require(not extra and rid in pending,"PROGRESS_RECORD_MISMATCH")
+            sent.add(rid);pending.pop(rid)
+        else: raise Block("PROGRESS_RECORD_MISMATCH")
+    return owner, attempts, pending, no_launch, sent
+
 def trusted_doctor(path):
     source = read_regular(absolute(path), 256 * 1024)
     require(digest(source) == DOCTOR_SHA256, "DOCTOR_CHECKSUM_MISMATCH")

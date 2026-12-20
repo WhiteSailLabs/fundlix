@@ -1,4 +1,4 @@
-import io,json,os,tarfile,tempfile,unittest
+import io,json,os,subprocess,tarfile,tempfile,unittest
 from pathlib import Path
 from unittest.mock import patch
 import stage_host as s
@@ -80,6 +80,25 @@ class Preflight(unittest.TestCase):
                     (0,good+b"AUTH_CHECK_OK\n"),(0,good+b"PROD_READ_200\n")):
                 with patch.object(s,"run",return_value=(code,body)):
                     with self.assertRaisesRegex(s.H.Block,"^EXISTING_STAGE_AUTH_REQUIRED$"):s.open_bao_check(opts)
+    def test_only_explicit_broker_rejection_attests_pre_native_for_exact_attempt(self):
+        argv=(dict(askTimeout=3),self.p,"node",["run","ask"],{},"a"*40,"frozen-run","b"*64)
+        with patch.object(s,"run") as native:
+            with patch.object(s,"provider_key",side_effect=s.H.Block("EXISTING_STAGE_HANDOFF_REQUIRED")):
+                with self.assertRaises(s.NoNativeLaunch) as e:s.invoke_native(*argv)
+                self.assertEqual(e.exception.attestation,dict(schema="fundlix-stage-submit-local@1",state="never-launched",
+                    reason="STAGE_BROKER_REFUSED",candidateSha="a"*40,runId="frozen-run",attempt="b"*64))
+            for err in (subprocess.TimeoutExpired("private",3),ValueError("unexpected broker protocol"),s.H.Block("UNRECOGNIZED")):
+                with patch.object(s,"provider_key",side_effect=err):
+                    with self.assertRaises(type(err)):s.invoke_native(*argv)
+            native.assert_not_called()
+        with patch.object(s,"provider_key",return_value=b"fixture"),patch.object(s,"run",side_effect=s.H.Block("EXISTING_STAGE_HANDOFF_REQUIRED")):
+            with self.assertRaises(s.H.Block):s.invoke_native(*argv)
+    def test_native_stdout_cannot_forge_attestation(self):
+        with patch.object(s,"private",return_value={}),patch.object(s,"pg_environment",return_value={}), \
+                patch.object(s,"process",return_value=(0,b'{"state":"never-launched","runId":"spoof"}')), \
+                patch.object(s.os,"geteuid",return_value=11),patch.object(s.sys,"stdout",new_callable=io.StringIO) as out:
+            self.assertEqual(s.main(["submit","cli","research","run","ask"]),0)
+            self.assertEqual(out.getvalue(),"{}")
     def test_broker_key_is_never_traversed_via_argv_env_or_stdout(self):
         from cryptography.hazmat.primitives import hashes,serialization
         from cryptography.hazmat.primitives.asymmetric import padding

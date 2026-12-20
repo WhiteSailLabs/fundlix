@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Version-neutral entrypoint for the existing supervised Stage service. No credentials accepted."""
-import argparse, fcntl, hashlib, json, os, re, stat, subprocess, sys, time
+import argparse, fcntl, hashlib, json, os, re, secrets, stat, subprocess, sys, time
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -150,7 +150,8 @@ def dispatch(cfg_path,bundle_path,run=call,emit=lambda x: None):
         # Only the existing, managed preflight can produce an authoritative local observation.
         # It must verify the current branch/CI/installed bytes, immutable Eval checkout, provider cap,
         # and actual isolated PG roles/run ledger. No side effects except recording that observation.
-        ok,why=measured("stage_connect",[cfg["prepare"],bundle_path],cfg["readTimeout"],False)
+        preflight_nonce=secrets.token_hex(32)
+        ok,why=measured("stage_connect",[cfg["prepare"],bundle_path,preflight_nonce],cfg["readTimeout"],False)
         if ok is not True:
             return outcome("blocked","STAGE_CONNECT_TIMED_OUT" if why=="timeout" else "STAGE_PREFLIGHT_FAILED",
                            "CHECK_STAGE_CONNECTION" )|{"attemptedThisInvocation":0}
@@ -180,8 +181,8 @@ def dispatch(cfg_path,bundle_path,run=call,emit=lambda x: None):
         # store prompts, answers or credentials here. PG is still authoritative for actual sends.
         ledger_name="v"+binding["version"]+".stage-events.jsonl"
         keys={t["runId"] for t in tasks}
-        def note(kind,rid):
-            item=json.dumps([sha,rid,kind],separators=(",",":")).encode()+b"\n"
+        def note(kind,rid,*extra):
+            item=json.dumps([sha,rid,kind,*extra],separators=(",",":")).encode()+b"\n"
             fd=os.open(ledger_name,os.O_WRONLY|os.O_APPEND|os.O_CREAT|os.O_NOFOLLOW,0o600,dir_fd=lockfd)
             try:
                 check(os.write(fd,item)==len(item),"PROGRESS_WRITE_UNKNOWN"); os.fsync(fd)
@@ -189,15 +190,10 @@ def dispatch(cfg_path,bundle_path,run=call,emit=lambda x: None):
             os.fsync(lockfd)
         try: raw=hand.read_regular(ledger_name,65536,dir_fd=lockfd,owner_only=True)
         except FileNotFoundError: raw=b""
-        check(not raw or raw.endswith(b"\n"),"INCOMPLETE_PROGRESS_RECORD")
-        owned=False;intents=set();matched=False
-        for line in raw.splitlines():
-            record=hand.decode(line)
-            check(isinstance(record,list) and len(record)==3 and record[0]==sha and record[1] in keys
-                  and record[2] in ("owner","intent","sent"),"PROGRESS_RECORD_MISMATCH")
-            if record[2]=="owner": owned=True
-            elif record[2]=="intent": unknown.add(record[1]);intents.add(record[1])
-            else: sent.add(record[1])
+        owned,attempts,pending,no_launch,ledger_sent=hand.managed_progress(raw,sha,keys)
+        intents=set(pending);matched=False
+        unknown.update(pending);unknown.update(no_launch)
+        sent.update(ledger_sent)
         if gate["state"]=="OBSERVE_ONLY" and (control/("v"+binding["version"]+".claim.json")).exists():
             claim=private_json(control/("v"+binding["version"]+".claim.json"))
             check((claim.get("schema"),claim.get("candidate"),claim.get("innerSha256"),
@@ -217,25 +213,43 @@ def dispatch(cfg_path,bundle_path,run=call,emit=lambda x: None):
                     "observerKey":immutable_snapshot(control,"observer",dict(schema="fundlix-observed-status@1",rows=rows)),"observerRevision":evalsha}
         if gate["state"]=="OBSERVE_ONLY":
             for t in tasks: read_only(t)
-            rows=observe(); c=counts(rows,sent,unknown)
+            rows=observe()
+            db={r["runId"]:r["state"] for r in observation["runs"]}
+            retryable=set(); closed=set()
+            if owned and matched and observation.get("preflightNonce")==preflight_nonce:
+                for t,r in zip(tasks,rows,strict=True):
+                    rid=t["runId"]
+                    if rid not in no_launch: continue
+                    if (db[rid]!="not_sent" or rid in sent or r["state"]!="pending" or
+                        os.path.lexists(batch/t["reportFile"])):
+                        # An affirmative contradictory inventory is durable. A later empty
+                        # lookup must never wash away a prior possible dispatch.
+                        note("pg-conflict",rid,no_launch[rid])
+                        intents.add(rid)
+                        continue
+                    unknown.discard(rid)
+                    (retryable if attempts[rid]<2 else closed).add(rid)
+            c=counts(rows,sent,unknown)
             if c["originals"]==10: return progress("complete","BATCH_OBSERVED","REPORT_RESULTS")
             # An unfinished known/possible prior submission is observed, never retried. Only the
             # registered owner can resume *other* untouched IDs and only on fresh independent PG evidence.
             if c["unknown"] or c["confirmedSent"]>c["originals"]:
                 return progress("waiting","SUBMISSION_UNKNOWN" if c["unknown"] else "SENT_AWAITING_ORIGINAL","READ_SAME_RUNS_ONLY")
+            if closed:
+                return progress("blocked","KNOWN_UNSENT_RECOVERY_LIMIT","FIX_STAGE_BROKER_NO_AUTO_RETRY")
             settled={r["runId"] for r in rows if r["state"] in ("pass","fail","blocked")}
-            db={r["runId"]:r["state"] for r in observation["runs"]}
             todo=set(keys)-settled
             if not (owned and matched):
                 return progress("waiting","PREEXISTING_CLAIM_READ_ONLY","OBSERVE_CURRENT_OWNER")
             # The stage database and observer must agree that settled IDs are tied to actual sends.
             # No admission intent/claim/report may exist for *any* candidate for resumed dispatch.
             if (any(db[r] not in ("sent","returned") for r in settled) or
-                any(r in intents or db[r]!="not_sent" for r in todo) or
+                any(r in intents or (r in no_launch and r not in retryable) or db[r]!="not_sent" for r in todo) or
                 any(r["state"]!="pending" for r in rows if r["runId"] in todo) or
                 any((batch/t["reportFile"]).exists() for t in tasks if t["runId"] in todo)):
                 return progress("waiting","RESUME_NOT_PROVEN_SAFE","REFRESH_STAGE_INVENTORY")
-            emit(outcome("resume","UNTOUCHED_RUNS_CONFIRMED","SUBMIT_ONLY_NEVER_ATTEMPTED",c))
+            emit(outcome("resume","NO_PRIOR_NATIVE_SEND_PROVEN" if retryable else "UNTOUCHED_RUNS_CONFIRMED",
+                         "SUBMIT_ONLY_PROVEN_UNSENT",c))
         else:
             check(not raw,"INTENT_ALREADY_RECORDED")
             check(all(r["state"]=="pending" for r in rows) and not any((batch/t["reportFile"]).exists() for t in tasks),"REPORT_ALREADY_EXISTS")
@@ -248,9 +262,17 @@ def dispatch(cfg_path,bundle_path,run=call,emit=lambda x: None):
             check(rid not in intents,"RESUME_DUPLICATE_INTENT");question=batch/t["questionFile"]
             check(hashlib.sha256(hand.read_regular(question,65536)).hexdigest()==t["promptSha256"],"FROZEN_QUESTION_CHANGED")
             emit(outcome("submit","SUBMIT_FROZEN_CASE","READ_SAME_RUN",counts(rows,sent,unknown))|{"ordinal":i+1})
-            note("intent",rid)
+            attempt=secrets.token_hex(32)
+            note("intent",rid,attempt)
             x,call_status=measured("ask",[cfg["submit"],cli,"research","run","ask","--project",proj,"--run",rid,"--question",question,"--approve-provider",
                    "--approve-data","--approve-cost","--eval-batch",batch],cfg["askTimeout"])
+            expected=dict(schema="fundlix-stage-submit-local@1",state="never-launched",reason="STAGE_BROKER_REFUSED",
+                          candidateSha=sha,runId=rid,attempt=attempt)
+            if call_status=="ok" and x==expected:
+                note("never-launched",rid,attempt)
+                # The correlated negative is not itself PG proof. Stop this invocation.
+                unknown.add(rid)
+                return progress("waiting","PRE_NATIVE_REFUSAL_NEEDS_FRESH_PG","CHECK_SAME_RUN_ADMISSION")
             # The database/native report, not command exit zero, establishes original; no duplicate ask even on timeout.
             output=x.get("output") if isinstance(x,dict) else None
             original=output.get("answer") if isinstance(output,dict) else None

@@ -12,6 +12,11 @@ OFFICIAL="https://api.openai.com/v1/responses"
 ENTRY="dist/src/research-cli.mjs"
 CODES=r"[A-Z0-9_]{1,72}"
 
+class NoNativeLaunch(Exception):
+    def __init__(self,candidate,run_id,attempt):
+        self.attestation=dict(schema="fundlix-stage-submit-local@1",state="never-launched",reason="STAGE_BROKER_REFUSED",
+                              candidateSha=candidate,runId=run_id,attempt=attempt)
+
 def check(ok,code): H.require(ok,code)
 def strict(path): return H.absolute(path)
 def blob(p,limit=2*1024**2): return H.read_regular(p,limit)
@@ -153,7 +158,8 @@ def atomic_observation(ctrl,value):
         if os.path.exists(p): os.unlink(p)
 
 def prepare(cfg,args,env):
-    check(len(args)==1,"STAGE_PREPARE_ARGUMENTS")
+    check(len(args)==1 or (len(args)==2 and H.matches(H.HEX64,args[1])),"STAGE_PREPARE_ARGUMENTS")
+    preflight_nonce=args[1] if len(args)==2 else None
     binding,batch,tasks,app,node,bundle,root=binding_for(cfg,args[0])
     verify_install(app,root/bundle["files"]["tar"]["path"])
     pol=policy(cfg); proj=inspect(cfg,app,node,env,pol["projectId"])
@@ -175,7 +181,7 @@ def prepare(cfg,args,env):
         scope="observe-frozen-batch",stageOnly=True,isolated=True,productionAccess=False,mailEnabled=False,
         schedulerEnabled=False,singleExecutor=True,providerProfile="gpt-6.3-astra",projectId=pol["projectId"],
         stageTargetId=pol["targetId"],projectPersistence="postgres@1",issuedAt=stamp(now),
-        expiresAt=stamp(now+dt.timedelta(minutes=14)),runs=rows))
+        expiresAt=stamp(now+dt.timedelta(minutes=14)),runs=rows,preflightNonce=preflight_nonce))
 
 def process(cfg,mode,args,env):
     a=args; check(len(a)>4 and a[1]=="research" and a[4:6]==project_args(cfg),"STAGE_COMMAND_SCOPE")
@@ -212,9 +218,21 @@ def process(cfg,mode,args,env):
     intents=H.read_regular(strict(cfg["control"])/("v"+b["version"]+".stage-events.jsonl"),65536,owner_only=True)
     check(intents.endswith(b"\n"),"STAGE_INTENT_TORN")
     entries=[H.decode(x) for x in intents.splitlines()]
-    check(sum(x==[b["sha"],rid,"intent"] for x in entries)==1 and entries[-1]==[b["sha"],rid,"intent"],"STAGE_INTENT_REQUIRED")
-    secret=provider_key(cfg)
-    return run([node,app/ENTRY,*a[2:],"--key-stdin"],env,secret,timeout=cfg["askTimeout"])
+    _,_,pending,_,_=H.managed_progress(intents,b["sha"],{x["runId"] for x in H.decode(tasks_bytes)["tasks"]})
+    tail=entries[-1]
+    check(rid in pending and tail[:3]==[b["sha"],rid,"intent"],"STAGE_INTENT_REQUIRED")
+    return invoke_native(cfg,app,node,a[2:],env,b["sha"],rid,pending[rid])
+
+def invoke_native(cfg,app,node,native_args,env,candidate,rid,nonce):
+    try: secret=provider_key(cfg)
+    except H.Block as e:
+        # Only the fixed broker's explicit refusal/credential validation before any
+        # call into native ask can attest zero possible model dispatch. Timeouts,
+        # unexpected/partial protocol, and post-launch errors bypass this branch.
+        if nonce is not None and str(e) in {"EXISTING_STAGE_HANDOFF_REQUIRED","EXISTING_STAGE_HANDOFF_INVALID","EXISTING_STAGE_KEY_INVALID"}:
+            raise NoNativeLaunch(candidate,rid,nonce) from None
+        raise
+    return run([node,app/ENTRY,*native_args,"--key-stdin"],env,secret,timeout=cfg["askTimeout"])
 
 def main(argv):
     try:
@@ -235,6 +253,11 @@ def main(argv):
                 # Parent runner reads the report/observer to confirm original instead of raw ask stdout.
                 sys.stdout.write("{}")
         return rc
+    except NoNativeLaunch as e:
+        # This typed exception is raised solely on the local pre-native branch.
+        # A native response never flows into this protocol.
+        sys.stdout.write(json.dumps(e.attestation,separators=(",",":")))
+        return 0
     except Exception as e:
         code=str(e) if isinstance(e,H.Block) and re.fullmatch(CODES,str(e)) else ("STAGE_HELPER_TIMEOUT" if isinstance(e,subprocess.TimeoutExpired) else "STAGE_HELPER_REJECTED")
         sys.stderr.write(code+"\n");return 2
