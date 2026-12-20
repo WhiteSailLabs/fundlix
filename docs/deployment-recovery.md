@@ -112,6 +112,48 @@ healthy legacy instance until the replacement archive has been verified and
 installed and the queue's state has been confirmed. There is no unit or
 permission change bundled in the rehearsal.
 
+### Observe the two registered systemd processes without changing them
+
+The fixed hosted supervisor can run this under its **existing** identity:
+
+```sh
+python3 -B scripts/deploy/read-hosted-systemd.py "$PRIVATE_ENVIRONMENT_REGISTRATION"
+```
+
+Supply one mode-0600 registration per environment, owned by that reader or
+root. Use `schema: fundlix-hosted-systemd-registration@1`, `environment`
+(`stage` or `production`), `manager` (`system` or the reader's own `user` manager),
+canonical absolute `packageRoot` (the concrete version directory, not
+`current`) and `node` paths, and the approved installed launcher's
+`--release-info --json` output as `identity`. At verified installation record
+`receiptSha256` for `release.receipt` and `launcherSha256` for `bin/fundlix`.
+Set `units.web` and `units.worker` to the actual distinct unit IDs and
+non-root service UID, with the packaged entry file checksum in `entrySha256`
+(Account CLI for Web, GUI scheduled-worker CLI for Worker). Each unit object
+has exactly `name`, `uid` and `entrySha256`. Keep this register private and
+separate from the candidate, service credentials and public CI. Do not add
+permissions or fall back to another identity when observation is unavailable.
+
+The adapter issues only allowlisted `systemctl show` queries. It pairs the
+running MainPID with its Linux start time and exact cgroup-v2 unit membership,
+then verifies the UID, pinned Node/entry role and actual package directory
+against the registered archive metadata. It reads the same unit and process
+again to detect replacement during observation. It does not execute the
+installed launcher or read process environment variables. Output contains
+only redacted per-role state, enablement and verified version/archive digest;
+an inaccessible or ambiguous process is `unknown`, not stopped or up. Exit 0
+means both role observations are definite (including stopped); it is not a
+health or promotion verdict. `schedulerLease` is always `unknown` here.
+
+Before an owner-authorized activation, retain this readback and use the
+existing supervisor's independent read-only PostgreSQL lease/queue check.
+If either role or the lease is unknown, reobserve the same deployment and do
+not stop or retry it. After any guarded stop/start, read back again and verify
+one real Worker lease, authenticated Stage behavior, durable data and a
+no-email scheduled result before requesting production promotion. This script
+does not probe the database, provider or email and does not stop, enable or
+restart any service.
+
 ## Fresh-host recovery
 
 - Restore infrastructure from pinned templates: OS/architecture, Node,

@@ -2,6 +2,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -14,6 +15,10 @@ SCRIPT = Path(__file__).resolve().parents[1] / "scripts/deploy/rehearse-open-rel
 spec = importlib.util.spec_from_file_location("rehearse_release", SCRIPT)
 drill = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(drill)
+READBACK = SCRIPT.with_name("read-hosted-systemd.py")
+spec_systemd = importlib.util.spec_from_file_location("hosted_systemd_readback", READBACK)
+readback = importlib.util.module_from_spec(spec_systemd)
+spec_systemd.loader.exec_module(readback)
 
 
 class RehearsalTests(unittest.TestCase):
@@ -352,3 +357,184 @@ with pathlib.Path("actions.txt").open("a") as log:
             self.assertEqual(journal, ["stage install", "stage disable-legacy", "stage activate",
                                        "stage observe", "stage accept-synthetic", "production install",
                                        "production activate", "production observe"])
+
+
+class HostedSystemdReadbackTests(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name).resolve()
+        self.proc = self.root/"proc"
+        self.proc.mkdir()
+        self.install = self.root/"v12.34.56"
+        self.install.mkdir()
+        self.node = self.root/"registered-node"
+        self.node.write_bytes(b"not executed in this fixture")
+        lock = b"{}"
+        receipt = ("version=12.34.56\ncommit="+("b"*40)+"\ntree="+("c"*40)
+                   +"\nnode=26.15.1\nnpm=11.0.0\nplatform=linux/x64\nlock_sha256="
+                   +hashlib.sha256(lock).hexdigest()+"\n").encode()
+        for rel, data in {
+                "bin/fundlix": b"fixture launcher pinned but never executed",
+                "release.receipt": receipt,
+                "package-lock.json": lock,
+                "install.sha256": b"a"*64+b"  fundlix-linux-x64.tar.gz\n",
+                readback.ENTRIES["web"]: b"fixture Web entry",
+                readback.ENTRIES["worker"]: b"fixture Worker entry"
+        }.items():
+            f = self.install/rel
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_bytes(data)
+        self.registration = self.root/"registration.json"
+        self.units = {}
+        self.paths = {}
+        cfg = dict(schema=readback.REGISTRATION, environment="stage", manager="system",
+                   packageRoot=str(self.install), node=str(self.node),
+                   identity=dict(schema=readback.INSTALLED_RELEASE, version="12.34.56", commit="b"*40,
+                                 tree="c"*40, archiveSha256="a"*64), units={},
+                   receiptSha256=readback.digest(self.install/"release.receipt", 4096),
+                   launcherSha256=readback.digest(self.install/"bin/fundlix", 16384))
+        for role, pid in (("web", 21001), ("worker", 21002)):
+            name = "registered-stage-"+role+".service"
+            group = "/system.slice/"+name
+            cfg["units"][role] = dict(name=name, uid=3001, entrySha256=readback.digest(
+                self.install/readback.ENTRIES[role], 2*1024**2))
+            self.units[name] = dict(Id=name, LoadState="loaded", ActiveState="active", SubState="running",
+                                    MainPID=str(pid), ControlGroup=group, UnitFileState="enabled")
+            p = self.proc/str(pid)
+            p.mkdir()
+            self.paths[role] = p
+            # Fields following (comm) are state, ppid, ..., starttime.
+            (p/"stat").write_bytes(str(pid).encode()+b" (name with ) marker) S "+b"0 "*18+b"987\n")
+            (p/"cgroup").write_text("0::"+group+"\n")
+            (p/"status").write_text("Name:\tprivate worker-ish\nUid:\t3001\t3001\t3001\t3001\n")
+            (p/"cwd").symlink_to(self.install, target_is_directory=True)
+            (p/"exe").symlink_to(self.node)
+            args = (["serve", "--config", "/PRIVATE_FIXTURE_CONFIG"] if role == "web" else
+                    ["--project", "/PRIVATE_FIXTURE_PROJECT", "--live-config", "/PRIVATE_FIXTURE_CONFIG",
+                     "--role", "scheduled-worker", "--existing-project-id", "PRIVATE_FIXTURE_OWNER"])
+            (p/"cmdline").write_bytes(b"\0".join(os.fsencode(t) for t in (
+                str(self.node), readback.ENTRIES[role], *args))+b"\0")
+        self.raw = cfg
+        self.registration.write_text(json.dumps(cfg))
+        self.registration.chmod(0o600)
+        self.cfg = readback.read_registration(self.registration)
+
+    def query(self, manager, unit):
+        self.assertEqual(manager, "system")
+        return dict(self.units[unit])
+
+    def snapshot(self):
+        return readback.snapshot(self.cfg, self.query, self.proc)
+
+    def test_active_roles_read_same_registered_package_but_never_infer_lease(self):
+        result = self.snapshot()
+        self.assertEqual(result["state"], "observed")
+        self.assertIs(result["readOnly"], True)
+        self.assertEqual(result["schedulerLease"], "unknown")
+        for role in ("web", "worker"):
+            self.assertEqual(result[role], dict(state="running", enabled=True,
+                identity={"version": "12.34.56", "archiveSha256": "a"*64}, code="RUNNING_REGISTERED_PACKAGE"))
+        redacted = json.dumps(result)
+        for secret in (str(self.root), "PRIVATE_FIXTURE_", "21001", "21002", "registered-stage-web"):
+            self.assertNotIn(secret, redacted)
+
+    def test_stopped_and_transitional_are_not_green_or_conflated(self):
+        name = self.cfg["units"]["worker"]["name"]
+        worker = self.units[name]
+        worker.update(MainPID="0", ControlGroup="", ActiveState="inactive", SubState="dead", UnitFileState="disabled")
+        self.assertEqual(self.snapshot()["worker"], dict(state="stopped", enabled=False,
+            identity=None, code="UNIT_NOT_RUNNING"))
+        worker.update(ActiveState="activating", SubState="start")
+        result = self.snapshot()
+        self.assertEqual(result["state"], "partial")
+        self.assertEqual(result["worker"]["code"], "SYSTEMD_UNIT_TRANSITIONAL")
+        self.assertIsNone(result["worker"]["identity"])
+
+    def test_cgroup_uid_entry_and_receipt_are_required_not_optional_hints(self):
+        p = self.paths["worker"]
+        for file, wrong, code in (
+                ("cgroup", b"0::/system.slice/foreign.service\n", "PROCESS_CGROUP_OR_UID_MISMATCH"),
+                ("status", b"Uid:\t3001\t3001\t3002\t3001\n", "PROCESS_CGROUP_OR_UID_MISMATCH"),
+                ("cmdline", b"node\0dist/src/gui-cli.mjs\0--role\0combined\0", "PROCESS_ROLE_ENTRY_MISMATCH"),
+        ):
+            with self.subTest(file=file):
+                target = p/file
+                old = target.read_bytes()
+                target.write_bytes(wrong)
+                self.assertEqual(self.snapshot()["worker"]["code"], code)
+                target.write_bytes(old)
+        (self.install/"install.sha256").write_bytes(b"b"*64+b"  fundlix-linux-x64.tar.gz\n")
+        self.assertEqual(self.snapshot()["web"]["code"], "REGISTERED_RELEASE_BYTES_MISMATCH")
+        self.assertIsNone(self.snapshot()["web"]["identity"])
+        (self.install/"install.sha256").write_bytes(b"a"*64+b"  fundlix-linux-x64.tar.gz\n")
+        with patch.dict(self.cfg["identity"], {"tree": "d"*40}):
+            self.assertEqual(self.snapshot()["web"]["code"], "REGISTERED_RELEASE_BYTES_MISMATCH")
+        (self.install/"package-lock.json").write_bytes(b"corrupted")
+        self.assertEqual(self.snapshot()["worker"]["code"], "REGISTERED_RELEASE_BYTES_MISMATCH")
+
+    def test_deceptive_cwd_and_main_pid_reuse_cannot_get_a_version(self):
+        p = self.paths["worker"]
+        (p/"cwd").unlink()
+        (p/"cwd").symlink_to(self.root)
+        self.assertEqual(self.snapshot()["worker"]["code"], "PROCESS_PACKAGE_ROOT_MISMATCH")
+        (p/"cwd").unlink()
+        (p/"cwd").symlink_to(self.install)
+        stat_path = p/"stat"
+        prior = stat_path.read_bytes()
+        count = [0]
+
+        def process_reused(manager, name):
+            count[0] += 1
+            if count[0] == 2:
+                stat_path.write_bytes(prior.replace(b"987", b"988"))
+            return self.query(manager, name)
+
+        result = readback.role_snapshot(self.cfg, "worker", process_reused, self.proc)
+        self.assertEqual(result["code"], "PROCESS_OR_UNIT_CHANGED")
+        self.assertIsNone(result["identity"])
+
+    def test_only_query_whitelisted_systemd_properties_and_ignore_stderr(self):
+        name = self.cfg["units"]["web"]["name"]
+        wire = ("\n".join(f"{k}={v}" for k, v in self.units[name].items())+"\n").encode()
+        with patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, stdout=wire)) as call:
+            self.assertEqual(readback.read_unit("system", name, call), self.units[name])
+            self.assertEqual(call.call_args.args[0],
+                ["/usr/bin/systemctl", "--no-pager", "--no-ask-password", "show", "--all",
+                 "--property="+",".join(readback.PROPERTIES), "--", name])
+            self.assertEqual(call.call_args.kwargs["stderr"], subprocess.DEVNULL)
+            self.assertEqual(call.call_args.kwargs["env"], {"PATH": "/usr/bin:/bin", "LC_ALL": "C"})
+        with patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired("private", 3)) as call:
+            with self.assertRaisesRegex(readback.Block, "^SYSTEMD_READBACK_TIMED_OUT$"):
+                readback.read_unit("system", name, call)
+        with self.assertRaisesRegex(readback.Block, "REGISTERED_UNIT_INVALID"):
+            readback.read_unit("system", "--force", call)
+
+    def test_registration_link_permissions_invalid_unit_and_cli_failure_are_bounded(self):
+        self.registration.chmod(0o644)
+        p = subprocess.run([sys.executable, "-B", str(READBACK), str(self.registration)],
+                           capture_output=True, timeout=5)
+        self.assertEqual(p.returncode, 2)
+        self.assertEqual(json.loads(p.stdout)["code"], "REGISTRATION_PERMISSIONS_UNSAFE")
+        self.assertNotIn(str(self.root).encode(), p.stdout+p.stderr)
+        self.registration.chmod(0o600)
+        alias = self.root/"alias"
+        alias.symlink_to(self.registration)
+        with self.assertRaisesRegex(readback.Block, "REGISTERED_PATH_INVALID"):
+            readback.read_registration(alias)
+        self.raw["units"]["worker"]["name"] = self.raw["units"]["web"]["name"]
+        self.registration.write_text(json.dumps(self.raw))
+        with self.assertRaisesRegex(readback.Block, "REGISTERED_UNITS_NOT_DISTINCT"):
+            readback.read_registration(self.registration)
+
+    @unittest.skipUnless(sys.platform == "linux" and Path("/proc/self/stat").is_file(), "Linux procfs required")
+    def test_linux_proc_stat_for_real_isolated_non_deployment_subprocess(self):
+        with subprocess.Popen([sys.executable, "-B", "-c", "import time; time.sleep(10)"],
+                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL) as child:
+            try:
+                proc = Path("/proc")/str(child.pid)
+                self.assertEqual(readback.start_ticks(proc, child.pid), readback.start_ticks(proc, child.pid))
+            finally:
+                child.terminate()
+                child.wait(timeout=3)
