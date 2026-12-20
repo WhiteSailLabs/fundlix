@@ -63,6 +63,10 @@ to the tested commit. Do not point external users to a curl install until
 both files are present under the official release's Assets and a fresh
 download verifies the same tarball digest.
 
+The operator-only launcher contract and dry-run guidance are in [Private formal
+release launch](./private-release-launch.md). This does not register an
+existing supervisor or operate a target cloud environment.
+
 ### Hosted promotion rehearsal (#653)
 
 `install.sh --verify-only --version vX.Y.Z` and the ordinary no-sudo
