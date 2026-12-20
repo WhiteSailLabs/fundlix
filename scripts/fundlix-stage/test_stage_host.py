@@ -1,0 +1,62 @@
+import io,json,os,tarfile,tempfile,unittest
+from pathlib import Path
+from unittest.mock import patch
+import stage_host as s
+
+class Preflight(unittest.TestCase):
+    def setUp(self):
+        wd=tempfile.TemporaryDirectory(dir=Path(__file__).parent); self.addCleanup(wd.cleanup)
+        self.p=Path(wd.name)
+    def pg(self,d):
+        p=self.p/"pgenv"
+        p.write_text("export OPEN_ETF_AGENT_RUNTIME_STORE=postgres\nOPEN_ETF_AGENT_RUNTIME_DATABASE_URL='"+d+
+                     "'\nUNTRUSTED='should not appear'\n")
+        p.chmod(0o600)
+        return dict(pgEnvironment=p,postgres=dict(host="127.0.0.1",server="127.0.0.1",port=5432,user="stage_bot",db="stage"))
+    def test_stage_url_is_bound_loopback_read_only_and_secrets_not_printed(self):
+        d="postgresql://stage_bot:dummy@127.0.0.1:5432/stage"
+        e=s.pg_environment(self.pg(d));self.assertEqual(e[s.DSN],d)
+        self.assertNotIn("UNTRUSTED",e);self.assertNotIn("OPENAI_API_KEY",e)
+        for broken in (d.replace("127.0.0.1","production"),d.replace("/stage","/wrong"),d.replace("stage_bot","postgres"),
+                       d+"?options=-csearch_path=else"):
+            with self.assertRaisesRegex(s.H.Block,"STAGE_PG_ENDPOINT_SCOPE"):s.pg_environment(self.pg(broken))
+    def test_wrong_file_mode_denied(self):
+        c=self.pg("postgresql://stage_bot:dummy@127.0.0.1/stage");c["pgEnvironment"].chmod(0o644)
+        with self.assertRaises(s.H.Block):s.pg_environment(c)
+    def test_validated_module_bytes_cant_change_or_add_dependency(self):
+        root=self.p/"app";root.mkdir()
+        paths={"dist/src/research-cli.mjs":b"fixture","node_modules/pkg/index.mjs":b"package",
+               "package.json":b"{}","package-lock.json":b"{}","release.receipt":b"fixture"}
+        for name,data in paths.items():
+            dest=root/name;dest.parent.mkdir(parents=True,exist_ok=True);dest.write_bytes(data)
+        tar=self.p/"app.tar.gz"
+        with tarfile.open(tar,"w:gz") as obj:
+            for name in ("dist","node_modules","release.receipt","package.json","package-lock.json"):obj.add(root/name,arcname=name)
+        s.verify_install(root,tar)
+        extra=root/"node_modules/payload.js";extra.write_bytes(b"wrong")
+        with self.assertRaisesRegex(s.H.Block,"UNEXPECTED_INSTALLED_FILE"):s.verify_install(root,tar)
+        extra.unlink(); (root/"dist/src/research-cli.mjs").write_bytes(b"modified")
+        with self.assertRaisesRegex(s.H.Block,"INSTALLED_CONTENT_MISMATCH"):s.verify_install(root,tar)
+    def test_readback_never_enters_provider_handoff(self):
+        with patch.object(s,"private",return_value={}),patch.object(s,"pg_environment",return_value={}), \
+                patch.object(s,"process",return_value=(0,b'{"secret":"fake raw original"}')), \
+                patch.object(s,"provider_key",side_effect=AssertionError("must not call")), \
+                patch.object(s.os,"geteuid",return_value=11),patch.object(s.sys,"stdout",new_callable=io.StringIO) as out:
+            self.assertEqual(s.main(["read","cli","research","run","report"]),0)
+            self.assertEqual(out.getvalue(),"")
+    def test_bad_broker_signal_blocks_without_stdout(self):
+        with patch.object(s,"strict",side_effect=lambda x:x),patch.object(s,"run",return_value=(0,b"not a trusted result")):
+            with self.assertRaisesRegex(s.H.Block,"EXISTING_STAGE_AUTH_REQUIRED"):s.open_bao_check(dict(python="a",officialRunner="b"))
+    def test_broker_key_is_never_traversed_via_argv_env_or_stdout(self):
+        from cryptography.hazmat.primitives import hashes,serialization
+        from cryptography.hazmat.primitives.asymmetric import padding
+        from base64 import b64decode,b64encode
+        def mock(argv,env=s.BASE,data=None,timeout=10):
+            self.assertEqual(argv,["python","runner","handoff"])
+            self.assertNotIn("OPENAI_API_KEY",env)
+            key=serialization.load_der_public_key(b64decode(data))
+            b=key.encrypt(b"SYNTHETIC_BROKER_ROLE",padding.OAEP(mgf=padding.MGF1(hashes.SHA256()),algorithm=hashes.SHA256(),label=None))
+            return 0,b64encode(b)+b"\n"
+        with patch.object(s,"strict",side_effect=lambda x:x),patch.object(s,"run",side_effect=mock):
+            self.assertEqual(s.provider_key(dict(python="python",officialRunner="runner")),b"SYNTHETIC_BROKER_ROLE\n")
+if __name__=="__main__": unittest.main()
