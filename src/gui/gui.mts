@@ -2820,7 +2820,10 @@ async function load() {
         : null,
       alternates.length ? '补充搜索：' + alternates.join('、') + '（可能计费）' : null,
       c.web ? '公开网页读取' : null,
-      c.wind ? 'Wind 基金日收盘价' : null
+      c.wind ? 'Wind 基金日收盘价' : null,
+      workspace.toolCatalog?.tools.some((tool) => tool.label === 'Fundlix Data')
+        ? 'Fundlix Data 只读查询'
+        : null
     ].filter(Boolean);
     byId('mode-note').textContent =
       (capabilities.length

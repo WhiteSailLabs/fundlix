@@ -8,6 +8,7 @@ const skillRows = [
 type Provider = 'exa-public-preview' | 'deepseek-search' | 'yuanbao-search' | 'yuanbao-mcp';
 
 interface OwnerToolCatalogOptions {
+  ownerData?: boolean;
   connectivity: {
     wind?: boolean;
     web?: boolean;
@@ -32,6 +33,7 @@ const knownProvider = (id: string): id is Provider => Object.hasOwn(providers, i
 // Only user-facing, launch-authorized capabilities. This is not an execution
 // registry: the Worker still admits tools for each Run and enforces its budget.
 export function ownerToolCatalog({
+  ownerData,
   connectivity,
   chartAvailable,
   chartAuto,
@@ -57,6 +59,7 @@ export function ownerToolCatalog({
   const tools = [
     { label: 'PDF 附件阅读', note: '上传 PDF 后可用；按文档能力提供页码和表格单元读取。' }
   ];
+  if (ownerData) tools.push({ label: 'Fundlix Data', note: '按生效日只读查询纽约联储 SOFR。' });
   if (connectivity.web) {
     tools.push({ label: '公开网页阅读', note: '读取并回查公开 HTTPS 原文。' });
     if (connectivity.linkedPdf)

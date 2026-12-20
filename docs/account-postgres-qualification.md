@@ -39,6 +39,25 @@ For the live path pin exactly one of the already provisioned `owners` entries; a
 
 Start the [separate Worker](local-gui-live.md#direct-openai-in-the-authenticated-owner-workbench) against the same externally verified PG Project ID/config and the matching environment's OpenAI slot through the operator's managed credential delivery. The Web host does not run that Worker. Do not reuse the historical Go launcher. This is not authority to convert an existing Project or restart legacy work; a Stage rollout still needs an approved private listener, correct account/runtime roles and original history/schedule separation, real owner login and deliberate provider/tool/scheduler checks before traffic changes.
 
+## Read-only SOFR in the authenticated Owner workspace
+
+To enable New York Fed SOFR for one already provisioned PostgreSQL Owner,
+install the locked `@fundlix/data` dependency and add `ownerData` beside
+`ownerOpenAI` in the private account configuration. Set `profile` to
+`fundlix-public-sofr@1`, copy the exact `environment` and `configSha256`
+from `ownerOpenAI`, and set `projectId` to the pinned Owner Project UUID.
+The account host rejects mismatched pins. Omitting the field keeps Data off.
+
+An eligible interactive question can use `search_data`, `describe_data` and
+`query_data`. The SDK reads only the effective date requested from the New
+York Fed and reports a missing observation without substituting a nearby date.
+The service allows one query per Run within the live mount. It never gives the
+model a URL selector or a data credential. Offline requests, the scheduled
+Worker and the separate loopback pilot do not acquire this access. To qualify
+a hosted deployment, read the tool returns and original answer from that
+same authenticated Project. The controlled PostgreSQL test does not establish
+a live provider result.
+
 ## Qualification
 
 In a clean Node 26 install, run the existing pinned sidecar installer (`node scripts/install-account-deps.mjs`). With an installed PostgreSQL 17+ and an owned test directory, run:
