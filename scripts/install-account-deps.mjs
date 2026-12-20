@@ -2,7 +2,7 @@
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {lstat,mkdir,mkdtemp,readFile,readlink,realpath,rm,symlink,writeFile} from 'node:fs/promises';
-import {dirname,join,relative} from 'node:path';
+import {basename,dirname,join,relative} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 const REGISTRY='https://registry.npmjs.org';
@@ -73,9 +73,9 @@ async function checkBinding(binding,target) {
 
 // Test injection is in-process only. CLI options cannot replace vetted inputs
 // or install executables. The expected release lock is fixed in this file.
-export async function installAccountDeps({projectRoot,expectedManifestSha=MANIFEST_SHA256,expectedLockSha=LOCK_SHA256,expectedPackages=PACKAGE_COUNT,run=installNpm}) {
+export async function installAccountDeps({projectRoot,built=false,expectedManifestSha=MANIFEST_SHA256,expectedLockSha=LOCK_SHA256,expectedPackages=PACKAGE_COUNT,run=installNpm}) {
   await directory(projectRoot);
-  const sidecar=join(projectRoot,'tooling','account-auth-runtime');
+  const sidecar=join(projectRoot,...(built?['dist']:[]),'tooling','account-auth-runtime');
   const targetDir=join(projectRoot,'node_modules');
   if(!await stat(sidecar))fail('ACCOUNT_INSTALL_INPUT_UNAVAILABLE');
   await directory(sidecar);
@@ -116,8 +116,13 @@ if(import.meta.main) {
     if(process.argv.length!==2||!['linux','darwin'].includes(process.platform))fail('ACCOUNT_INSTALL_USAGE');
     const [major,minor,patch]=process.versions.node.split('.').map(Number);
     if(major!==26||minor<8||minor===8&&patch<1)fail('ACCOUNT_INSTALL_NODE_VERSION');
-    const projectRoot=await realpath(fileURLToPath(new URL('../',import.meta.url)));
-    console.log(JSON.stringify(await installAccountDeps({projectRoot})));
+    const scriptRoot=await realpath(fileURLToPath(new URL('../',import.meta.url)));
+    // Source checkout can also be named dist. Only a release root has the
+    // packaged application at dist/src plus a sibling pinned receipt.
+    const archiveParent=dirname(scriptRoot);
+    const built=basename(scriptRoot)==='dist' && (await stat(join(archiveParent,'release.receipt')))?.isFile()===true;
+    const projectRoot=built?archiveParent:scriptRoot;
+    console.log(JSON.stringify(await installAccountDeps({projectRoot,built})));
   }catch(e){
     console.error(/^ACCOUNT_INSTALL_[A-Z_]+$/.test(e.code??'')?e.code:'ACCOUNT_INSTALL_FAILED');
     process.exitCode=1;

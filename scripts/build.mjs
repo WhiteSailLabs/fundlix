@@ -57,6 +57,22 @@ if(!(await lstat(previewSource)).isFile())throw new Error('Build accepts an ordi
 try{if((await lstat(previewTarget)).isSymbolicLink())throw new Error('Refuse symlink portfolio preview target');}catch(error){if(error.code!=='ENOENT')throw error;}
 if(spawnSync(process.execPath,['--check',previewSource],{timeout:5000}).status!==0)throw new Error('Invalid portfolio preview entry');
 await copyFile(previewSource,previewTarget);
+// Include only the public installer and lock inputs, not a populated sidecar.
+// This stays inside the existing safe dist/ archive namespace.
+const accountSidecar = join('dist', 'tooling', 'account-auth-runtime');
+await mkdir(accountSidecar, { recursive: true });
+await safeDirectory(accountSidecar);
+for (const [source, target] of [
+  ['scripts/install-account-deps.mjs', join(workerDirectory, 'install-account-deps.mjs')],
+  ...['package.json', 'package-lock.json'].map((file) => [
+    join('tooling', 'account-auth-runtime', file), join(accountSidecar, file)
+  ])
+]) {
+  if (!(await lstat(source)).isFile()) throw new Error('Build accepts ordinary Account inputs only');
+  try { if ((await lstat(target)).isSymbolicLink()) throw new Error('Refuse symlink Account target'); }
+  catch (error) { if (error.code !== 'ENOENT') throw error; }
+  await copyFile(source, target);
+}
 // Package the explicit PostgreSQL migration without altering the portfolio preview or worker.
 const deployDirectory = join(workerDirectory, 'deploy');
 await mkdir(deployDirectory, {recursive:true}); await safeDirectory(deployDirectory);
