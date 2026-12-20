@@ -57,7 +57,7 @@ export const copy = {
       ]
     ],
     mascot: 'Xiaoling, the Fundlix mascot',
-    demoLine: 'The IVV example opens in your browser: a dated SEC filing, not a live model answer. The local demos use fictional data.',
+    demoLine: 'Try investing, retirement and household protection examples right in the browser. No key, account or personal data needed.',
     homeTitle: 'Three ways to get to know Fundlix',
     homeChoices: [
       [
@@ -316,7 +316,7 @@ export const copy = {
       ]
     ],
     mascot: 'Fundlix 吉祥物小翎',
-    demoLine: '点「核对 IVV 费用原表」即可在浏览器查一条 SEC 历史披露，不调用模型。本机试用用的是合成资料。',
+    demoLine: '投资、退休和家庭保障，在浏览器里直接试。不用密钥、登录或上传个人资料。',
     homeTitle: '按你想做的事进入',
     homeChoices: [
       [

@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { copy, navOrder, slugs } from './content.mjs';
 import { checkedIvvDisclosure, ivvEvidenceId, ivvRoute } from './ivv-disclosure.mjs';
+import { cases, examples, feeRoute, samplePathMetrics, trialRoute } from './trial-cases.mjs';
 
 const root = fileURLToPath(new URL('public/', import.meta.url));
 const build = fileURLToPath(new URL('build.mjs', import.meta.url));
@@ -200,6 +201,41 @@ for (const prefix of ['', zh]) {
   assert.ok(!/\bnpx\s+(?:-y\s+)?agent-engineering-suite\b/.test(suiteHtml), suitePage);
 }
 
+const localFile = (path) => fileURLToPath(new URL('../' + path, import.meta.url));
+const comparison = JSON.parse(execFileSync(process.execPath, [
+  localFile('src/etf-compare-cli.mjs'),
+  '--left', localFile('fixtures/etf-compare/alpha.json'),
+  '--right', localFile('fixtures/etf-compare/beta.csv'),
+  '--start', examples.dates[0],
+  '--end', examples.dates[1]
+], { encoding: 'utf8' }));
+assert.deepEqual(
+  [comparison.returns.status, comparison.returns.left, comparison.returns.right, comparison.returns.difference],
+  ['ok', 0.08, 0.03, 0.05],
+  'default examples must still match the provider-free CLI fixture'
+);
+assert.deepEqual([comparison.holdings.status, comparison.holdings.value], ['ok', 8000]);
+assert.deepEqual(examples.paths.map(samplePathMetrics), [{ total: 0.2, drawdown: 0.1 }, { total: 0.2, drawdown: 0.2 }]);
+
+const retirementBase = {
+  schemaVersion: 'retirement-gap@1', currency: 'CNY',
+  annualNetReturnBps: 0, annualInflationBps: 0,
+  currentAge: 50, planThroughAge: 70,
+  availableRetirementPrincipal: '180000.00',
+  monthlySaving: '3000.00', monthlySpending: '8000.00',
+  pension: { kind: 'specified', startsAtAge: 65, monthlyAmount: '3000.00' }
+};
+for (const [age, projected, required, gap] of [
+  [60, '54000000', '78000000', '24000000'],
+  [62, '61200000', '58800000', '0']
+]) {
+  const result = JSON.parse(execFileSync(process.execPath, [
+    localFile('src/finance/planning/retirement-gap-cli.mts'), '--input', '-'
+  ], { encoding: 'utf8', input: JSON.stringify({ ...retirementBase, stopWorkAge: age }) }));
+  assert.deepEqual([result.projectedPrincipalCents, result.requiredPrincipalCents, result.gapCents],
+    [projected, required, gap], 'retirement age ' + age + ' reproduces the website table');
+}
+
 const publicIvv = checkedIvvDisclosure();
 for (const [home, trial, readme] of [
   ['', 'try/', 'README.md'],
@@ -208,11 +244,40 @@ for (const [home, trial, readme] of [
   const homeHtml = docs.get(home);
   const trialHtml = docs.get(trial);
   assert.ok(
-    [...homeHtml.matchAll(/href="([^"]+)"/g)].some(
-      ([, href]) => new URL(href, base + home).href === base + trial + '#' + ivvRoute
+    [...homeHtml.matchAll(/href="([^"]+)" class="button primary"/g)].some(
+      ([, href]) => new URL(href, base + home).href === base + trial + '#' + trialRoute
     ),
-    home + ' links to IVV demo'
+    home + ' primary button opens the fund benchmark example in its own language'
   );
+  const localizedCases = cases[home ? 'zh' : 'en'];
+  const homeCards = homeHtml.match(/id="investing-questions">([\s\S]*?)<\/section>/)?.[1];
+  assert.ok(homeCards);
+  assert.equal((homeCards.match(/<article class="card">/g) ?? []).length, 5);
+  assert.ok(homeCards.includes(trial + '#more-browser-examples'));
+  assert.ok(!homeCards.includes('#' + feeRoute));
+  const trialSections = localizedCases.map(([id]) => {
+    const html = trialHtml.match(new RegExp('<section class="section" id="' + id + '">([^]*?)</section>'))?.[1];
+    assert.ok(html, trial + ' trial section ' + id);
+    if (id !== feeRoute) assert.ok(homeCards.includes(trial + '#' + id), trial + ' main card links to ' + id);
+    assert.doesNotMatch(html, /<(?:form|input|iframe|script)\b|\bfetch\(/, trial + ' static example ' + id);
+    return html;
+  });
+  assert.match(trialSections[0], /3%/);
+  assert.match(trialSections[0], /8%/);
+  assert.match(trialSections[1], /<td>20%<\/td><td>20%<\/td>/);
+  assert.match(trialSections[1], /<td>10%<\/td><td>20%<\/td>/);
+  assert.match(trialSections[2], /80%/);
+  assert.match(trialSections[2], /https:\/\/indexes\.nasdaqomx\.com\/docs\/Methodology_NDX\.pdf#page=1/);
+  assert.match(trialSections[3], home ? /61\.2 万[\s\S]*58\.8 万/ : /612,000[\s\S]*588,000/);
+  assert.match(trialSections[4], /14,000/);
+  assert.ok(trialHtml.includes('id="more-browser-examples"') && trialHtml.includes('href="#' + feeRoute + '"'));
+  const fundFees = trialSections[5];
+  assert.ok(fundFees.includes('https://www.sse.com.cn/disclosure/fund/announcement/c/new/2026-11-24/510300_20261124_2XJH.pdf#page=3'));
+  assert.match(fundFees, /510300[\s\S]*2026-11-24/);
+  assert.match(fundFees, /(?:管理费|Management fee)<\/th><td>0\.15%<\/td>/);
+  assert.match(fundFees, /(?:托管费|Custody fee)<\/th><td>0\.05%<\/td>/);
+  assert.doesNotMatch(fundFees, /0\.20%/);
+  assert.ok(trialHtml.includes('href="#' + ivvRoute + '"'), trial + ' keeps the advanced IVV entry');
   assert.ok(
     readFileSync(new URL('../' + readme, import.meta.url), 'utf8').includes(
       base + trial + '#' + ivvRoute

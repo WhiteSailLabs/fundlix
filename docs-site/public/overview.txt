@@ -7,8 +7,14 @@ What you should be able to check
 - Follow a citation to the source that supports the claim.
 - Open the same report again without sending another request.
 
-The IVV example opens in your browser: a dated SEC filing, not a live model answer. The local demos use fictional data.
+Try investing, retirement and household protection examples right in the browser. No key, account or personal data needed.
 The bundled example uses synthetic data. It does not place trades, access a hosted account or send mail. The result is for research and education, not investment advice.
+My fund went up. Why did it lag the index? https://hpoenixf.com/fundlix/try/#fund-vs-benchmark
+How do you compare the CSI 300 and STAR 50 fairly? https://hpoenixf.com/fundlix/try/#csi300-vs-star50
+Do my Nasdaq-100 and global equity funds overlap? https://hpoenixf.com/fundlix/try/#fund-holdings-overlap
+How much could two more working years close my retirement gap? https://hpoenixf.com/fundlix/try/#retirement-two-years
+Could my household manage six months if I couldn’t work? https://hpoenixf.com/fundlix/try/#income-gap-insurance
+Where is a CSI 300 ETF’s management fee listed? https://hpoenixf.com/fundlix/try/#csi300-etf-fees
 
 The Fundlix ecosystem
 Choose the task you have now; there is no need to install all four. The Fundlix app includes Data by default. Eval and Suite are optional and also work without Fundlix.

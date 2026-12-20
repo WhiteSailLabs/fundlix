@@ -45,9 +45,13 @@ The two home pages link to localized `overview.txt` files generated from the sam
 
 Layout references: [Actual Budget](https://actualbudget.org/) separates product explanation, a trial and manual setup. [OpenBB](https://docs.openbb.co/) routes readers by what they want to do. The site uses these ideas without copying their content, visual assets or feature claims.
 
-### IVV disclosure example
+### Browser trial examples
 
-The Try page and both READMEs link to one frozen SEC excerpt. Source and excerpt metadata live in ivv-disclosure.mjs; this was transcribed from the linked public filing. The excerpt SHA-256 covers only the normalized English lines, not the SEC HTML. It is independent of the CLI's default synthetic 7 bp demo and does not claim a live Agent result.
+Five questions link from both homepages to the localized Try page. The benchmark and holdings overlap examples reuse the public synthetic ETF fixtures reproducing +8% versus +3% and 80% overlap with the compare CLI. The three-year drawdown exercise uses explicitly invented checkpoint values, not licensed historical prices or an actual backtest. The same synthetic holdings show why a fictional Nasdaq-100 fund and global equity fund can overlap without claiming any real constituents. The retirement example compares ages 60 and 62 using the existing offline calculator and fixed pension assumptions; the half-year income gap is a hypothetical cash buffer check, not an insurance recommendation. In More examples, the dated fee snapshot points to page 3 of the issuer's product summary on the Shanghai Stock Exchange (510300). It does not equate the two operating fees with all costs. No browser submissions, credentials or live model calls are involved in any of these examples.
+
+### Advanced example: IVV disclosure
+
+The Try page keeps the older IVV anchors and both root READMEs still link to one frozen SEC excerpt. Source and excerpt metadata live in ivv-disclosure.mjs; this was transcribed from the linked public filing. The excerpt SHA-256 covers only the normalized English lines, not the SEC HTML. It is independent of the CLI's default synthetic 7 bp demo and does not claim a live Agent result.
 
 For an offline comparison, follow [Compare with the Try page / 与官网费用合计核对](../examples/sec-ivv-evidence/README.md#inspect-the-selected-filing-optional). The check reads the local example’s receipt and compares the dated total with this checkout. Compare only `siteExcerptSha256` with the digest in the public source details.
 

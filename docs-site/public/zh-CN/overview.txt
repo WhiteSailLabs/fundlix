@@ -7,8 +7,14 @@ Fundlix 是可自部署的投资与财富研究工作台。沿报告引用找到
 - 沿一条引用点回支持这句结论的原文。
 - 再打开同一份报告，不发起第二次请求。
 
-点「核对 IVV 费用原表」即可在浏览器查一条 SEC 历史披露，不调用模型。本机试用用的是合成资料。
+投资、退休和家庭保障，在浏览器里直接试。不用密钥、登录或上传个人资料。
 自带例子用合成数据，不下单、不读线上账户、不发邮件。结果用于研究和学习，不是投资建议。
+基金涨了，为什么还跑输指数？ https://hpoenixf.com/fundlix/zh-CN/try/#fund-vs-benchmark
+沪深300和科创50，怎么比才公平？ https://hpoenixf.com/fundlix/zh-CN/try/#csi300-vs-star50
+纳指100和全球股票基金，买重了吗？ https://hpoenixf.com/fundlix/zh-CN/try/#fund-holdings-overlap
+如果我晚退休两年，养老缺口能少多少？ https://hpoenixf.com/fundlix/zh-CN/try/#retirement-two-years
+如果我半年不能工作，家庭现金流扛得住吗？ https://hpoenixf.com/fundlix/zh-CN/try/#income-gap-insurance
+一只沪深300 ETF 的管理费在哪看？ https://hpoenixf.com/fundlix/zh-CN/try/#csi300-etf-fees
 
 Fundlix 产品矩阵
 按手头的任务选，不用把四个都装上。Fundlix 应用默认带 Data；只想取数时，Data 也能单用。Eval 和 Suite 按需使用，不要求先安装 Fundlix。
