@@ -74,7 +74,7 @@ Without Docker, [prepare PostgreSQL](docs/local-gui.md#start), then run `npm run
 <a id="module-map"></a>
 ## What is here, and how far does it go?
 
-**Reviewed version: v2.0.2** · [Modules, source & evidence](docs/module-status.md) · [Interactive map](https://hpoenixf.com/eff-agent-article/en/open-etf-agent#module-map) · [Full matrix](docs/assets/module-map.svg) · [Six-layer article](https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md) · [Version evidence](docs/verification/README.md)
+**Reviewed version: v2.0.3** · [Modules, source & evidence](docs/module-status.md) · [Interactive map](https://hpoenixf.com/eff-agent-article/en/open-etf-agent#module-map) · [Full matrix](docs/assets/module-map.svg) · [Six-layer article](https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md) · [Version evidence](docs/verification/README.md)
 
 These six layers map the public implementation, not a completion percentage.
 <!-- module-map:end -->
@@ -85,9 +85,9 @@ These six layers map the public implementation, not a completion percentage.
 
 **Three recent GitHub releases**
 
+- **[v2.0.3](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.3) · Read Fundlix Data in Owner Web and reopen confirmed retirement examples.** [Query guide](docs/account-postgres-qualification.md#multiple-owner-data-sources)
 - **[v2.0.2](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.2) · Explicit OpenAI Owner tools and an opt-in Account installer.** [Scope and verification](docs/handoffs/v2.0.2-release-preflight.md)
 - **[v2.0.1](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.1) · Verify the Linux package before installation and its recorded identity afterward.** [Scope and verification](docs/handoffs/v2.0.1-release-preflight.md)
-- **[v2.0.0](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.0) · Compare a career break with continued retirement saving.** [Scope and verification](docs/handoffs/v2.0.0-release-preflight.md)
 
 GitHub releases cover the open-source project; hosted environments roll out separately.
 

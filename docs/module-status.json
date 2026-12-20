@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "2.0.2",
-  "reviewedSource": "daa005eb5ec796c0eb170f73b55fdd6ce45c0376",
+  "reviewedVersion": "2.0.3",
+  "reviewedSource": "65af1c1c2db0735a9cb802a601653e913ce0b06b",
   "articleSource": "https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/handoffs/v2.0.2-release-preflight.md",
+  "evidence": "docs/handoffs/v2.0.3-release-preflight.md",
   "layers": [
     {
       "id": "L1",
@@ -212,7 +212,7 @@
         "en": "Separate start and single lease",
         "zh": "独立启动；单租约"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/schedule/tasks.mts",
       "kind": "module",
       "article": {
@@ -537,7 +537,7 @@
         "en": "Terra tools; no Go fallback",
         "zh": "Terra 工具；不回退 Go"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/providers/openai-responses.mts",
       "kind": "module",
       "article": {
@@ -1112,7 +1112,7 @@
         "en": "Existing Owner PostgreSQL only",
         "zh": "仅绑定现有 Owner PostgreSQL"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/gui-host/server.mts",
       "kind": "call-site",
       "article": {
@@ -1137,7 +1137,7 @@
         "en": "No automatic Worker or migration",
         "zh": "不自动启动 Worker 或迁移"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/account/postgres-workspace.mts",
       "kind": "module",
       "article": {

@@ -8,6 +8,8 @@ import { configuredProjectPostgresUrl } from '../research-project/persistence.mt
 import { inspectResearchProject } from '../research-project/project.mts';
 import { safeDirectory } from '../storage/files.mts';
 import { fail, privateRead } from './auth-engine.mts';
+import { slots, SOURCES_PROFILE } from '../data/owner-sources.mjs';
+import { ownerDataAuthority } from '../data/owner-readonly.mjs';
 import { openPostgresBetterAuth, type PostgresAccountDatabaseOptions } from './postgres.mts';
 import {
   accountProjectBasename,
@@ -23,11 +25,18 @@ type LiveOwner = Readonly<{
   configSha256: string;
   liveConfigFile: string;
 }>;
+type OwnerData = Readonly<{
+  profile: 'fundlix-public-sofr@1' | 'fundlix-owner-sources@1';
+  environment: 'stage' | 'production';
+  projectId: string;
+  configSha256: string;
+}>;
 interface PostgresAccountSiteOptions extends PostgresAccountDatabaseOptions {
   readonly projectRoot: string;
   readonly port: number;
   readonly owners: readonly Owner[];
   readonly ownerOpenAI?: LiveOwner;
+  readonly ownerData?: OwnerData;
 }
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -37,9 +46,19 @@ function parse(value: unknown): PostgresAccountSiteOptions {
   if (
     !isObject(value) ||
     Object.keys(value).sort().join(',') !==
-      (Object.hasOwn(value, 'ownerOpenAI')
-        ? 'databaseUrlFile,origin,ownerOpenAI,owners,port,projectRoot,secretFile,storeId'
-        : 'databaseUrlFile,origin,owners,port,projectRoot,secretFile,storeId') ||
+      [
+        'databaseUrlFile',
+        'origin',
+        'owners',
+        'port',
+        'projectRoot',
+        'secretFile',
+        'storeId',
+        ...(Object.hasOwn(value, 'ownerOpenAI') ? ['ownerOpenAI'] : []),
+        ...(Object.hasOwn(value, 'ownerData') ? ['ownerData'] : [])
+      ]
+        .sort()
+        .join(',') ||
     typeof value.origin !== 'string' ||
     typeof value.projectRoot !== 'string' ||
     typeof value.secretFile !== 'string' ||
@@ -75,6 +94,32 @@ function parse(value: unknown): PostgresAccountSiteOptions {
       liveConfigFile: route.liveConfigFile
     };
   }
+  let ownerData: OwnerData | undefined;
+  if (Object.hasOwn(value, 'ownerData')) {
+    const data = value.ownerData;
+    if (
+      value.owners.length !== 1 ||
+      !ownerOpenAI ||
+      !isObject(data) ||
+      Object.keys(data).sort().join(',') !== 'configSha256,environment,profile,projectId' ||
+      (data.profile !== 'fundlix-public-sofr@1' && data.profile !== SOURCES_PROFILE) ||
+      (data.environment !== 'stage' && data.environment !== 'production') ||
+      data.environment !== ownerOpenAI.environment ||
+      typeof data.projectId !== 'string' ||
+      !uuid.test(data.projectId) ||
+      typeof data.configSha256 !== 'string' ||
+      !/^[a-f0-9]{64}$/.test(data.configSha256) ||
+      data.projectId !== value.owners[0]?.projectId ||
+      data.configSha256 !== ownerOpenAI.configSha256
+    )
+      fail('ACCOUNT_OWNER_DATA_CONFIG');
+    ownerData = {
+      profile: data.profile,
+      environment: data.environment,
+      projectId: data.projectId,
+      configSha256: data.configSha256
+    };
+  }
   const owners: Owner[] = [];
   const subjects = new Set<string>(),
     ids = new Set<string>();
@@ -102,7 +147,8 @@ function parse(value: unknown): PostgresAccountSiteOptions {
     storeId: value.storeId,
     port: value.port,
     owners,
-    ...(ownerOpenAI ? { ownerOpenAI } : {})
+    ...(ownerOpenAI ? { ownerOpenAI } : {}),
+    ...(ownerData ? { ownerData } : {})
   };
 }
 
@@ -118,7 +164,12 @@ export async function readPostgresAccountSiteConfig(
   return parse(value);
 }
 
-async function existingOwnerOpenAIMount(route: LiveOwner, projectDir: string, projectId: string) {
+async function existingOwnerOpenAIMount(
+  route: LiveOwner,
+  projectDir: string,
+  projectId: string,
+  dataRoute?: OwnerData
+) {
   const current = await inspectResearchProject({
     projectDir,
     expectedPostgresProjectId: projectId
@@ -152,7 +203,47 @@ async function existingOwnerOpenAIMount(route: LiveOwner, projectDir: string, pr
   } catch {
     fail('ACCOUNT_OWNER_OPENAI_CREDENTIAL');
   }
-  return { liveConfig, env: Object.freeze({ ETF_OPENAI_API_KEY: key }) };
+  if (
+    dataRoute &&
+    (dataRoute.projectId !== projectId ||
+      dataRoute.configSha256 !== current.configSha256 ||
+      dataRoute.environment !== route.environment)
+  )
+    fail('ACCOUNT_OWNER_DATA_PROJECT');
+  const keys: Record<string, string> = {};
+  if (dataRoute?.profile === SOURCES_PROFILE) {
+    const directory = await safeDirectory(process.env.CREDENTIALS_DIRECTORY!);
+    for (const slot of slots) {
+      try {
+        const value = (
+          await privateRead(
+            join(directory, 'fundlix-data-' + slot + '-' + route.environment + '.key'),
+            1024
+          )
+        ).replace(/\r?\n$/, '');
+        if (!value || value.trim() !== value || !/^[ -~]+$/.test(value))
+          fail('ACCOUNT_OWNER_DATA_CREDENTIAL');
+        keys[slot] = value;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT')
+          fail('ACCOUNT_OWNER_DATA_CREDENTIAL');
+      }
+    }
+  }
+  return {
+    liveConfig,
+    env: Object.freeze({ ETF_OPENAI_API_KEY: key }),
+    ...(dataRoute
+      ? {
+          ownerDataAuthority: ownerDataAuthority({
+            projectId,
+            configSha256: current.configSha256,
+            profile: dataRoute.profile,
+            keys
+          })
+        }
+      : {})
+  };
 }
 
 // The existing subject slug is still the only path. An operator additionally
@@ -183,7 +274,12 @@ export async function startPostgresAccountSite(input: PostgresAccountSiteOptions
         expectedExistingProjectId: projectId,
         origin: config.origin,
         ...(config.ownerOpenAI
-          ? await existingOwnerOpenAIMount(config.ownerOpenAI, projectDir, projectId)
+          ? await existingOwnerOpenAIMount(
+              config.ownerOpenAI,
+              projectDir,
+              projectId,
+              config.ownerData
+            )
           : { env: Object.freeze({}) }),
         processRole: 'web'
       });

@@ -1,3 +1,4 @@
+import { ownerCatalog, ownerDirectRead } from '../data/owner-readonly.mjs';
 import {
   PROFILE as PUBLIC_SOFR_PROFILE,
   publicSofrWebAuthority
@@ -241,6 +242,7 @@ type WebSubmission = {
   ownerMemoryCapture?: ConversationBinding;
   materialSelectionId?: string;
   authorization?: {
+    ownerData?: 'fundlix-public-sofr@1' | 'fundlix-owner-sources@1';
     providerApproved: true;
     dataApproved: true;
     costApproved: true;
@@ -273,6 +275,7 @@ type WorkspaceOptions = {
   expectedExistingProjectId?: string;
   origin?: string;
   liveConfig?: unknown;
+  ownerDataAuthority?: object;
   env?: NodeJS.ProcessEnv;
   fetchImpl?: typeof fetch;
   ownerWebTransport?: Parameters<typeof workConversationMessage>[0]['ownerWebTransport'];
@@ -611,6 +614,7 @@ async function openWorkspace(
     expectedExistingProjectId,
     origin: mountOrigin,
     liveConfig,
+    ownerDataAuthority,
     env = process.env,
     fetchImpl,
     ownerWebTransport,
@@ -753,6 +757,10 @@ async function openWorkspace(
   };
   const authenticatedOwnerResearch =
     authenticatedMount && freeform && demo.persistence === 'postgres@1';
+  const ownerData = ownerDataAuthority !== undefined;
+  if (ownerData && (!primaryOwner || !authenticatedOwnerResearch || processRole !== 'web'))
+    reject(403, 'GUI_OWNER_DATA_MOUNT_REQUIRED');
+  const dataSources = ownerCatalog(ownerDataAuthority, demo.projectId, demo.configSha256);
   const householdEnabled = authenticatedMount && qualifiedTables.includes('household_events');
   const feedbackEnabled = authenticatedMount && qualifiedTables.includes('answer_feedback_events');
   const savedResearch = authenticatedMount;
@@ -1341,6 +1349,7 @@ async function openWorkspace(
               apiKey: live.apiKey,
               ...(primaryOwner ? { expectedLiveConfigSha256: demo.configSha256 } : {}),
               publicSofrHost,
+              ownerDataAuthority,
               openAIKey: live.openAIKey,
               geminiFreeKey: live.geminiFreeKey,
               goHealth,
@@ -2033,6 +2042,31 @@ async function openWorkspace(
         (req.headers.origin !== origin || req.headers['sec-fetch-site'] === 'cross-site')
       )
         reject(403, 'GUI_ORIGIN_REQUIRED');
+      if (pathname === '/api/owner/data/query') {
+        if (!dataSources || !timelineScope || !authenticatedOwnerResearch) reject(404, 'NOT_FOUND');
+        if (req.method !== 'POST' || target !== pathname) reject(405, 'METHOD_NOT_ALLOWED');
+        if (requestedTimelineScope !== timelineScope)
+          reject(412, 'OWNER_TIMELINE_WORKSPACE_CHANGED');
+        const input = await inputFor(req);
+        try {
+          const result = await ownerDirectRead(
+            ownerDataAuthority,
+            {
+              projectId: demo.projectId,
+              configSha256: demo.configSha256,
+              signal: hostSignal.signal
+            },
+            input
+          );
+          return send(200, result, undefined, timelineHeaders);
+        } catch (error) {
+          if (errorCode(error) === 'OWNER_DATA_INVALID_QUERY')
+            return send(400, { error: 'OWNER_DATA_INVALID_QUERY' }, undefined, timelineHeaders);
+          if (errorCode(error) === 'OWNER_DATA_BUSY')
+            return send(429, { error: 'OWNER_DATA_BUSY' }, undefined, timelineHeaders);
+          return send(503, { error: 'OWNER_DATA_UNAVAILABLE' }, undefined, timelineHeaders);
+        }
+      }
       if (pathname === '/api/owner/planning') {
         if (!authenticatedMount || !timelineScope) reject(404, 'NOT_FOUND');
         if (req.method !== 'POST' || target !== pathname) reject(405, 'METHOD_NOT_ALLOWED');
@@ -2173,7 +2207,10 @@ async function openWorkspace(
             ...(live?.geminiFreeKey ? { geminiFreePublicFallback: true } : {}),
             ...(freeform
               ? {
+                  ...(dataSources ? { dataSources } : {}),
                   toolCatalog: ownerToolCatalog({
+                    ownerData,
+                    multiSource: !!dataSources,
                     connectivity,
                     chartAvailable,
                     chartAuto: chartAuto || agentChart,
@@ -2777,6 +2814,13 @@ async function openWorkspace(
             ...(live
               ? {
                   authorization: {
+                    ...(ownerData && !attachment && !input.approveGeminiPublic
+                      ? {
+                          ownerData: dataSources
+                            ? ('fundlix-owner-sources@1' as const)
+                            : ('fundlix-public-sofr@1' as const)
+                        }
+                      : {}),
                     providerApproved: true,
                     dataApproved: true,
                     costApproved: true,
