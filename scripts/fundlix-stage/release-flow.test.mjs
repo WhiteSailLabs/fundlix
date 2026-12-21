@@ -1,4 +1,18 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { runRelease } from './release-flow.mjs';
 
@@ -92,4 +106,161 @@ test('a non-publication hook cannot manufacture the terminal publish state', asy
   assert.equal(out.phase, 'prepare');
   assert.equal(out.code, 'INVALID_HOOK_OUTPUT');
   assert.deepEqual(seen, []);
+});
+
+const controllerScript = fileURLToPath(new URL('./release-flow.mjs', import.meta.url));
+const privateLabel = 'private-not-for-stdout';
+
+function controllerFixture(t) {
+  const dir = mkdtempSync(join(realpathSync(tmpdir()), 'managed-controller-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const phaseNames = ['prepare', 'stage', 'publish'];
+  const marker = join(dir, 'unexpected-execution');
+  const conf = join(dir, privateLabel + '.json');
+  const hooks = Object.fromEntries(
+    phaseNames.map((phase) => {
+      const path = join(dir, privateLabel + '-' + phase);
+      writeFileSync(
+        path,
+        `#!/bin/sh
+printf '%s' '${phase}' >> '${marker}'
+`,
+        { mode: 0o700 }
+      );
+      return [phase, { path, timeoutSeconds: 12 }];
+    })
+  );
+  const write = (value = hooks) =>
+    writeFileSync(conf, typeof value === 'string' ? value : JSON.stringify(value), { mode: 0o600 });
+  const invoke = (version, file = conf, flags = ['--preflight-only']) => {
+    const env = { ...process.env };
+    if (file === null) delete env.FUNDLIX_RELEASE_EXECUTOR_CONFIG;
+    else env.FUNDLIX_RELEASE_EXECUTOR_CONFIG = file;
+    const r = spawnSync(process.execPath, [controllerScript, version, ...flags], {
+      env,
+      encoding: 'utf8'
+    });
+    assert.equal(r.error, undefined);
+    assert.equal(r.signal, null);
+    assert.equal(r.stderr, '');
+    assert.equal(existsSync(marker), false, 'preflight must not spawn any phase hook');
+    assert(!r.stdout.includes(privateLabel), 'never disclose configured path or private data');
+    assert(!r.stdout.includes(dir), 'never disclose resolved path');
+    const x = JSON.parse(r.stdout.trim());
+    assert.deepEqual(Object.keys(x).sort(), ['code', 'next', 'phase', 'time']);
+    return { code: x.code, phase: x.phase, status: r.status };
+  };
+  return { dir, conf, hooks, write, invoke };
+}
+
+test('controller-only preflight finds all hooks without executing them for different versions', (t) => {
+  const x = controllerFixture(t);
+  x.write();
+  for (const v of ['4.9.2', '50.16.0']) {
+    assert.deepEqual(x.invoke(v), {
+      code: 'MANAGED_EXECUTOR_CONFIG_READY',
+      phase: 'prepare',
+      status: 0
+    });
+  }
+  assert.equal(x.invoke('../malformed').code, 'INVALID_VERSION');
+  assert.equal(x.invoke('4.9.2', x.conf, ['--preflight-only', '--extra']).code, 'INVALID_VERSION');
+});
+
+test('controller preflight separates unset, missing, noncanonical, unsafe and malformed config', (t) => {
+  const x = controllerFixture(t);
+  assert.equal(x.invoke('4.9.2', null).code, 'MANAGED_EXECUTOR_CONFIG_NOT_SET');
+  assert.equal(x.invoke('4.9.2').code, 'MANAGED_EXECUTOR_CONFIG_MISSING');
+  assert.equal(x.invoke('4.9.2', './private').code, 'MANAGED_EXECUTOR_CONFIG_NONCANONICAL');
+  x.write();
+  const alias = join(x.dir, 'controller-alias');
+  symlinkSync(x.conf, alias);
+  assert.equal(x.invoke('4.9.2', alias).code, 'MANAGED_EXECUTOR_CONFIG_NONCANONICAL');
+  const directory = join(x.dir, 'not-config');
+  mkdirSync(directory, { mode: 0o700 });
+  assert.equal(x.invoke('4.9.2', directory).code, 'MANAGED_EXECUTOR_CONFIG_UNSAFE');
+  chmodSync(x.conf, 0o644);
+  assert.equal(x.invoke('4.9.2').code, 'MANAGED_EXECUTOR_CONFIG_UNSAFE');
+  chmodSync(x.conf, 0o600);
+  x.write(' '.repeat(32769));
+  assert.equal(x.invoke('4.9.2').code, 'MANAGED_EXECUTOR_CONFIG_UNSAFE');
+  if (typeof process.geteuid === 'function' && process.geteuid() !== 0) {
+    x.write();
+    chmodSync(x.conf, 0o000);
+    assert.equal(x.invoke('4.9.2').code, 'MANAGED_EXECUTOR_CONFIG_UNREADABLE');
+    chmodSync(x.conf, 0o600);
+  }
+  for (const invalid of [privateLabel + '{', 'null', '[]']) {
+    x.write(invalid);
+    const result = x.invoke('4.9.2');
+    assert.equal(result.code, 'MANAGED_EXECUTOR_CONFIG_MALFORMED');
+    assert.equal(result.status, 2);
+  }
+  assert.equal(x.invoke('4.9.2', x.conf, []).code, 'MANAGED_EXECUTOR_CONFIG_UNAVAILABLE');
+});
+
+test('controller preflight identifies the first invalid phase without invoking earlier valid hooks', (t) => {
+  const x = controllerFixture(t);
+  for (const phase of ['prepare', 'stage', 'publish']) {
+    for (const invalid of [
+      { ...x.hooks[phase], timeoutSeconds: 0 },
+      { ...x.hooks[phase], path: join(x.dir, 'missing', privateLabel) },
+      null
+    ]) {
+      x.write({ ...x.hooks, [phase]: invalid });
+      assert.deepEqual(x.invoke('4.9.2'), {
+        code: 'MANAGED_EXECUTOR_HOOK_INVALID',
+        phase,
+        status: 2
+      });
+    }
+  }
+  x.write();
+  chmodSync(x.hooks.publish.path, 0o600);
+  assert.equal(x.invoke('4.9.2').phase, 'publish');
+  assert.equal(x.invoke('4.9.2').code, 'MANAGED_EXECUTOR_HOOK_INVALID');
+  chmodSync(x.hooks.publish.path, 0o722);
+  assert.equal(x.invoke('4.9.2').code, 'MANAGED_EXECUTOR_HOOK_INVALID');
+});
+
+test('normal CLI uses the existing qualification decision before starting publisher', (t) => {
+  const x = controllerFixture(t);
+  const prepare = {
+    code: 'CANDIDATE_READY',
+    version: '4.9.2',
+    candidate: commit,
+    planSha256: plan
+  };
+  const stageBase = { ...stage, version: '4.9.2' };
+  const publish = { code: 'PUBLISHED_VERIFIED', version: '4.9.2', candidate: commit };
+  const publishMarker = join(x.dir, 'published');
+  const rewriteHook = (phase, contents, writeMarker = '') =>
+    writeFileSync(
+      x.hooks[phase].path,
+      `#!/bin/sh
+${writeMarker}
+printf '%s\\n' '${JSON.stringify(contents)}'
+`
+    );
+  const normal = () =>
+    spawnSync(process.execPath, [controllerScript, '4.9.2'], {
+      env: { ...process.env, FUNDLIX_RELEASE_EXECUTOR_CONFIG: x.conf },
+      encoding: 'utf8'
+    });
+  x.write();
+  rewriteHook('prepare', prepare);
+  rewriteHook('stage', { ...stageBase, releaseEligible: false });
+  rewriteHook('publish', publish, `touch '${publishMarker}'`);
+  const blocked = normal();
+  assert.equal(blocked.status, 2);
+  assert.equal(
+    JSON.parse(blocked.stdout.trim().split('\n').at(-1)).code,
+    'STAGE_QUALIFICATION_NOT_MET'
+  );
+  assert.equal(existsSync(publishMarker), false);
+  rewriteHook('stage', stageBase);
+  const passed = normal();
+  assert.equal(passed.status, 0);
+  assert.equal(JSON.parse(passed.stdout.trim().split('\n').at(-1)).code, 'PUBLISHED_VERIFIED');
+  assert.equal(existsSync(publishMarker), true);
 });
