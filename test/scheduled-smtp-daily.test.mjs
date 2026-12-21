@@ -332,7 +332,11 @@ async function fullReportRelay(t) {
           assert.equal(Buffer.from(line.split(' ')[2], 'base64').toString(), '\0fixture\0fixture');
           socket.write('235 OK\r\n');
         } else if (/^rcpt to:/i.test(line)) {
-          recipients.push(line);
+          // smtplib versions differ in command casing and the trailing
+          // separator for empty ESMTP options. Preserve mailbox bytes exactly.
+          const rcpt = /^rcpt to:<([^<>\s]+)>[ \t]*$/i.exec(line);
+          assert.ok(rcpt, 'Expected one SMTP forward path without parameters');
+          recipients.push(rcpt[1]);
           socket.write('250 OK\r\n');
         } else if (/^mail from:/i.test(line)) socket.write('250 OK\r\n');
         else if (/^data$/i.test(line)) {
@@ -800,7 +804,7 @@ test(
       const mail = readMIME(captured[i]);
       assert.ok(mail[0].startsWith(edition + ' · 2026-11-23 ' + slot));
       assert.equal(mail[1], relayEnv.ETF_SCHEDULED_SMTP_VERIFIED_TO);
-      assert.deepEqual(envelopes[i], ['rcpt to:<' + relayEnv.ETF_SCHEDULED_SMTP_VERIFIED_TO + '>']);
+      assert.deepEqual(envelopes[i], [relayEnv.ETF_SCHEDULED_SMTP_VERIFIED_TO]);
       assert.equal(mail[3].replace(/\r\n/g, '\n').trimEnd(), report.body.text);
       const accepted = await receipt(projectDir, ids[i], row.date);
       assert.equal(accepted.attempts, 1);
