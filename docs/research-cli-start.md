@@ -2,6 +2,8 @@
 
 ## 快速开始
 
+**Your own PDF / 自己的 PDF：** [Inspect one local file before live submission / 先离线核对一份文件](#first-pdf).
+
 **离线试用，不用 Key：** `npm run agent -- --case document-compare` 运行内置案例。旧的演示 `--live` 仍然拒绝真实请求。
 
 **发一个真实问题：** 先用已获授权的 OpenAI 账户，通过现有环境配置或密钥管理器提供 `ETF_OPENAI_API_KEY`。不要把 Key 贴进题目、命令参数、配置或 Git。请选择当前 API Project 有权访问的模型。公开示例固定为 [GPT-5.4 mini 的 Responses 快照](https://developers.openai.com/api/docs/models/gpt-5.4-mini)；公开文档不保证你的 Key 有权限。如果使用 PostgreSQL，请沿用[已有配置](hosted-project-postgres.md)。
@@ -34,6 +36,41 @@ Astra 使用官方模型 ID，不声称锁定不可变快照；使用 `fixtures/
 `npm run agent -- --case document-compare` uses a fixture and needs no key. The commands above use one explicit [GPT-5.4 mini Responses snapshot](https://developers.openai.com/api/docs/models/gpt-5.4-mini) on a new text-only Project. Use the exact model from the table; choose it only if the same provider project/key can access it. The existing Terra profile is unchanged. Use your own authorized `ETF_OPENAI_API_KEY` through the environment or a secret manager, not in a question, argument, configuration file or Git. The three flags explicitly authorize the provider, the question data and one bounded request. A failed or ambiguous request never falls back to a fixture. Inspect or reopen the same Run instead of submitting it again. The existing explicit `run submit` / `run work` workflow is unchanged.
 
 **Using the prebuilt Linux archive:** Run `npm run research -- --help` from the extracted directory. For the bundled configuration above, use `dist/fixtures/research-cli-live-public-model.json`. To run a cash-floor calculation from your own input file, use `npm run wealth:cashfloor -- --input FILE --json`. It needs no model or database.
+
+<a id="first-pdf"></a>
+### First PDF without a key / 首份 PDF 先不发请求
+
+Start with a single trusted **text-layer PDF**. This rehearsal selects one local file, freezes what was selected and queues a task without sending anything. It does not generate a report or verify any real fund. Use the [v2.0.4 Linux x64 release archive](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.4), verify its published SHA-256, and run the commands below from the extracted archive root with Node.js 26.15.1. This is the full release archive’s Research CLI, not the npm `fundlix demo` or the text-only `run ask` above. No PostgreSQL or Docker is needed for this path.
+
+先选一份可信、带文字层的 PDF。这次只选定本地文件、冻结清单并登记任务，不发题、不生成报告，也不核验真实基金。下载并按发布页给出的 SHA-256 校验上面链接的 v2.0.4 Linux x64 归档，用 Node.js 26.15.1 在解包根目录执行；这不是 npm 包的 `fundlix demo`，也不是上面的纯文本 `run ask`。此路径不用 PostgreSQL 或 Docker。
+
+Use a fresh `first-pdf` directory. The copied Orion document is synthetic. To inspect your own trusted document locally, replace the source of the `cp` command with its explicit path (keep the same destination); do not point the file list at a folder, glob or URL. / 用一个新的 `first-pdf` 目录。Orion 是合成样例；按自己的材料演练时，只把 `cp` 的来源换成可信文件的明确路径，保留目标路径。不传文件夹、通配符或网址。
+
+```sh
+(
+  set -eu
+  mkdir first-pdf
+  cp dist/fixtures/financial-report/orion-fy2025.pdf first-pdf/source.pdf
+  printf '%s\n' '["first-pdf/source.pdf"]' > first-pdf/files.json
+  printf '%s\n' 'What is disclosed? Cite the physical PDF page. If undisclosed, say so.' > first-pdf/question.txt
+  cat > first-pdf/config.json <<'JSON'
+{"schemaVersion":"research-project@1","gateway":{"mode":"fixture","provider":"fixture","protocol":"fixture@1","model":"offline"},"capabilities":["report","pdf"],"limits":{"maxRounds":20,"maxTools":32,"timeoutMs":300000,"model":24,"tool":40}}
+JSON
+  cli() { node dist/src/research-cli.mjs "$@"; }
+  cli project init --project first-pdf/project --config first-pdf/config.json
+  cli source import --project first-pdf/project --files first-pdf/files.json > first-pdf/import.json
+  manifest=$(node -p 'require("./first-pdf/import.json").manifestSha256')
+  cli source list --project first-pdf/project --manifest "$manifest"
+  cli run submit --project first-pdf/project --run pdf-dry --question first-pdf/question.txt --manifest "$manifest"
+  cli run inspect --project first-pdf/project --run pdf-dry
+)
+```
+
+The list must show exactly one `pdf` and its `originalSha256`. The manifest hash identifies the frozen selection, not the issuer. `run inspect` should show the same `sourceManifestSha256` and `rootUsage.model: 0`; `ready` is not answered. A second PDF is rejected (`PROJECT_SOURCE_LIMIT_PDFS`). Running `work` on this offline project refuses (`CLI_LIVE_WORK_REQUIRED`); attempting to read a report now returns `PROJECT_REPORT_NOT_READY`. / 清单应只列出一份 PDF 和原文件摘要；清单摘要绑定所选文件，不验证发行方身份。检查 Run 上的 `sourceManifestSha256` 一致、模型用量为 0；`ready` 不是已作答。两份 PDF 会被拒绝；演练项目不能 `work`，此时也没有可读报告。
+
+**Real research is a separate decision / 真实研究要另行确认。** Use a new project with the [authorized provider configuration](research-project.md#run-with-an-authorized-real-provider), capability `pdf`, and a fresh manifest imported into that project. Check the exact question and file, provider/model, execution limits and provider pricing before granting the three approvals. The execution limits do not cap a currency amount. Use the documented `run submit` then `run work` route; `run ask` above does not attach files. After publication, `run report` or the loopback `report serve` reads the same Run, without asking the model again. If a request may already have gone out, inspect the original Run; do not create a new ID to retry.
+
+新建获授权的真实项目，启用 `pdf` 并在新项目重建文件清单。确认题目、所选文件、模型和提供方、执行次数及计费后，再显式批准并按文档使用 `run submit`、`run work`。次数不是金额上限；上面的 `run ask` 不带文件。报告发布后，用同一 Run 的 `run report` 或本地 `report serve` 回查，不再发模型。无法确认请求是否已发出时，先查原 Run，不换 ID 重试。扫描件应使用[单页图像流程](selected-pdf-page.md)，不属于本例。
 
 ### 原答发布后自动交给 Fundlix Eval（可选）
 
