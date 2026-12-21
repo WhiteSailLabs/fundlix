@@ -29,6 +29,23 @@ const mailbox = (v: unknown): v is string =>
 const scalar = (v: unknown, n: number): v is string =>
   typeof v === 'string' && v.length > 0 && v.length <= n && !/[\x00-\x20\x7f]/.test(v);
 
+// Deterministic recipient identity shared by the consent-only Web mount and
+// the separately configured Worker. This validates metadata, not delivery.
+export function scheduledSmtpRecipient(target: unknown, revision: unknown) {
+  if (!mailbox(target) || !scalar(revision, 120) || !/^[A-Za-z0-9][A-Za-z0-9_.:-]*$/.test(revision))
+    fail();
+  return Object.freeze({
+    address: target,
+    version:
+      'smtp-owner-' +
+      createHash('sha256')
+        .update(JSON.stringify([target, revision]))
+        .digest('hex'),
+    enabled: true,
+    verified: true
+  });
+}
+
 // Only the service operator supplies env/options. The browser cannot configure
 // a relay host, submit SMTP credentials, or choose a recipient.
 export function prepareScheduledSmtp(
@@ -66,9 +83,6 @@ export function prepareScheduledSmtp(
     !/^[1-9]\d{0,4}$/.test(port) ||
     Number(port) > 65535 ||
     !mailbox(sender) ||
-    !mailbox(target) ||
-    !scalar(version, 120) ||
-    !/^[A-Za-z0-9][A-Za-z0-9_.:-]*$/.test(version) ||
     !scalar(user, 320) ||
     typeof credentials !== 'string' ||
     !credentials.length ||
@@ -79,6 +93,7 @@ export function prepareScheduledSmtp(
     (testCaFile !== undefined && (typeof testCaFile !== 'string' || !isAbsolute(testCaFile)))
   )
     fail();
+  const destination = scheduledSmtpRecipient(target, version);
   const childEnv = {
     SMTP_HOST: host,
     SMTP_TLS: tls,
@@ -89,25 +104,12 @@ export function prepareScheduledSmtp(
     SMTP_PROFILE: profile,
     ...(testCaFile ? { SMTP_TEST_CA: testCaFile } : {})
   };
-  // Bind actual recipient and declared verifier revision. If the operator edits
-  // the address but forgets to bump the revision, prior watches still cannot send.
-  const recipientVersion =
-    'smtp-owner-' +
-    createHash('sha256')
-      .update(JSON.stringify([target, version]))
-      .digest('hex');
-  const destination = Object.freeze({
-    address: target,
-    version: recipientVersion,
-    enabled: true,
-    verified: true
-  });
   return Object.freeze({
     // Values including recipient and credentials are never returned by JSON.
     resolveDestination: () => destination,
     async transport(payload: MailPayload): Promise<TransportOutcome> {
       if (
-        payload?.to !== target ||
+        payload?.to !== destination.address ||
         typeof payload.subject !== 'string' ||
         typeof payload.text !== 'string' ||
         (payload.html !== undefined && typeof payload.html !== 'string') ||

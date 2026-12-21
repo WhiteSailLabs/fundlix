@@ -407,6 +407,85 @@ async function exerciseHostedOpenAI({ admin, at, getRuntimeOptions, users, subje
   } finally {
     await app.close();
   }
+
+  // Production-shaped Owner Web accepts a current Watch consent with no
+  // relay material. The existing Worker is deliberately absent in this test.
+  await writeFile(alternate, 'synthetic-no-paid-or-remote-request\n', { mode: 0o600, flag: 'wx' });
+  const { ownerData: _data, ...production } = config;
+  await writeFile(
+    launchPath,
+    JSON.stringify({
+      ...production,
+      ownerOpenAI: { ...production.ownerOpenAI, environment: 'production' }
+    }),
+    { mode: 0o600 }
+  );
+  const productionEnv = {
+    ...env,
+    FUNDLIX_OWNER_ENVIRONMENT: 'production',
+    ETF_OWNER_WATCH_MAIL_CONSENT_ENABLED: '1',
+    ETF_SCHEDULED_SMTP_VERIFIED_TO: 'owner-watch@example.test',
+    ETF_SCHEDULED_SMTP_VERIFIED_TO_VERSION: 'watch-v1'
+  };
+  const openConsent = (settings) =>
+    launch(launchPath, {
+      mode: 'postgres-owner-openai',
+      entry,
+      env: settings
+    });
+  const api = '/api/daily-watch';
+  const next = {
+    question: 'Synthetic future evening watch',
+    localTime: '20:00',
+    enabled: false,
+    emailEnabled: true
+  };
+  // Same production-shaped input and unchanged owner/transport, first with
+  // the legacy (default-off) Web mount, then with the explicit consent binding.
+  app = await openConsent({ ...productionEnv, ETF_OWNER_WATCH_MAIL_CONSENT_ENABLED: '0' });
+  let owner, saved;
+  try {
+    owner = await signIn(app, users[0]);
+    const legacy = await call(app, api, { cookie: owner });
+    assert.equal(legacy.status, 200);
+    assert.equal(legacy.data.emailAvailable, false);
+    assert.equal(legacy.data.emailConsentToken, undefined);
+    assert.equal((await call(app, api, { cookie: owner, body: next })).status, 400);
+  } finally {
+    await app.close();
+  }
+  app = await openConsent(productionEnv);
+  try {
+    const initial = await call(app, api, { cookie: owner });
+    assert.equal(initial.status, 200);
+    assert.equal(initial.data.autorun, false);
+    assert.equal(initial.data.emailAvailable, true);
+    assert.equal(initial.data.emailPreview, 'o***@example.test');
+    assert.match(initial.data.emailConsentToken, /^[a-f0-9-]{36}$/);
+    assert.doesNotMatch(initial.text, /owner-watch@|watch-v1|synthetic-no-paid/);
+    assert.equal((await call(app, api, { cookie: owner, body: next })).status, 409);
+    const created = await call(app, api, {
+      cookie: owner,
+      body: { ...next, emailConsentToken: initial.data.emailConsentToken }
+    });
+    assert.equal(created.status, 201, created.text);
+    saved = created.data.id;
+    const read = (await call(app, api, { cookie: owner })).data;
+    assert.equal(read.items.find((row) => row.id === saved).emailConfirmed, true);
+    assert.deepEqual(read.items.find((row) => row.id === saved).history, []);
+  } finally {
+    await app.close();
+  }
+  app = await openConsent({ ...productionEnv, ETF_SCHEDULED_SMTP_VERIFIED_TO_VERSION: 'watch-v2' });
+  try {
+    const row = (await call(app, api, { cookie: owner })).data.items.find(
+      (row) => row.id === saved
+    );
+    assert.equal(row.emailConfirmed, false);
+    assert.deepEqual(row.history, []);
+  } finally {
+    await app.close();
+  }
 }
 
 export async function exercisePostgresAccountProduct({
