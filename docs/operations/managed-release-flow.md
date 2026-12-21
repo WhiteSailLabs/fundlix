@@ -38,3 +38,9 @@ candidate and Stage Project before attempting any Run.
 Each phase emits a redacted diagnostic with stage, time, duration and stable reason. While one executor owns a release, duplicate entrants read or wait. Never move a published tag and never send a second request for a possibly submitted Run. Recover grading from the same saved original. Clean up only regenerable downloads and fixtures when the workflow ends; preserve the dispatch record, observations and original results.
 
 The offline test command uses Python with the established cryptography library and Node. It simulates different versions, different question content, concurrent callers, late originals, unauthorized transitions and remote publication loss. Results from those tests must never feed the live publisher. Adding this source does not by itself register a Stage or GitHub worker or grant permissions.
+
+## From the stable archive to production / 正式包上线
+
+The controller ends at publication. Follow the [production rollout](../release-workflow.md#production-server-rollout-after-a-stable-release) after the stable archive passes Stage. One owner Issue triggers a fresh production check and an automatic handoff. Inspect the three operations under the same Issue before reporting the result.
+
+正式包通过预发验收后，所有者在受管私仓新建一条空正文、无标签的 `/production vX.Y.Z` Issue。工作流自动执行发布检查、生产预检和交接，不再单独放行。核对实际运行的双角色、包摘要、唯一租约和入口。独立预检只用于诊断，结果不明时只追查原请求。
