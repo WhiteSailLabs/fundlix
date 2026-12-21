@@ -75,7 +75,7 @@ export function welcome(lang, c, inner, prefix, repository, link) {
     <h1>${headline.slice(0,split).trimEnd()} <em>${headline.slice(split).trimStart()}</em></h1>
     <p>${description}</p>
     <div class="actions">${link('#investing-questions', t('立即体验','Try a scenario') + ' →','button primary')}
-      ${link(repository, 'GitHub ↗','button')}</div>
+      ${link(inner(2) + '#proof', t('IVV 费率 0.03%？核对三题','IVV at 0.03%? Check three cases') + ' →','button')}</div>
     <small>${t('直接体验合成案例，无需登录或上传持仓。','Explore synthetic examples without an account or personal data.')}</small></div>
     ${report(lang, {src:prefix + 'assets/xiaoling.png', alt:c.mascot}, inner(2))}
     </div></div>`;

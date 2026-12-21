@@ -1,3 +1,4 @@
+import { proof } from './proof.mjs';
 import { titleBreak, welcome, scenarios, ecosystem, directory, experiment, casebook } from './showcase.mjs';
 import assert from 'node:assert/strict';
 import { retirementExample } from './retirement.mjs';
@@ -549,6 +550,7 @@ function pageContent(lang, i) {
     return [
       intro(c, i),
       links +
+        proof(lang) +
         browserTrials(lang) +
         ivvExample(lang) +
         retirementExample(lang, local(lang, i, isZh ? 'en' : 'zh', i)) +

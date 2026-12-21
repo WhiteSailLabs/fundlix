@@ -328,3 +328,20 @@ thead th{font-size:.88rem}
   .nav button{display:none}
   .nav [popover]{display:contents}
 }
+
+/* Fragment links preserve the selected question without client scripts. */
+.proof-box{position:relative;padding:clamp(16px,3vw,36px);border:1px solid var(--line);border-radius:20px;background:var(--sky)}
+.proof-box>span{position:absolute;inset:0 auto auto 0}
+.proof-box nav{display:flex;gap:6px;flex-wrap:wrap;margin:16px 0 24px}
+.proof-box nav a{padding:8px 12px;font-size:14px;border-radius:10px;background:white;color:var(--leaf);font-weight:650}
+.proof-panel{display:none}
+.proof-box:not(:has(>span:target)) .proof-proof,#proof:target~.proof-proof,#weights:target~.proof-weights,#partial:target~.proof-partial,#receipt:target~.proof-receipt{display:block}
+.proof-box:not(:has(>span:target)) nav a:first-child,#proof:target~nav a:first-child,#weights:target~nav a:nth-child(2),#partial:target~nav a:nth-child(2),#receipt:target~nav a:last-child{background:var(--dark);color:white}
+.proof-pair{display:grid;grid-template-columns:2fr 3fr;gap:12px;margin:16px 0}
+.proof-pair>div{padding:20px;background:white;border-radius:14px}
+.proof-pair>div+div{background:var(--dark);color:white}
+.proof-pair strong{display:block;font-size:clamp(26px,4vw,42px);line-height:1.25;margin:8px 0;color:var(--mint)}
+.proof-pair p{color:inherit;margin:6px 0}
+.proof-panel a,.proof-panel summary{color:var(--leaf);cursor:pointer;text-decoration:underline;text-underline-offset:4px}
+.proof-panel code{overflow-wrap:anywhere;white-space:normal}
+@media(max-width:660px){.proof-pair{grid-template-columns:1fr}.proof-pair>div{padding:14px}.proof-box nav a{padding:8px;font-size:13px}}

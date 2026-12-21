@@ -265,6 +265,13 @@ for (const [home, trial, readme] of [
 ]) {
   const homeHtml = docs.get(home);
   const trialHtml = docs.get(trial);
+  assert.ok(homeHtml.includes(trial + "#proof"));
+  for (const id of ["proof", "weights", "partial", "receipt"]) {
+    assert.ok(trialHtml.includes('id="' + id + '"'));
+    assert.ok(trialHtml.includes('class="proof-panel proof-' + id + '"'));
+  }
+  const partial = trialHtml.split('class="proof-panel proof-partial"')[1].split("</article>")[0];
+  assert.ok(!partial.includes("80%") && partial.includes("20 − 10 = 10"));
   assert.ok(homeHtml.includes('href="#investing-questions" class="button primary"'));
   assert.ok(homeHtml.includes(trial + '#' + trialRoute));
   for (const label of ['+20%', '−10%', '−20%', '¥240,000', '¥276,000', '¥14,000'])
