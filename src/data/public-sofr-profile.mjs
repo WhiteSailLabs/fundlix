@@ -1,3 +1,11 @@
+// @ts-check
+/**
+ * @typedef {typeof import('@fundlix/data').readSofr} ReadSofr
+ * @typedef {NonNullable<Parameters<ReadSofr>[1]>['fetchImpl']} SofrFetch
+ * @typedef {{signal: AbortSignal, fetchImpl?: SofrFetch}} WebAuthority
+ * @typedef {{runId: string, callId: string, tool: typeof TOOL, source: string, requestedOn: string, observedOn: string|null, status: string, unit: 'percent', value: string|null, retrievedAt: string|null}} SofrEvidence
+ * @typedef {{status: string, runId: string, rootId: string, rootUsage?: {model?: number, tool?: number}, snapshot?: {messages: readonly import('../session/contracts.mts').Message[]}|null}} RecordedRun
+ */
 // Host-selected, read-only profile. The model can select a date, not a URL, secret or dataset.
 import { isDeepStrictEqual } from 'node:util';
 import { createHash } from 'node:crypto';
@@ -14,15 +22,18 @@ const toolSpec = Object.freeze({
     additionalProperties: false
   }
 });
+/** @param {string} code @returns {never} */
 const fail = (code) => {
   throw Object.assign(new Error(code), { code });
 };
+/** @param {unknown} v @returns {v is string} */
 export const isSofrDate = (v) =>
   typeof v === 'string' &&
   /^\d{4}-\d\d-\d\d$/.test(v) &&
   Number.isFinite(Date.parse(v)) &&
   new Date(v).toISOString().slice(0, 10) === v;
 export const publicSofrToolSpec = () => structuredClone(toolSpec);
+/** @param {string} on */
 export const expectedSofrSource = (on) =>
   'https://markets.newyorkfed.org/api/rates/secured/sofr/search.json?startDate=' +
   on +
@@ -35,19 +46,25 @@ export const scopedProfile = Object.freeze({
   model: 'gpt-6.3-astra',
   datasetReads: 1
 });
+/** @param {unknown} value */
 export function validatePublicDataProfile(value) {
   if (!isDeepStrictEqual(value, scopedProfile)) fail('PUBLIC_DATA_PROFILE_INVALID');
 }
 // Never construct a connection on import, discovery or an absent grant.
+/** @type {WeakMap<object, WebAuthority>} */
 const hosts = new WeakMap();
+/** @param {WebAuthority} host */
 export function publicSofrWebAuthority({ signal, fetchImpl }) {
   const host = Object.freeze({});
   hosts.set(host, { signal, fetchImpl });
   return host;
 }
-export const getPublicSofrWebAuthority = (host) => hosts.get(host);
+/** @param {object|undefined} host */
+export const getPublicSofrWebAuthority = (host) => host && hosts.get(host);
 const members = new WeakSet();
+/** @param {object} run */
 export const isPublicSofrRun = (run) => members.has(run);
+/** @param {{profile: unknown, runId: unknown, requestedOn: unknown, authorized: () => boolean, fetchImpl?: SofrFetch}} options */
 export function openPublicSofrRun({ profile, runId, requestedOn, authorized, fetchImpl }) {
   validatePublicDataProfile(profile);
   if (
@@ -58,13 +75,15 @@ export function openPublicSofrRun({ profile, runId, requestedOn, authorized, fet
     !isSofrDate(requestedOn)
   )
     fail('PUBLIC_DATA_SCOPE_INVALID');
-  let used = false,
-    observed = null;
+  let used = false;
+  /** @type {SofrEvidence|null} */
+  let observed = null;
   const run = Object.freeze({
     runId,
     requestedOn,
     current: () => authorized() === true,
     spec: publicSofrToolSpec(),
+    /** @param {import('../providers/contracts.mts').GatewayInput} input */
     phase(input) {
       if (authorized() !== true) fail('PUBLIC_DATA_ACCESS_REVOKED');
       if (
@@ -83,8 +102,8 @@ export function openPublicSofrRun({ profile, runId, requestedOn, authorized, fet
         !observed
       )
         fail('PUBLIC_DATA_TURN_INVALID');
-      const [reply, result] = input.messages.slice(first),
-        call = reply.calls?.[0];
+      const [reply, result] = input.messages.slice(first);
+      const call = 'calls' in reply ? reply.calls?.[0] : undefined;
       if (
         reply.role !== 'assistant' ||
         !Array.isArray(reply.calls) ||
@@ -102,6 +121,7 @@ export function openPublicSofrRun({ profile, runId, requestedOn, authorized, fet
         fail('PUBLIC_DATA_EVIDENCE_MISMATCH');
       return 2;
     },
+    /** @param {import('../providers/contracts.mts').ToolCall} call @param {{signal?: AbortSignal}} [options] */
     async execute(call, { signal } = {}) {
       if (authorized() !== true) fail('PUBLIC_DATA_ACCESS_REVOKED');
       if (
@@ -125,6 +145,7 @@ export function openPublicSofrRun({ profile, runId, requestedOn, authorized, fet
       )
         fail('PUBLIC_DATA_SOURCE_MISMATCH');
       // Carry unavailable/missing without synthesizing zero or a previous day.
+      /** @type {SofrEvidence} */
       const evidence = {
         runId,
         callId: call.id,
@@ -140,6 +161,7 @@ export function openPublicSofrRun({ profile, runId, requestedOn, authorized, fet
       observed = structuredClone(evidence);
       return structuredClone(evidence);
     },
+    /** @param {unknown} originalToolOutput */
     verify(originalToolOutput) {
       if (authorized() !== true) fail('PUBLIC_DATA_ACCESS_REVOKED');
       if (!observed || !isDeepStrictEqual(observed, originalToolOutput))
@@ -156,6 +178,7 @@ export function openPublicSofrRun({ profile, runId, requestedOn, authorized, fet
 
 // This is read-only projection of the checkpoint and original publication binding.
 // It never opens a vendor, repeats a tool, or upgrades an unavailable value.
+/** @param {RecordedRun|null|undefined} run @param {unknown} requestedOn */
 export function readPublicSofrEvidence(run, requestedOn) {
   if (
     !isSofrDate(requestedOn) ||
@@ -173,7 +196,7 @@ export function readPublicSofrEvidence(run, requestedOn) {
   const v = result?.value;
   if (
     toolTurns.length !== 1 ||
-    result.status !== 'succeeded' ||
+    result?.status !== 'succeeded' ||
     result.dispatched !== true ||
     call?.length !== 1 ||
     call[0]?.id !== result.callId ||
@@ -188,7 +211,7 @@ export function readPublicSofrEvidence(run, requestedOn) {
     v.unit !== 'percent' ||
     typeof v.status !== 'string' ||
     (['available', 'missing'].includes(v.status)
-      ? !Number.isFinite(Date.parse(v.retrievedAt))
+      ? !Number.isFinite(Date.parse(/** @type {string} */ (v.retrievedAt)))
       : v.retrievedAt !== null) ||
     (v.status === 'available'
       ? v.observedOn !== requestedOn ||

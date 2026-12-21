@@ -8,8 +8,6 @@ test('new data modules are strictly typed; the legacy inventory may only shrink'
     'discovery.mjs',
     'owner-readonly.mjs',
     'owner-sources.mjs',
-    'public-sofr-profile.mjs',
-    'report.mjs',
     'research.mjs',
     'session.mjs'
   ]);
