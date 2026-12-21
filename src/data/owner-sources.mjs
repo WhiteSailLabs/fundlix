@@ -1,3 +1,13 @@
+// @ts-check
+import {
+  invalid,
+  queryFields,
+  textField,
+  holdingAsset,
+  usSymbols,
+  usSymbol
+} from './source-fields.mts';
+/** @typedef {{ keys: Readonly<Record<string,string>>; fetchImpl?: typeof fetch; secBusy?: boolean; secAfter?: number }} ReaderState */
 // Authorized data feeds only. Never accept a transport, credential, provider URL,
 // executable or free-form parameter map from a browser or a model.
 import { isSofrDate as day } from './public-sofr-profile.mjs';
@@ -15,8 +25,9 @@ export const slots = Object.freeze([
   'alpaca-secret',
   'hithink'
 ]);
-const us = 'IBM / SPY / IVV / VOO / QQQ';
+const us = usSymbols.join(' / ');
 const exchange = '六位基金代码加 .SH 或 .SZ';
+/** @type {ReadonlyArray<readonly [string,string,string,string,string?,string?,boolean?]>} */
 const rows = [
   ['nyfed-sofr', '纽约联储 SOFR', 'percent', 'effective-date'],
   ['bls-cpi-u', '美国 BLS CPI-U CUUR0000SA0', 'index (1982-84=100)', 'month, unadjusted'],
@@ -83,6 +94,7 @@ const rows = [
     true
   ]
 ];
+/** @param {Readonly<Record<string,string>>} keys */
 export function catalog(keys) {
   return rows
     .filter(
@@ -98,11 +110,10 @@ export function catalog(keys) {
       delivery: privateOnly ? 'owner-only' : 'research'
     }));
 }
-function invalid() {
-  throw Object.assign(Error('OWNER_DATA_INVALID_QUERY'), { code: 'OWNER_DATA_INVALID_QUERY' });
-}
-export function validateRead(args, sources) {
-  if (!args || typeof args !== 'object' || Array.isArray(args) || !day(args.on)) invalid();
+/** @param {unknown} raw @param {ReturnType<typeof catalog>} sources */
+function inspectRead(raw, sources) {
+  const args = queryFields(raw);
+  if (!day(args.on)) invalid();
   const { handle, on, symbol, shareClass, from, vintage, asset, reportType, periodEnd } = args;
   const source = sources.find((item) => item.handle === handle);
   if (!source) invalid();
@@ -131,9 +142,10 @@ export function validateRead(args, sources) {
   ) {
     fields.push('periodEnd', 'asset', 'reportType');
     if (
+      typeof periodEnd !== 'string' ||
       !day(periodEnd) ||
       periodEnd > on ||
-      !['stock', 'bond'].includes(asset) ||
+      (asset !== 'stock' && asset !== 'bond') ||
       typeof reportType !== 'string' ||
       !/^[a-z_]{1,32}$/.test(reportType)
     )
@@ -149,21 +161,27 @@ export function validateRead(args, sources) {
   }
   if (Object.keys(args).length !== fields.length || !fields.every((k) => Object.hasOwn(args, k)))
     invalid();
-  return source;
+  return { args, source };
+}
+/** @param {unknown} raw @param {ReturnType<typeof catalog>} sources */
+export function validateRead(raw, sources) {
+  return inspectRead(raw, sources).source;
 }
 
 // Use only the official normalized result types. No provider response bodies,
 // auth details, transport errors or credential-bearing URLs cross this boundary.
+/** @param {typeof import('@fundlix/data')} sdk @param {ReaderState} state @param {ReturnType<typeof queryFields>} args @param {AbortSignal} signal */
 async function read(sdk, state, args, signal) {
   const { handle, on, symbol, shareClass, vintage, from = on, periodEnd, asset, reportType } = args;
   const { keys, fetchImpl = globalThis.fetch } = state;
+  /** @type {typeof fetch} */
   const transport = (url, options = {}) =>
     fetchImpl(url, {
       ...options,
-      signal: AbortSignal.any([signal, options.signal].filter(Boolean))
+      signal: AbortSignal.any(options.signal ? [signal, options.signal] : [signal])
     });
   const options = { signal, fetchImpl: transport };
-  const ths = { ...options, thscode: symbol, apiKey: keys.hithink };
+  const ths = () => ({ ...options, thscode: textField(symbol), apiKey: keys.hithink });
   switch (handle) {
     case 'nyfed-sofr':
       return sdk.readSofr(on, options);
@@ -204,7 +222,7 @@ async function read(sdk, state, args, signal) {
       }
     }
     case 'wind-close': {
-      const query = { windCode: symbol, beginDate: from, endDate: on };
+      const query = { windCode: textField(symbol), beginDate: from, endDate: on };
       const result = await fetchWindFundDailyClose(query, {
         apiKey: keys.wind,
         signal,
@@ -215,27 +233,42 @@ async function read(sdk, state, args, signal) {
     }
     case 'alphavantage-close':
     case 'twelvedata-close': {
-      const provider = handle.split('-')[0];
-      return sdk.readUsClose(provider, symbol, on, { ...options, apiKey: keys[provider] });
+      const provider = handle === 'alphavantage-close' ? 'alphavantage' : 'twelvedata';
+      return sdk.readUsClose(provider, usSymbol(symbol), on, {
+        ...options,
+        apiKey: keys[provider]
+      });
     }
     case 'alpaca-close':
-      return sdk.readAlpacaClose(symbol, on, {
+      return sdk.readAlpacaClose(usSymbol(symbol), on, {
         ...options,
         keyId: keys['alpaca-id'],
         secret: keys['alpaca-secret']
       });
     case 'hithink-close':
-      return sdk.readHiThinkAdjustedCloses({ ...ths, from, through: on });
+      return sdk.readHiThinkAdjustedCloses({ ...ths(), from, through: on });
     case 'hithink-holdings':
       return sdk.readHiThinkHoldings({
-        ...ths,
+        ...ths(),
         knownBy: on,
-        ...(periodEnd ? { history: { asset, reportType, end: periodEnd } } : {})
+        ...(periodEnd
+          ? {
+              history: {
+                asset: holdingAsset(asset),
+                reportType: textField(reportType),
+                end: periodEnd
+              }
+            }
+          : {})
       });
     case 'hithink-nav': {
       const result = await sdk.readHiThinkNavMonth({
-        ...ths,
-        fund: { market: 'CN-OTC', code: symbol.slice(0, 6), shareClass },
+        ...ths(),
+        fund: {
+          market: 'CN-OTC',
+          code: textField(symbol).slice(0, 6),
+          shareClass: textField(shareClass)
+        },
         currency: 'CNY'
       });
       if (result.status !== 'available') return { status: result.status };
@@ -247,8 +280,9 @@ async function read(sdk, state, args, signal) {
       invalid();
   }
 }
-export async function readSource(state, args, signal, privateView = false) {
-  const info = validateRead(args, catalog(state.keys));
+/** @param {ReaderState} state @param {unknown} raw @param {AbortSignal} signal */
+export async function readSource(state, raw, signal, privateView = false) {
+  const { args, source: info } = inspectRead(raw, catalog(state.keys));
   if (info.delivery === 'owner-only' && !privateView)
     return { ...info, status: 'owner-view-required', view: '选工具 → Fundlix Data 直接查询' };
   signal.throwIfAborted();
