@@ -1,11 +1,10 @@
-import { createHash } from 'node:crypto';
 import { checkedIvvDisclosure, feePercentage } from './ivv-disclosure.mjs';
 
 export function proof(lang) {
   const t = (zh, en) => lang === 'zh' ? zh : en;
   const { filingDate, cited, sourceUrl } = checkedIvvDisclosure();
   const fee = feePercentage(cited.bps);
-  const digest = createHash('sha256').update('report-42').digest('hex');
+  const deliveryCheck = 'https://github.com/hpoenixf/fundlix/blob/fe2ee95ed27893ec3f5549cb828fa947651f2c07/test/schedule-delivery-adapter-contract.test.mjs#L71-L166';
   const tabs = [
     ['proof', t('查费率','Check fees')],
     ['weights', t('缺持仓','Missing data')],
@@ -44,9 +43,10 @@ export function proof(lang) {
     ${panel('receipt', t('邮件发出后断线，要重发吗？','The connection dropped. Send again?'),
       t('没收到回执，说明发送失败，马上重发。','No receipt means failure. Send again immediately.'),
       t('送达未知','Delivery unknown'),
-      t('模拟发送 1 次，回执丢失。重启后读回原报告，自动重发 0 次。先核对服务商记录。','Simulation · One attempt, no receipt. Reopen the saved report after restart. Zero automatic retries. Check provider records first.'),
-      `<details><summary>${t('查看模拟记录与报告指纹','Inspect the simulation and report digest')}</summary>
-      <p>${t('说明性模拟，未发送邮件。unknownEffects 表示发送结果待核实。摘要只能核对报告内容，不能证明收件人已收到。','Illustration only. No email was sent. unknownEffects marks an unresolved action. The digest verifies content, not delivery.')}</p>
-      <code>printf %s report-42 | sha256sum</code><br><code>${digest}</code></details>`)}
+      t('模拟：有 1 次投递尝试，未收到送达回执。原报告仍保留，不自动重发。先查服务商记录。','Simulation · One delivery attempt, no delivery receipt. Keep the original report and do not resend automatically. Check provider records first.'),
+      `<details><summary>${t('核对本地合约测试','Check the local contract test')}</summary>
+      <p>${t('这是用假传输跑的本地测试，不发邮件，也不验证线上重启。第一次检查记录','This local test uses a fake transport. It sends no email and does not verify a production restart. The first check records')} <code>delivery_unknown</code>${t('；下一次检查仍不重发。测试核对的是原报告摘要与一次传输调用，不是收件人已收到。','; the next check does not resend. The test verifies the original report digest and one transport call, not that a recipient received mail.')}</p>
+      <p><a href="${deliveryCheck}">${t('查看固定版本的断言','Read the assertions at a fixed commit')}</a></p>
+      <code>node --test --test-name-pattern='^service retains' test/schedule-delivery-adapter-contract.test.mjs</code></details>`)}
   </section>`;
 }
