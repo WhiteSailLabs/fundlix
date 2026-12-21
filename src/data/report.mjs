@@ -2,7 +2,7 @@
 /**
  * @typedef {{provider: string, reference: string, identityEvidence?: string}} ReportSource
  * @typedef {{on: string, status: string, disclosedOn?: string|null, source?: ReportSource|null}} ReportRowMeta
- * @typedef {(ReportRowMeta & {status: 'available', value: string}) | (ReportRowMeta & {status: 'missing'|'not-yet-disclosed', value?: null})} ReportRow
+ * @typedef {(ReportRowMeta & {status: 'available', value: string, source: ReportSource}) | (ReportRowMeta & {status: 'missing'|'not-yet-disclosed', value?: null})} ReportRow
  * @typedef {{rows: readonly ReportRow[], title: string, subject: string, from: string, on: string, connection: string, unit: string, currency: string|null, basis: string, metric: string, revision: string, receipt: string, knownBy: string|null}} ReportSeries
  */
 import { scaled } from './decimal.mjs';
