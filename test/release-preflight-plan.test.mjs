@@ -76,7 +76,8 @@ function fixture(t, topology = 'direct') {
   git('config', 'user.email', 'fixture@example.invalid');
   put('package.json', '{"version":"1.4.1"}\n');
   const cleanOverlap = ['clean-overlap', 'altered-clean-overlap'].includes(topology);
-  const overlapLines = (first, last) => [first, ...Array.from({ length: 25 }, (_, i) => `unchanged line ${i}`), last, ''].join('\n');
+  const overlapLines = (first, last) =>
+    [first, ...Array.from({ length: 25 }, (_, i) => `unchanged line ${i}`), last, ''].join('\n');
   const overlapping = ['overlap', 'conflict'].includes(topology);
   if (cleanOverlap) put('overlap.md', overlapLines('left original', 'right original'));
   if (overlapping) put('overlap.md', 'Original shared content\n');
