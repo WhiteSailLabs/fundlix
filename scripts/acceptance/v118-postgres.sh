@@ -353,6 +353,7 @@ fi
 awk '
   /^# tests [0-9]+$/ { tests=$3 }
   /^# pass [0-9]+$/ { passed=$3 }
-  END { exit !(tests > 0 && passed == tests) }
+  /^ok [0-9]+ - Owner creates two future briefs and one scheduled Worker delivers each on its own timer$/ { briefs++ }
+  END { exit !(tests > 0 && passed == tests && briefs == 1) }
 ' "$fixture_dir/tests.tap"
 printf 'Verified commit %s\n' "$(git rev-parse HEAD)"

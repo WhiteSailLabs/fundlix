@@ -1,7 +1,12 @@
+import { request } from 'node:http';
+import { setTimeout as delay } from 'node:timers/promises';
+import { accountProjectBasename, startAccountSite } from '../src/account/site.mts';
+import { productionAccountWatchMail } from '../src/account/watch-mail.mts';
+import { createLocalGuiWorkspace, startLocalScheduledWorker } from '../src/gui-host/server.mts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { createServer } from 'node:tls';
 import { dailyTransaction } from '../src/gui-host/daily-postgres.mts';
@@ -268,116 +273,148 @@ smtpPostgresCase(
   }
 );
 
+async function fullReportRelay(t) {
+  const base = await mkdtemp(resolve('.watch-full-smtp-'));
+  const key = join(base, 'key.pem'),
+    cert = join(base, 'cert.pem');
+  execFileSync(
+    '/usr/bin/openssl',
+    [
+      'req',
+      '-x509',
+      '-newkey',
+      'rsa:2048',
+      '-nodes',
+      '-days',
+      '1',
+      '-subj',
+      '/CN=localhost',
+      '-addext',
+      'subjectAltName=DNS:localhost',
+      '-keyout',
+      key,
+      '-out',
+      cert
+    ],
+    { stdio: 'ignore' }
+  );
+  const captured = [],
+    prompts = [];
+  let loseAck = false;
+  const relay = createServer({ key: await readFile(key), cert: await readFile(cert) }, (socket) => {
+    socket.on('error', () => {});
+    socket.write('220 isolated fixture\r\n');
+    let data = false,
+      buf = '',
+      lines = [];
+    socket.on('data', (bytes) => {
+      buf += bytes.toString('utf8');
+      for (let p; (p = buf.indexOf('\r\n')) >= 0;) {
+        const line = buf.slice(0, p);
+        buf = buf.slice(p + 2);
+        if (data && line !== '.') {
+          lines.push(line.startsWith('..') ? line.slice(1) : line);
+          continue;
+        }
+        if (data) {
+          captured.push(lines.join('\r\n'));
+          lines = [];
+          data = false;
+          if (loseAck) socket.destroy();
+          else socket.write('250 queued\r\n');
+          continue;
+        }
+        if (/^ehlo /i.test(line)) socket.write('250-localhost\r\n250 AUTH PLAIN\r\n');
+        else if (/^auth plain /i.test(line)) {
+          assert.equal(Buffer.from(line.split(' ')[2], 'base64').toString(), '\0fixture\0fixture');
+          socket.write('235 OK\r\n');
+        } else if (/^(mail from|rcpt to):/i.test(line)) socket.write('250 OK\r\n');
+        else if (/^data$/i.test(line)) {
+          data = true;
+          socket.write('354 proceed\r\n');
+        } else if (/^quit$/i.test(line)) {
+          socket.end('221 bye\r\n');
+        } else socket.write('500 unsupported\r\n');
+      }
+    });
+  });
+  await new Promise((ok, fail) => relay.listen(0, 'localhost', ok).once('error', fail));
+  t.after(async () => {
+    await new Promise((ok) => relay.close(ok));
+    await rm(base, { recursive: true, force: true });
+  });
+  const relayEnv = envFrom({
+    ENABLED: '1',
+    HOST: 'localhost',
+    TLS: 'implicit',
+    PORT: String(relay.address().port),
+    FROM: 'sender@example.invalid',
+    VERIFIED_TO: 'owner@example.invalid',
+    VERIFIED_TO_VERSION: 'fixture-owner',
+    USER: 'fixture',
+    PASSWORD: 'fixture'
+  });
+  const liveConfig = {
+    gateway: {
+      provider: 'opencode-go-owner',
+      endpoint: 'https://opencode.ai/inference/go/openai/v1/chat/completions',
+      model: 'fixture',
+      apiKeyEnv: 'ETF_GUI_PROVIDER_KEY'
+    },
+    limits: { model: 2 }
+  };
+  const body = (i) =>
+    '## 研究主题\n\n- **截至当时**：报告 ' +
+    i +
+    ' 的完整正文。\n- [原始资料](https://issuer.example.invalid/notice)\n\n末尾 ' +
+    i;
+  const env = {
+    ...relayEnv,
+    ETF_GUI_PROVIDER_KEY: 'synthetic',
+    ETF_GUI_DAILY_AUTORUN: '1',
+    ETF_GUI_DAILY_WATCH_SKILL: 'daily-watch-brief',
+    ETF_DAILY_WATCH_EMAIL_CONTENT: 'full-report',
+    ETF_DAILY_WATCH_EMAIL_OWNER_ORIGIN: 'https://owner.example.invalid'
+  };
+  return {
+    base,
+    cert,
+    captured,
+    relayEnv,
+    liveConfig,
+    body,
+    env,
+    prompts,
+    dropAck: () => {
+      loseAck = true;
+    }
+  };
+}
+const readMIME = (raw) =>
+  JSON.parse(
+    execFileSync(
+      '/usr/bin/python3',
+      [
+        '-c',
+        [
+          'import sys,json,email,email.policy',
+          'm=email.message_from_bytes(sys.stdin.buffer.read(),policy=email.policy.default)',
+          'print(json.dumps([str(m["Subject"]),str(m["To"]),str(m["Message-ID"]),*[p.get_content() for p in m.iter_parts()]]))'
+        ].join('\n')
+      ],
+      { input: raw, encoding: 'utf8' }
+    )
+  );
 test(
   'two native Watch slots send full multipart once each; activation and restart cannot replay',
   { ...dailyHttpPostgres, timeout: 25000 },
   async (t) => {
-    const base = await mkdtemp(resolve('.watch-full-smtp-'));
-    const key = join(base, 'key.pem'),
-      cert = join(base, 'cert.pem');
-    execFileSync(
-      '/usr/bin/openssl',
-      [
-        'req',
-        '-x509',
-        '-newkey',
-        'rsa:2048',
-        '-nodes',
-        '-days',
-        '1',
-        '-subj',
-        '/CN=localhost',
-        '-addext',
-        'subjectAltName=DNS:localhost',
-        '-keyout',
-        key,
-        '-out',
-        cert
-      ],
-      { stdio: 'ignore' }
-    );
-    const captured = [],
-      prompts = [];
-    let loseAck = false,
-      gui,
+    const { cert, captured, liveConfig, body, env, prompts, dropAck } = await fullReportRelay(t);
+    let gui,
       now = Date.parse('2026-11-23T08:55:00+08:00');
-    const relay = createServer(
-      { key: await readFile(key), cert: await readFile(cert) },
-      (socket) => {
-        socket.on('error', () => {});
-        socket.write('220 isolated fixture\r\n');
-        let data = false,
-          buf = '',
-          lines = [];
-        socket.on('data', (bytes) => {
-          buf += bytes.toString('utf8');
-          for (let p; (p = buf.indexOf('\r\n')) >= 0;) {
-            const line = buf.slice(0, p);
-            buf = buf.slice(p + 2);
-            if (data && line !== '.') {
-              lines.push(line.startsWith('..') ? line.slice(1) : line);
-              continue;
-            }
-            if (data) {
-              captured.push(lines.join('\r\n'));
-              lines = [];
-              data = false;
-              if (loseAck) socket.destroy();
-              else socket.write('250 queued\r\n');
-              continue;
-            }
-            if (/^ehlo /i.test(line)) socket.write('250-localhost\r\n250 AUTH PLAIN\r\n');
-            else if (/^auth plain /i.test(line)) socket.write('235 OK\r\n');
-            else if (/^(mail from|rcpt to):/i.test(line)) socket.write('250 OK\r\n');
-            else if (/^data$/i.test(line)) {
-              data = true;
-              socket.write('354 proceed\r\n');
-            } else if (/^quit$/i.test(line)) {
-              socket.end('221 bye\r\n');
-            } else socket.write('500 unsupported\r\n');
-          }
-        });
-      }
-    );
-    await new Promise((ok, fail) => relay.listen(0, 'localhost', ok).once('error', fail));
     t.after(async () => {
       await gui?.close();
-      await new Promise((ok) => relay.close(ok));
-      await rm(base, { recursive: true, force: true });
     });
-    const relayEnv = envFrom({
-      ENABLED: '1',
-      HOST: 'localhost',
-      TLS: 'implicit',
-      PORT: String(relay.address().port),
-      FROM: 'sender@example.invalid',
-      VERIFIED_TO: 'owner@example.invalid',
-      VERIFIED_TO_VERSION: 'fixture-owner',
-      USER: 'fixture',
-      PASSWORD: 'fixture'
-    });
-    const liveConfig = {
-      gateway: {
-        provider: 'opencode-go-owner',
-        endpoint: 'https://opencode.ai/inference/go/openai/v1/chat/completions',
-        model: 'fixture',
-        apiKeyEnv: 'ETF_GUI_PROVIDER_KEY'
-      },
-      limits: { model: 2 }
-    };
-    const body = (i) =>
-      '## 研究主题\n\n- **截至当时**：报告 ' +
-      i +
-      ' 的完整正文。\n- [原始资料](https://issuer.example.invalid/notice)\n\n末尾 ' +
-      i;
-    const env = {
-      ...relayEnv,
-      ETF_GUI_PROVIDER_KEY: 'synthetic',
-      ETF_GUI_DAILY_AUTORUN: '1',
-      ETF_GUI_DAILY_WATCH_SKILL: 'daily-watch-brief',
-      ETF_DAILY_WATCH_EMAIL_CONTENT: 'full-report',
-      ETF_DAILY_WATCH_EMAIL_OWNER_ORIGIN: 'https://owner.example.invalid'
-    };
     const workspace = await dailyHttpWorkspace(t, {
       liveConfig,
       env,
@@ -477,21 +514,6 @@ test(
     assert.match(prompts[2], /2026-11-24 周二/);
     assert.match(prompts[2], /\[2026-11-23T00:00:00\+08:00, 2026-11-24T00:00:00\+08:00\)/);
     assert.match(prompts[3], /\[2026-11-24T00:00:00\+08:00, 2026-11-24T20:00:00\+08:00\]/);
-    const readMIME = (raw) =>
-      JSON.parse(
-        execFileSync(
-          '/usr/bin/python3',
-          [
-            '-c',
-            [
-              'import sys,json,email,email.policy',
-              'm=email.message_from_bytes(sys.stdin.buffer.read(),policy=email.policy.default)',
-              'print(json.dumps([str(m["Subject"]),str(m["To"]),str(m["Message-ID"]),*[p.get_content() for p in m.iter_parts()]]))'
-            ].join('\n')
-          ],
-          { input: raw, encoding: 'utf8' }
-        )
-      );
     const [morning, evening] = captured.map(readMIME);
     assert.match(morning[0], /^早报 · 2026-11-24 09:00/);
     assert.match(evening[0], /^晚报 · 2026-11-24 20:00/);
@@ -513,7 +535,7 @@ test(
     assert.equal(captured.length, 2);
     // Emulate the ambiguous SMTP DATA/ack window: persist old identity, never replay it.
     now = Date.parse('2026-11-25T09:00:03+08:00');
-    loseAck = true;
+    dropAck();
     await gui.sweepDaily();
     assert.equal(captured.length, 3);
     const originalUnknown = (await list()).items.find((x) => x.id === amId).history[0];
@@ -556,5 +578,227 @@ test(
     assert.deepEqual(await receipt(projectDir, pmId, originalEvening.date), eveningReceipt);
     assert.equal(captured.length, 3);
     assert.equal(prompts.length, 5);
+  }
+);
+
+test(
+  'Owner creates two future briefs and one scheduled Worker delivers each on its own timer',
+  dailyHttpPostgres,
+  async (t) => {
+    const { base, cert, captured, relayEnv, liveConfig, body, env, prompts } =
+      await fullReportRelay(t);
+    const origin = env.ETF_DAILY_WATCH_EMAIL_OWNER_ORIGIN;
+    const subject = 'synthetic-brief-owner';
+    const cookie = '__Secure-open-etf-account.session_token=' + subject;
+    const ownerWatchMail = productionAccountWatchMail(
+      {
+        FUNDLIX_OWNER_ENVIRONMENT: 'production',
+        ETF_OWNER_WATCH_MAIL_CONSENT_ENABLED: '1',
+        ETF_SCHEDULED_SMTP_VERIFIED_TO: relayEnv.ETF_SCHEDULED_SMTP_VERIFIED_TO,
+        ETF_SCHEDULED_SMTP_VERIFIED_TO_VERSION: relayEnv.ETF_SCHEDULED_SMTP_VERIFIED_TO_VERSION,
+        ETF_DAILY_WATCH_EMAIL_CONTENT: 'full-report'
+      },
+      { environment: 'production', ownerCount: 1, origin }
+    );
+    const web = {
+      env: { ETF_GUI_PROVIDER_KEY: 'synthetic' },
+      liveConfig,
+      processRole: 'web',
+      async fetchImpl() {
+        assert.fail('Owner Web must not dispatch a model');
+      }
+    };
+    const ws = await dailyHttpWorkspace(t, {
+      ...web,
+      postgres: true,
+      prefix: 'scheduled-brief-owner'
+    });
+    const { projectDir } = ws;
+    await (await ws.launch(web)).close();
+    const { projectId: expectedExistingProjectId } = await inspectResearchProject({ projectDir });
+    const at = (slot) => Date.parse('2026-11-23T' + slot + ':00+08:00');
+    let now = at('08:55'),
+      app,
+      mount,
+      worker;
+    const dailyClock = () => now;
+    const closeWeb = async () => {
+      await app?.close();
+      await mount?.close();
+      app = mount = undefined;
+    };
+    t.after(async () => {
+      await worker?.close();
+      await closeWeb();
+    });
+    const openWeb = async () => {
+      mount = await createLocalGuiWorkspace({
+        ...web,
+        origin,
+        projectDir,
+        expectedExistingProjectId,
+        ownerWatchMail,
+        dailyClock
+      });
+      app = await startAccountSite({
+        origin,
+        preparedWorkspaces: new Map([[accountProjectBasename(subject), mount]]),
+        auth: {
+          async handler() {
+            assert.fail('Unexpected authentication change');
+          },
+          async getSession(headers) {
+            return headers.get('cookie') === cookie ? { user: { id: subject } } : null;
+          }
+        }
+      });
+    };
+    const path = '/api/daily-watch';
+    function api(route = path, input) {
+      return new Promise((resolve, reject) => {
+        const req = request(
+          {
+            hostname: '127.0.0.1',
+            port: app.port,
+            path: route,
+            method: input ? 'POST' : 'GET',
+            headers: {
+              Host: new URL(origin).host,
+              Cookie: cookie,
+              ...(input ? { Origin: origin, 'Content-Type': 'application/json' } : {})
+            }
+          },
+          (res) => {
+            const chunks = [];
+            res.on('data', (chunk) => chunks.push(chunk));
+            res.on('error', reject);
+            res.on('end', () => {
+              try {
+                assert.equal(res.statusCode, input ? 201 : 200, route);
+                resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+              } catch (error) {
+                reject(error);
+              }
+            });
+          }
+        );
+        req.on('error', reject);
+        req.end(input ? JSON.stringify(input) : undefined);
+      });
+    }
+    await openWeb();
+    const before = await api();
+    assert.deepEqual(before.items, []);
+    assert.equal(before.emailAvailable, true);
+    assert.equal(before.emailContentMode, 'full-report');
+    assert.equal(before.timeZone, 'Asia/Shanghai');
+    assert.equal(before.emailPreview, 'o***@example.invalid');
+    const slots = [
+      ['早报', '09:00'],
+      ['晚报', '20:00']
+    ];
+    const ids = [];
+    for (const [edition, localTime] of slots) {
+      const question = '【' + edition + '】公开合成材料';
+      const saved = await api(path, {
+        question,
+        localTime,
+        enabled: true,
+        emailEnabled: true,
+        emailConsentToken: before.emailConsentToken
+      });
+      assert.ok(saved.id);
+      ids.push(saved.id);
+      const item = (await api()).items.find((row) => row.id === saved.id);
+      assert.deepEqual(
+        [
+          item.question,
+          item.localTime,
+          item.enabled,
+          item.emailConfirmed,
+          item.requiresReview,
+          item.history
+        ],
+        [question, localTime, true, true, false, []]
+      );
+    }
+    assert.notEqual(ids[0], ids[1]);
+    await closeWeb();
+    const workerEnv = {
+      ...env,
+      CREDENTIALS_DIRECTORY: base,
+      ETF_SCHEDULED_SMTP_PASSWORD_SOURCE: 'systemd',
+      ETF_GUI_DAILY_WATCH_SKILL_SCOPE: 'labeled'
+    };
+    delete workerEnv.ETF_SCHEDULED_SMTP_PASSWORD;
+    await writeFile(
+      join(base, 'fundlix-scheduled-smtp-password'),
+      relayEnv.ETF_SCHEDULED_SMTP_PASSWORD,
+      { mode: 0o600 }
+    );
+    worker = await startLocalScheduledWorker({
+      projectDir,
+      expectedExistingProjectId,
+      liveConfig,
+      env: workerEnv,
+      dailyClock,
+      smtpOptions: { testCaFile: cert },
+      async fetchImpl(_url, request) {
+        prompts.push(JSON.parse(request.body).messages[0].content);
+        return Response.json({
+          choices: [
+            { message: { role: 'assistant', content: body(prompts.length) }, finish_reason: 'stop' }
+          ]
+        });
+      }
+    });
+    const runs = new Set();
+    for (const [i, [edition, slot]] of slots.entries()) {
+      now = at(slot);
+      // Advance only the business clock. The ordinary 15s Worker timer owns each claim.
+      const deadline = Date.now() + 30000;
+      while (
+        Date.now() < deadline &&
+        (await receipt(projectDir, ids[i], '2026-11-23'))?.status !== 'accepted'
+      )
+        await delay(200);
+      assert.equal(captured.length, i + 1);
+      assert.equal(prompts.length, i + 1);
+      await openWeb();
+      // The durable relay receipt may precede its HTTP projection.
+      let { items } = await api();
+      while (
+        Date.now() < deadline &&
+        items.find((x) => x.id === ids[i])?.history[0]?.emailStatus === 'pending'
+      ) {
+        await delay(100);
+        ({ items } = await api());
+      }
+      assert.equal(items.length, 2);
+      if (i === 0) assert.deepEqual(items.find((x) => x.id === ids[1]).history, []);
+      const history = items.find((x) => x.id === ids[i]).history;
+      assert.equal(history.length, 1);
+      const [row] = history;
+      assert.equal(row.scheduledAt, new Date(at(slot)).toISOString());
+      assert.ok(row.runId);
+      runs.add(row.runId);
+      assert.deepEqual(
+        [row.date, row.status, row.emailStatus],
+        ['2026-11-23', 'completed', 'accepted']
+      );
+      const report = await api(
+        '/api/conversations/' + row.conversationId + '/messages/' + row.messageId + '/body'
+      );
+      assert.equal(report.body.text, body(i + 1));
+      const mail = readMIME(captured[i]);
+      assert.ok(mail[0].startsWith(edition + ' · 2026-11-23 ' + slot));
+      assert.equal(mail[1], relayEnv.ETF_SCHEDULED_SMTP_VERIFIED_TO);
+      assert.equal(mail[3].replace(/\r\n/g, '\n').trimEnd(), report.body.text);
+      const accepted = await receipt(projectDir, ids[i], row.date);
+      assert.equal(accepted.attempts, 1);
+      assert.equal(mail[2], '<' + accepted.receiptId.slice(5) + '@example.invalid>');
+      await closeWeb();
+    }
+    assert.equal(runs.size, 2);
   }
 );
