@@ -34,7 +34,7 @@ function run(args, cwd, offline = true) {
   );
 }
 function rejected(args, cwd, code) {
-  assert.throws(() => run(args, cwd, args[0] === 'recover'), {
+  assert.throws(() => run(args, cwd, ['recover', 'read'].includes(args[0])), {
     status: 1,
     stderr: new RegExp(code)
   });
@@ -184,6 +184,31 @@ test('selected published result cold recovery preserves canonical bytes, citatio
   const cold = run(rec, recoveredDir);
   assert.equal(run(rec, recoveredDir), cold);
   const saved = JSON.parse(cold);
+  const exact = [
+    'read',
+    ...rec.slice(1),
+    '--publication-revision',
+    String(saved.publicationRevision)
+  ];
+  assert.deepEqual(JSON.parse(run(exact, recoveredDir)), {
+    verified: true,
+    manifestSha256: exported.manifestSha256,
+    revisionId: exported.revisionId,
+    publicationRevision: saved.publicationRevision,
+    body: out.report.text
+  });
+  const wrongSequence = [...exact];
+  wrongSequence[8] = saved.publicationRevision === 1 ? '2' : '1';
+  assert.throws(
+    () => run(wrongSequence, recoveredDir),
+    (error) => {
+      assert.equal(error.status, 1);
+      assert.equal(error.stdout, '');
+      assert.match(error.stderr, /^REPORT_BUNDLE_IDENTITY_MISMATCH/);
+      return true;
+    }
+  );
+  rejected(exact.slice(0, -2), recoveredDir, 'REPORT_BUNDLE_IDENTITY_REQUIRED');
   assert.equal(saved.body.text, out.report.text);
   assert.equal(saved.body.sha256, out.report.sha256);
   assert.equal(saved.revisionId, out.revision.revisionId);

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile, readFile, cp, symlink } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { sha256 } from '../src/artifacts/source.mts';
 import { acquireProjectWebSources } from '../src/web/acquisition.mts';
 import {
   createResearchProject,
@@ -18,7 +19,7 @@ const body =
   '# Synthetic report\n\nPublic observation [1]. Local observation [2]. Restricted link [3].\n\n## Acquired sources\n\nThis heading belongs to the report body.\n';
 const call = (id, name, args) => ({ kind: 'calls', calls: [{ id, name, arguments: args }] });
 const cli = (...args) => {
-  const offline = args[0] === 'verify' ? ['--permission', '--allow-fs-read=*'] : [];
+  const offline = ['verify', 'read'].includes(args[0]) ? ['--permission', '--allow-fs-read=*'] : [];
   return spawnSync(process.execPath, [...offline, 'src/report-bundle-cli.mjs', ...args], {
     encoding: 'utf8',
     timeout: 20000
@@ -139,11 +140,74 @@ test('published report exports complete body and only public citations; copy ver
   await rm(f.projectDir, { recursive: true });
   const manifest = JSON.parse(exported.stdout).manifestSha256;
   assert.equal(cli('verify', '--bundle', copied, '--expect-manifest', manifest).status, 0);
+  const revision = view.revision.revisionId;
+  const read = [
+    'read',
+    '--bundle',
+    copied,
+    '--expect-manifest',
+    manifest,
+    '--revision',
+    revision,
+    '--publication-revision',
+    String(view.publication.receipt.revision)
+  ];
+  const exact = cli(...read);
+  assert.equal(exact.status, 0, exact.stderr);
+  assert.equal(JSON.parse(exact.stdout).body, body);
+  // Model an additional legitimate publication record of the same artifact bytes.
+  const manifestPath = join(copied, 'manifest.json');
+  const firstManifest = await readFile(manifestPath);
+  const { checksum: _, ...second } = JSON.parse(firstManifest);
+  const sequence = view.publication.receipt.revision === 1 ? 2 : 1;
+  second.reportVersion.publicationRevision = sequence;
+  const canonical = (data) => JSON.stringify(data, null, 2) + '\n';
+  const secondManifest = canonical({ ...second, checksum: sha256(canonical(second)) });
+  await writeFile(manifestPath, secondManifest);
+  const secondArgs = [...read];
+  secondArgs[4] = sha256(secondManifest);
+  function refuses(args, code) {
+    const result = cli(...args);
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, '');
+    assert.ok(result.stderr.startsWith(code + '\n'), result.stderr);
+  }
+  refuses(read, 'MANIFEST_CHECKSUM_MISMATCH');
+  refuses(secondArgs, 'REPORT_BUNDLE_IDENTITY_MISMATCH');
+  secondArgs[8] = String(sequence);
+  const secondRead = cli(...secondArgs);
+  assert.equal(secondRead.status, 0, secondRead.stderr);
+  assert.deepEqual(JSON.parse(secondRead.stdout), {
+    verified: true,
+    manifestSha256: sha256(secondManifest),
+    revisionId: revision,
+    publicationRevision: sequence,
+    body
+  });
+  const incorrectRevision = [...secondArgs];
+  incorrectRevision[6] = 'revision:sha256:' + '1'.repeat(64);
+  refuses(incorrectRevision, 'REPORT_BUNDLE_IDENTITY_MISMATCH');
+  for (const i of [3, 5, 7]) {
+    const missing = [...secondArgs];
+    missing.splice(i, 2);
+    refuses(missing, 'REPORT_BUNDLE_IDENTITY_REQUIRED');
+  }
+  const { reportVersion: _legacyVersion, ...legacy } = second;
+  const legacyManifest = canonical({ ...legacy, checksum: sha256(canonical(legacy)) });
+  await writeFile(manifestPath, legacyManifest);
+  const legacyArgs = [...secondArgs];
+  legacyArgs[4] = sha256(legacyManifest);
+  refuses(legacyArgs, 'INVALID_BUNDLE_MANIFEST');
+  await writeFile(manifestPath, firstManifest);
   for (const name of ['report.md', 'citations.json', 'manifest.json']) {
     const path = join(copied, name),
       original = await readFile(path);
     await writeFile(path, Buffer.concat([original, Buffer.from(' ')]));
     assert.equal(cli('verify', '--bundle', copied, '--expect-manifest', manifest).status, 1, name);
+    refuses(
+      read,
+      name === 'manifest.json' ? 'MANIFEST_CHECKSUM_MISMATCH' : 'BUNDLE_CHECKSUM_MISMATCH'
+    );
     await writeFile(path, original);
   }
   await rm(join(copied, 'report.md'));

@@ -44,6 +44,12 @@ type CatalogDocument = {
 type Member = keyof typeof memberLimits;
 type FileName = Exclude<Member, 'manifest.json'>;
 type BundleOptions = { directory: string; expectedManifest?: string };
+type ExactBundleOptions = {
+  directory: string;
+  expectedManifest: string;
+  revision: string;
+  publicationRevision: number;
+};
 type ManifestCandidate = {
   schemaVersion?: unknown;
   reportVersion?: { artifactRevision: string; publicationRevision: number };
@@ -214,10 +220,11 @@ async function readMember(directory: string, name: Member) {
   }
 }
 
-export async function verifyReportBundle({
+async function inspectReportBundle({
   directory,
-  expectedManifest
-}: BundleOptions): Promise<ReportBundleReceipt & { verified: true }> {
+  expectedManifest,
+  identity
+}: BundleOptions & { identity?: Omit<ExactBundleOptions, keyof BundleOptions> }) {
   directory = await safeDirectory(directory);
   const entries = (await readdir(directory)).sort();
   if (!isDeepStrictEqual(entries, Object.keys(memberLimits).sort())) fail('INVALID_BUNDLE_FILES');
@@ -242,9 +249,15 @@ export async function verifyReportBundle({
   ) {
     fail('INVALID_BUNDLE_MANIFEST');
   }
-  for (const name of ['report.md', 'citations.json'] as const) {
+  if (
+    identity &&
+    (identity.revision !== reportVersion.artifactRevision ||
+      identity.publicationRevision !== reportVersion.publicationRevision)
+  )
+    fail('REPORT_BUNDLE_IDENTITY_MISMATCH');
+  async function verifiedMember(name: FileName) {
     const data = await readMember(directory, name);
-    const file = files[name];
+    const file = files?.[name];
     if (
       !file ||
       !validHash(file.sha256) ||
@@ -252,6 +265,43 @@ export async function verifyReportBundle({
       file.bytes !== data.length
     )
       fail('BUNDLE_CHECKSUM_MISMATCH');
+    return data;
   }
+  const report = await verifiedMember('report.md');
+  await verifiedMember('citations.json');
+  return { manifestSha256, reportVersion, report };
+}
+
+export async function verifyReportBundle(
+  options: BundleOptions
+): Promise<ReportBundleReceipt & { verified: true }> {
+  const { manifestSha256 } = await inspectReportBundle(options);
   return { schemaVersion, manifestSha256, verified: true };
+}
+
+export async function readReportBundle({
+  directory,
+  expectedManifest,
+  revision,
+  publicationRevision
+}: ExactBundleOptions) {
+  if (
+    !validHash(expectedManifest) ||
+    typeof revision !== 'string' ||
+    !/^revision:sha256:[a-f0-9]{64}$/.test(revision) ||
+    ![1, 2, 3].includes(publicationRevision)
+  )
+    fail('REPORT_BUNDLE_IDENTITY_REQUIRED');
+  const result = await inspectReportBundle({
+    directory,
+    expectedManifest,
+    identity: { revision, publicationRevision }
+  });
+  return {
+    verified: true,
+    manifestSha256: result.manifestSha256,
+    revisionId: result.reportVersion.artifactRevision,
+    publicationRevision: result.reportVersion.publicationRevision,
+    body: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(result.report)
+  };
 }
