@@ -66,14 +66,14 @@ npm run agent -- --case document-compare
 <a id="reading"></a>
 ## 从问题进入，而不是从版本号开始
 
-<!-- Recent reading source: hpoenixf/eff-agent-article@403512e162447baf9c05012dcfe02630da830d51 README.md; Chinese-source Git history order, translated editions are not separate entries. -->
-[定时研究：会话结束后继续](https://github.com/hpoenixf/eff-agent-article/blob/403512e162447baf9c05012dcfe02630da830d51/articles/agent-autonomous-scheduled-research.md) · [Agent 回答不见了，先别点重跑](https://github.com/hpoenixf/eff-agent-article/blob/403512e162447baf9c05012dcfe02630da830d51/articles/open-etf-agent-missing-answer-replay-workshop.md) · [从两份财报到一张能复算的图](https://github.com/hpoenixf/eff-agent-article/blob/403512e162447baf9c05012dcfe02630da830d51/articles/open-etf-agent-recompute-financial-chart-workshop.md)
+<!-- Recent reading source: hpoenixf/fundlix-article@403512e162447baf9c05012dcfe02630da830d51 README.md; Chinese-source Git history order, translated editions are not separate entries. -->
+[定时研究：会话结束后继续](https://github.com/hpoenixf/fundlix-article/blob/403512e162447baf9c05012dcfe02630da830d51/articles/agent-autonomous-scheduled-research.md) · [Agent 回答不见了，先别点重跑](https://github.com/hpoenixf/fundlix-article/blob/403512e162447baf9c05012dcfe02630da830d51/articles/open-etf-agent-missing-answer-replay-workshop.md) · [从两份财报到一张能复算的图](https://github.com/hpoenixf/fundlix-article/blob/403512e162447baf9c05012dcfe02630da830d51/articles/open-etf-agent-recompute-financial-chart-workshop.md)
 
 <!-- module-map:start -->
 <a id="module-map"></a>
 ## 现在有哪些模块，做到哪了？
 
-**审阅版本: v2.0.3** · [模块、源码与证据](docs/module-status.zh-CN.md) · [交互地图](https://hpoenixf.com/eff-agent-article/open-etf-agent#module-map) · [完整矩阵](docs/assets/module-map.zh-CN.svg) · [六层文章原文](https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md) · [各版验证](docs/verification/README.zh-CN.md)
+**审阅版本: v2.0.3** · [模块、源码与证据](docs/module-status.zh-CN.md) · [交互地图](https://hpoenixf.com/eff-agent-article/open-etf-agent#module-map) · [完整矩阵](docs/assets/module-map.zh-CN.svg) · [六层文章原文](https://github.com/hpoenixf/fundlix-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md) · [各版验证](docs/verification/README.zh-CN.md)
 
 六层图展示公开实现范围，并非功能完成率。
 <!-- module-map:end -->

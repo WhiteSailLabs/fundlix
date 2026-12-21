@@ -8,7 +8,7 @@ const begin='<!-- module-map:start -->',end='<!-- module-map:end -->';
 const xml=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 export function validate(m,version){
  if(m.schemaVersion!==2||m.reviewedVersion!==version)throw Error('Module map needs scope review for package version '+version);
- if(!/^[a-f0-9]{40}$/.test(m.reviewedSource)||!/^https:\/\/github.com\/hpoenixf\/eff-agent-article\/blob\/[a-f0-9]{40}\//.test(m.articleSource))throw Error('Fixed public source required');
+ if(!/^[a-f0-9]{40}$/.test(m.reviewedSource)||!/^https:\/\/github.com\/hpoenixf\/fundlix-article\/blob\/[a-f0-9]{40}\//.test(m.articleSource))throw Error('Fixed public source required');
  if(m.layers?.map(x=>x.id).join(',')!=='L1,L2,L3,L4,L5,L6')throw Error('Exactly six unique ordered layers required');
  for(const l of m.layers){
   for(const key of ['title','guide'])for(const lang of ['en','zh'])if(typeof l[key]?.[lang]!=='string'||!l[key][lang]||/[\r\n]/.test(l[key][lang]))throw Error('Missing bilingual '+key);

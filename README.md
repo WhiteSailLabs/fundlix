@@ -67,14 +67,14 @@ Without Docker, [prepare PostgreSQL](docs/local-gui.md#start), then run `npm run
 <a id="reading"></a>
 ## Start with a question, not a version number
 
-<!-- Recent reading source: hpoenixf/eff-agent-article@403512e162447baf9c05012dcfe02630da830d51 README.en.md; Chinese-source Git history order, translated editions are not separate entries. -->
-[Scheduled Research Beyond a Conversation](https://github.com/hpoenixf/eff-agent-article/blob/403512e162447baf9c05012dcfe02630da830d51/en/articles/agent-autonomous-scheduled-research.md) · [The agent’s answer disappeared. Don’t rerun it yet.](https://github.com/hpoenixf/eff-agent-article/blob/403512e162447baf9c05012dcfe02630da830d51/en/articles/open-etf-agent-missing-answer-replay-workshop.md) · [From two financial filings to a chart someone can recompute](https://github.com/hpoenixf/eff-agent-article/blob/403512e162447baf9c05012dcfe02630da830d51/en/articles/open-etf-agent-recompute-financial-chart-workshop.md)
+<!-- Recent reading source: hpoenixf/fundlix-article@403512e162447baf9c05012dcfe02630da830d51 README.en.md; Chinese-source Git history order, translated editions are not separate entries. -->
+[Scheduled Research Beyond a Conversation](https://github.com/hpoenixf/fundlix-article/blob/403512e162447baf9c05012dcfe02630da830d51/en/articles/agent-autonomous-scheduled-research.md) · [The agent’s answer disappeared. Don’t rerun it yet.](https://github.com/hpoenixf/fundlix-article/blob/403512e162447baf9c05012dcfe02630da830d51/en/articles/open-etf-agent-missing-answer-replay-workshop.md) · [From two financial filings to a chart someone can recompute](https://github.com/hpoenixf/fundlix-article/blob/403512e162447baf9c05012dcfe02630da830d51/en/articles/open-etf-agent-recompute-financial-chart-workshop.md)
 
 <!-- module-map:start -->
 <a id="module-map"></a>
 ## What is here, and how far does it go?
 
-**Reviewed version: v2.0.3** · [Modules, source & evidence](docs/module-status.md) · [Interactive map](https://hpoenixf.com/eff-agent-article/en/open-etf-agent#module-map) · [Full matrix](docs/assets/module-map.svg) · [Six-layer article](https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md) · [Version evidence](docs/verification/README.md)
+**Reviewed version: v2.0.3** · [Modules, source & evidence](docs/module-status.md) · [Interactive map](https://hpoenixf.com/eff-agent-article/en/open-etf-agent#module-map) · [Full matrix](docs/assets/module-map.svg) · [Six-layer article](https://github.com/hpoenixf/fundlix-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md) · [Version evidence](docs/verification/README.md)
 
 These six layers map the public implementation, not a completion percentage.
 <!-- module-map:end -->
