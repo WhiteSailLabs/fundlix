@@ -46,7 +46,7 @@ export function flowSvg(lang){
 }
 export function block(m,lang){
  const zh=lang==='zh',suffix=zh?'.zh-CN':'';
- return `${begin}\n<a id="module-map"></a>\n## ${zh?'现在有哪些模块，做到哪了？':'What is here, and how far does it go?'}\n\n**${zh?'审阅版本':'Reviewed version'}: v${m.reviewedVersion}** · [${zh?'模块、源码与证据':'Modules, source & evidence'}](docs/module-status${suffix}.md) · [${zh?'交互地图':'Interactive map'}](https://hpoenixf.com/eff-agent-article/${zh?'':'en/'}open-etf-agent#module-map) · [${zh?'完整矩阵':'Full matrix'}](docs/assets/module-map${suffix}.svg) · [${zh?'六层文章原文':'Six-layer article'}](${m.articleSource}) · [${zh?'各版验证':'Version evidence'}](docs/verification/README.md)\n\n${zh?'六层图展示公开实现范围，并非功能完成率。':'These six layers map the public implementation, not a completion percentage.'}\n${end}`;
+ return `${begin}\n<a id="module-map"></a>\n## ${zh?'现在有哪些模块，做到哪了？':'What is here, and how far does it go?'}\n\n**${zh?'审阅版本':'Reviewed version'}: v${m.reviewedVersion}** · [${zh?'模块、源码与证据':'Modules, source & evidence'}](docs/module-status${suffix}.md) · [${zh?'交互地图':'Interactive map'}](https://hpoenixf.com/eff-agent-article/${zh?'':'en/'}open-etf-agent#module-map) · [${zh?'完整矩阵':'Full matrix'}](docs/assets/module-map${suffix}.svg) · [${zh?'六层文章原文':'Six-layer article'}](${m.articleSource}) · [${zh?'各版验证':'Version evidence'}](docs/verification/README${suffix}.md)\n\n${zh?'六层图展示公开实现范围，并非功能完成率。':'These six layers map the public implementation, not a completion percentage.'}\n${end}`;
 }
 export async function sync({check=false,root=ROOT}={}){
  const safe=async p=>{let current=root;for(const part of p.split('/')){current=resolve(current,part);try{if((await lstat(current)).isSymbolicLink())throw Error('Refuse symlink: '+p);}catch(e){if(e.code==='ENOENT')break;throw e;}}};

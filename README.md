@@ -38,7 +38,7 @@
 
 For the offline CLI, use **Node.js 22.23.2+ within Node 22** or **24.12.0+ within Node 24** (both verified on Linux), or **26.15.1+ within Node 26**, plus npm. The demo needs no model key after installation. The Node 22 and 24 lanes are for offline CLI only. Use patched Node 26 for self-hosting, account setup, and other non-CLI paths; the [reproducible release build](scripts/deploy/build-open-release.sh) and optional [pinned web proxy profile](src/web/platform-profile.mts) are pinned to **26.15.1**.
 
-Try the [standalone CLI](packages/cli/README.md) in an empty directory with `npx --yes @fundlix/cli@1.9.0 demo`. It writes four synthetic reports under `runs/`. To run from source, use the following POSIX shell commands.
+Try the [standalone CLI](packages/cli/README.md) in an empty directory with `npx --yes @fundlix/cli@1.9.0 demo`. The npm CLI has its own version number, separate from the server release. It writes four synthetic reports under `runs/`. To run from source, use the following POSIX shell commands.
 
 ```sh
 # Clone main for current development; use a release tag for a fixed version

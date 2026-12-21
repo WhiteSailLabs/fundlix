@@ -1,5 +1,7 @@
+import { checkBinding, combinedSignal, fail, signalAbort, validRunId } from './owner-authority.mts';
+export { ownerDataAuthority } from './owner-authority.mts';
 // Keep the original SOFR-only permission and tool definitions for existing Runs.
-import { SOURCES_PROFILE, catalog, readSource, slots, validateRead } from './owner-sources.mjs';
+import { SOURCES_PROFILE, catalog, readSource, validateRead } from './owner-sources.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { isSofrDate as validDate, expectedSofrSource } from './public-sofr-profile.mjs';
 
@@ -10,35 +12,6 @@ const REVISION = '@fundlix/data@1.3.0';
 const SUBJECT = 'New York Fed: Secured Overnight Financing Rate';
 const UNIT = 'percent';
 const BASIS = 'effective-date';
-const authorities = new WeakMap();
-
-function fail(code) {
-  throw Object.assign(new Error(code), { code });
-}
-function validProjectId(value) {
-  return typeof value === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(value);
-}
-function validDigest(value) {
-  return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value) && !/^0+$/.test(value);
-}
-function validRunId(value) {
-  return typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
-}
-function signalAbort(signal) {
-  if (signal?.aborted) signal.throwIfAborted();
-}
-function checkBinding(binding, projectId, configSha256) {
-  if (authorities.get(binding) === undefined) fail('OWNER_DATA_AUTHORITY_REQUIRED');
-  const state = authorities.get(binding);
-  if (state.projectId !== projectId || state.configSha256 !== configSha256)
-    fail('OWNER_DATA_BINDING_MISMATCH');
-  if (state.signal?.aborted) fail('OWNER_DATA_ACCESS_REVOKED');
-  return state;
-}
-function combinedSignal(...signals) {
-  const active = signals.filter(Boolean);
-  return active.length > 1 ? AbortSignal.any(active) : active[0];
-}
 function validArgs(args, required, optional = []) {
   if (
     !args ||
@@ -156,52 +129,6 @@ function assertSdkResult(result, requestedOn) {
         : 'OWNER_DATA_SOURCE_UNAVAILABLE'
     );
   }
-}
-
-/**
- * Return opaque Web-mount scope without I/O.
- * @param {{projectId?: string,configSha256?: string,signal?:AbortSignal,fetchImpl?: typeof fetch,profile?:string,keys?:Record<string,string>}} [options]
- */
-export function ownerDataAuthority({
-  projectId,
-  configSha256,
-  signal,
-  fetchImpl,
-  profile = 'fundlix-public-sofr@1',
-  keys = {}
-} = {}) {
-  if (
-    !validProjectId(projectId) ||
-    !['fundlix-public-sofr@1', SOURCES_PROFILE].includes(profile) ||
-    !keys ||
-    typeof keys !== 'object' ||
-    Array.isArray(keys) ||
-    Object.entries(keys).some(
-      ([name, value]) =>
-        !slots.includes(name) ||
-        typeof value !== 'string' ||
-        !/^[ -~]{1,1024}$/.test(value) ||
-        value.trim() !== value
-    ) ||
-    !validDigest(configSha256) ||
-    (signal !== undefined && typeof signal?.throwIfAborted !== 'function') ||
-    (fetchImpl !== undefined && typeof fetchImpl !== 'function')
-  )
-    fail('OWNER_DATA_AUTHORITY_INVALID');
-  signalAbort(signal);
-  const authority = Object.freeze({});
-  authorities.set(authority, {
-    projectId,
-    configSha256,
-    signal,
-    fetchImpl,
-    profile,
-    keys: Object.freeze({ ...keys }),
-    queried: new Set(),
-    requests: new Map(),
-    active: 0
-  });
-  return authority;
 }
 
 // The account host uses the same verified SOFR reader through its shared
