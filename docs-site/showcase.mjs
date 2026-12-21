@@ -66,7 +66,7 @@ function contours() {
     Array.from({length: 38}, (_,i) => `<path d="M-40 ${476+i*7}C510 ${790-i*5} 694 ${-45+i*18} 1030 ${214+i*7}S1340 ${375-i*16} 1490 ${62+i*9}"/>`).join('') + '</svg>';
 }
 
-export function welcome(lang, c, inner, prefix, repository, link) {
+export function welcome(lang, c, inner, prefix, starLink, link) {
   const t = translate(lang);
   const [headline, description] = c.headings[0];
   const split = headline.indexOf(lang === 'zh' ? ' AI ' : ' family ');
@@ -75,7 +75,7 @@ export function welcome(lang, c, inner, prefix, repository, link) {
     <h1>${headline.slice(0,split).trimEnd()} <em>${headline.slice(split).trimStart()}</em></h1>
     <p>${description}</p>
     <div class="actions">${link('#investing-questions', t('立即体验','Try a scenario') + ' →','button primary')}
-      ${link(repository, 'GitHub ↗','button')}</div>
+      ${starLink}</div>
     <small>${t('直接体验合成案例，无需登录或上传持仓。','Explore synthetic examples without an account or personal data.')}</small></div>
     ${report(lang, {src:prefix + 'assets/xiaoling.png', alt:c.mascot}, inner(2))}
     </div></div>`;
