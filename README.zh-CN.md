@@ -84,9 +84,9 @@ npm run agent -- --case document-compare
 
 **最近三个 GitHub 正式发布**
 
+- **[v2.0.6](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.6) · 拆开 Chat 和 Stream 的循环依赖，并加入静态防回归检查。**
 - **[v2.0.5](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.5) · 派发前检查预发准入和发布钩子。** [范围与验收](docs/handoffs/v2.0.5-release-preflight.md)
 - **[v2.0.4](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.4) · 离线读回指定发布版本的报告，修正不兼容的 PDF 请求后可复用 Run ID。** [离线读取指南](docs/offline-report-bundle.md#read-the-body-of-one-exact-publication)
-- **[v2.0.3](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.3) · 账号 Web 接入 Fundlix Data，养老练习可读回已确认的结果。** [查询说明](docs/account-postgres-qualification.md#multiple-owner-data-sources)
 
 上述发布指 GitHub 开源项目；托管预发和正式环境单独升级。
 
