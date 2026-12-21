@@ -299,10 +299,12 @@ async function fullReportRelay(t) {
     { stdio: 'ignore' }
   );
   const captured = [],
+    envelopes = [],
     prompts = [];
   let loseAck = false;
   const relay = createServer({ key: await readFile(key), cert: await readFile(cert) }, (socket) => {
     socket.on('error', () => {});
+    const recipients = [];
     socket.write('220 isolated fixture\r\n');
     let data = false,
       buf = '',
@@ -317,6 +319,7 @@ async function fullReportRelay(t) {
           continue;
         }
         if (data) {
+          envelopes.push(recipients.splice(0));
           captured.push(lines.join('\r\n'));
           lines = [];
           data = false;
@@ -328,7 +331,10 @@ async function fullReportRelay(t) {
         else if (/^auth plain /i.test(line)) {
           assert.equal(Buffer.from(line.split(' ')[2], 'base64').toString(), '\0fixture\0fixture');
           socket.write('235 OK\r\n');
-        } else if (/^(mail from|rcpt to):/i.test(line)) socket.write('250 OK\r\n');
+        } else if (/^rcpt to:/i.test(line)) {
+          recipients.push(line);
+          socket.write('250 OK\r\n');
+        } else if (/^mail from:/i.test(line)) socket.write('250 OK\r\n');
         else if (/^data$/i.test(line)) {
           data = true;
           socket.write('354 proceed\r\n');
@@ -380,6 +386,7 @@ async function fullReportRelay(t) {
     base,
     cert,
     captured,
+    envelopes,
     relayEnv,
     liveConfig,
     body,
@@ -585,7 +592,7 @@ test(
   'Owner creates two future briefs and one scheduled Worker delivers each on its own timer',
   dailyHttpPostgres,
   async (t) => {
-    const { base, cert, captured, relayEnv, liveConfig, body, env, prompts } =
+    const { base, cert, captured, envelopes, relayEnv, liveConfig, body, env, prompts } =
       await fullReportRelay(t);
     const origin = env.ETF_DAILY_WATCH_EMAIL_OWNER_ORIGIN;
     const subject = 'synthetic-brief-owner';
@@ -793,6 +800,7 @@ test(
       const mail = readMIME(captured[i]);
       assert.ok(mail[0].startsWith(edition + ' · 2026-11-23 ' + slot));
       assert.equal(mail[1], relayEnv.ETF_SCHEDULED_SMTP_VERIFIED_TO);
+      assert.deepEqual(envelopes[i], ['rcpt to:<' + relayEnv.ETF_SCHEDULED_SMTP_VERIFIED_TO + '>']);
       assert.equal(mail[3].replace(/\r\n/g, '\n').trimEnd(), report.body.text);
       const accepted = await receipt(projectDir, ids[i], row.date);
       assert.equal(accepted.attempts, 1);

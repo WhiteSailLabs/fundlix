@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs';
+import { closeSync, constants, fstatSync, openSync, readFileSync, realpathSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import {
   createScheduledReportEmailHook,
@@ -47,6 +47,25 @@ export function scheduledSmtpRecipient(target: unknown, revision: unknown) {
   });
 }
 
+// A system service may receive a root-owned file with a read-only access
+// mask. Accept that shape only on the actual read-only unit credential mount.
+// An ordinary group-readable file or a path that merely looks right is unsafe.
+function serviceCredential(fd: number, directory: string) {
+  if (
+    !/^\/run\/credentials\/[a-zA-Z0-9_.@-]+\.service$/.test(directory) ||
+    realpathSync(directory) !== directory
+  )
+    return false;
+  const id = /^mnt_id:\s+(\d+)$/m.exec(readFileSync('/proc/self/fdinfo/' + fd, 'utf8'))?.[1];
+  if (!id) return false;
+  return readFileSync('/proc/self/mountinfo', 'utf8')
+    .split('\n')
+    .some((line) => {
+      const [mount, , , , point, options] = line.split(' ');
+      return mount === id && point === directory && options.split(',').includes('ro');
+    });
+}
+
 // Opt in to one fixed credential on the service's existing private mount.
 // A missing credential never falls back to a stale environment password.
 function smtpPassword(env: Readonly<NodeJS.ProcessEnv>, password?: string) {
@@ -62,12 +81,17 @@ function smtpPassword(env: Readonly<NodeJS.ProcessEnv>, password?: string) {
     );
     try {
       const file = fstatSync(fd);
+      const privateFile = file.uid === process.geteuid?.() && !(file.mode & 0o077);
+      const mounted =
+        file.uid === 0 &&
+        [0o400, 0o440].includes(file.mode & 0o7777) &&
+        serviceCredential(fd, directory);
       if (
         !file.isFile() ||
+        file.nlink !== 1 ||
         file.size < 1 ||
         file.size > 2048 ||
-        file.mode & 0o077 ||
-        file.uid !== process.geteuid?.()
+        (!privateFile && !mounted)
       )
         fail();
       const value = readFileSync(fd, 'utf8');
