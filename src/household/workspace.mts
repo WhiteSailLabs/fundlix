@@ -1,3 +1,4 @@
+import { householdError, openHouseholdHistory } from './history.mts';
 import { basename, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -73,7 +74,7 @@ export async function householdAuthority(host: Host, write: boolean, now: () => 
     !grant.operations.includes('read') ||
     (write && !grant.operations.includes('confirm'))
   )
-    throw Error('Denied');
+    throw householdError('DENIED', 'Denied');
   return grant;
 }
 
@@ -88,7 +89,7 @@ export async function household(host: Host, raw: unknown, now = Date.now) {
     (body.action === 'compare' &&
       (authority.revoked.includes(body.original) || authority.revoked.includes(body.current)))
   )
-    throw Error('Revoked');
+    throw householdError('REVOKED', 'Revoked');
   const scope = digest(['household@1', authority.owner, projectId, authority.householdId]);
   const holdings =
     body.action === 'overview' && body.holdings.length
@@ -99,26 +100,18 @@ export async function household(host: Host, raw: unknown, now = Date.now) {
     { scope, readOnly: !write },
     async (tx, tables) => {
       if (!tables.includes('household_events') || digest(await authorize()) !== digest(authority))
-        throw Error('Unavailable');
-      const { rows } = await tx.query<{ payload: Event }>(
-        'SELECT payload FROM open_etf_runtime.household_events ORDER BY sequence'
-      );
-      const events = rows.map((r) => r.payload);
-      const append = async (event: Event) => {
-        await tx.query(
-          'INSERT INTO open_etf_runtime.household_events(sequence,payload) VALUES ($1,$2::jsonb)',
-          [events.length + 1, JSON.stringify(event)]
-        );
-      };
+        throw householdError('UNAVAILABLE', 'Unavailable');
+      const { events, append, reserve } = await openHouseholdHistory<Event>(tx);
       const allowed = (v: string) => !authority.revoked.includes(v);
       const drafts = events.filter((e): e is Draft => e.kind === 'draft');
       const committed = events.flatMap((e) => (e.kind === 'confirm' ? [e] : []));
       const head = committed.at(-1)?.version ?? null;
       const read = (v: string) => {
-        if (!allowed(v)) throw Error('Revoked');
+        if (!allowed(v)) throw householdError('REVOKED', 'Revoked');
         const commit = committed.find((c) => c.version === v);
         const d = drafts.find((x) => x.draft === commit?.draft);
-        if (!d || version(d.input, d.parent) !== v) throw Error('Invalid revision');
+        if (!d || version(d.input, d.parent) !== v)
+          throw householdError('INVALID', 'Invalid revision');
         return facts.parse(d.input);
       };
       if (body.action === 'open') {
@@ -144,7 +137,10 @@ export async function household(host: Host, raw: unknown, now = Date.now) {
         };
       }
       if (body.action === 'prepare') {
-        if (body.parent !== head || (head && !allowed(head))) throw Error('Stale baseline');
+        if (body.parent !== head || (head && !allowed(head)))
+          throw householdError('CONFLICT', 'Stale baseline');
+        // Only one competing draft can become the next head. Leave room for its review and confirmation.
+        reserve(3);
         const d: Draft = {
           kind: 'draft',
           draft: randomUUID(),
@@ -164,11 +160,13 @@ export async function household(host: Host, raw: unknown, now = Date.now) {
           (d.parent && !allowed(d.parent)) ||
           version(d.input, d.parent) !== d.preview
         )
-          throw Error('Unknown draft');
-        if (body.action === 'confirm' && body.preview !== d.preview) throw Error('Wrong preview');
+          throw householdError('INVALID', 'Unknown draft');
+        if (body.action === 'confirm' && body.preview !== d.preview)
+          throw householdError('CONFLICT', 'Wrong preview');
         const prior = committed.find((c) => c.draft === d.draft);
         if (prior) return { version: prior.version, duplicate: true };
-        if (d.expires <= now() || d.parent !== head) throw Error('Stale draft');
+        if (d.expires <= now() || d.parent !== head)
+          throw householdError('CONFLICT', 'Stale draft');
         const reviewed = events.some(
           (e) => e.kind === 'review' && e.draft === d.draft && e.version === d.preview
         );
@@ -176,15 +174,16 @@ export async function household(host: Host, raw: unknown, now = Date.now) {
           if (!reviewed) await append({ kind: 'review', draft: d.draft, version: d.preview });
           return { ...d, totals: balances(d.input) };
         }
-        if (!reviewed) throw Error('Review required');
+        if (!reviewed) throw householdError('CONFLICT', 'Review required');
         await append({ kind: 'confirm', draft: d.draft, version: d.preview });
         return { version: d.preview, duplicate: false };
       }
       if (body.action === 'compare') {
-        if (new Set(body.months).size !== body.months.length) throw Error('Duplicate month');
+        if (new Set(body.months).size !== body.months.length)
+          throw householdError('INVALID', 'Duplicate month');
         const original = read(body.original),
           current = read(body.current);
-        if (current.asOf < original.asOf) throw Error('Reversed dates');
+        if (current.asOf < original.asOf) throw householdError('INVALID', 'Reversed dates');
         return {
           original: body.original,
           current: body.current,
@@ -193,13 +192,14 @@ export async function household(host: Host, raw: unknown, now = Date.now) {
       }
       const input = read(body.version);
       if (body.action === 'baseline') {
-        await append({ kind: 'baseline', version: body.version });
+        if (events.findLast((event) => event.kind === 'baseline')?.version !== body.version)
+          await append({ kind: 'baseline', version: body.version });
         return { baseline: body.version };
       }
       if (body.action === 'overview') {
         const selected = body.holdings.map((id) => {
           const v = holdings.find((x) => x.versionId === id);
-          if (!v) throw Error('Unknown snapshot');
+          if (!v) throw householdError('INVALID', 'Unknown snapshot');
           return v;
         });
         return { version: body.version, ...overview(input, selected) };

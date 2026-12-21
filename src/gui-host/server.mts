@@ -4,6 +4,7 @@ import {
   publicSofrWebAuthority
 } from '../data/public-sofr-profile.mjs';
 import { planningExamples, planningPreview } from '../finance/planning/workbench.mts';
+import { householdHttpStatus } from '../household/history.mts';
 import { household } from '../household/workspace.mts';
 import { workspacePanel } from '../portfolio-ledger/workspace-panel.mts';
 import { privateHoldingIntent } from '../gui/portfolio-intent.mts';
@@ -2095,8 +2096,13 @@ async function openWorkspace(
             input
           );
           return send(200, view, undefined, timelineHeaders);
-        } catch {
-          return send(403, { error: 'HOUSEHOLD_REQUEST_UNAVAILABLE' }, undefined, timelineHeaders);
+        } catch (error) {
+          return send(
+            householdHttpStatus(error),
+            { error: 'HOUSEHOLD_REQUEST_UNAVAILABLE' },
+            undefined,
+            timelineHeaders
+          );
         }
       }
       if (pathname === '/api/owner/portfolio/query' || pathname === '/api/owner/portfolio/panel') {

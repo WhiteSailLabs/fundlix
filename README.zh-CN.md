@@ -37,7 +37,7 @@
 
 离线 CLI 可用 **Node.js 22.23.2 至 22.x**、**24.12.0 至 24.x**（均已在 Linux 验证）或 **26.15.1 至 26.x**，并需要 npm。安装依赖后，示例不需要模型密钥。Node 22 和 24 仅用于离线 CLI。自托管、账号安装等其他路径请使用已修复的 Node 26；[可复现发布构建](scripts/deploy/build-open-release.sh)和可选的[固定代理网络配置](src/web/platform-profile.mts)固定使用 **26.15.1**。
 
-在空目录运行 `npx --yes @fundlix/cli@1.9.0 demo` 即可试用[独立 CLI](packages/cli/README.md)。四份合成示例报告会保存在当前目录的 `runs/` 下。从源码运行时，可以使用下面的 POSIX shell 命令。
+在空目录运行 `npx --yes @fundlix/cli@1.9.0 demo` 即可试用[独立 CLI](packages/cli/README.md)。npm CLI 与服务端独立版本管理。四份合成示例报告会保存在当前目录的 `runs/` 下。从源码运行时，可以使用下面的 POSIX shell 命令。
 
 ```sh
 # main 是持续演进的开发分支；复现固定版本时使用对应 Release tag
@@ -73,7 +73,7 @@ npm run agent -- --case document-compare
 <a id="module-map"></a>
 ## 现在有哪些模块，做到哪了？
 
-**审阅版本: v2.0.3** · [模块、源码与证据](docs/module-status.zh-CN.md) · [交互地图](https://hpoenixf.com/eff-agent-article/open-etf-agent#module-map) · [完整矩阵](docs/assets/module-map.zh-CN.svg) · [六层文章原文](https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md) · [各版验证](docs/verification/README.md)
+**审阅版本: v2.0.3** · [模块、源码与证据](docs/module-status.zh-CN.md) · [交互地图](https://hpoenixf.com/eff-agent-article/open-etf-agent#module-map) · [完整矩阵](docs/assets/module-map.zh-CN.svg) · [六层文章原文](https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md) · [各版验证](docs/verification/README.zh-CN.md)
 
 六层图展示公开实现范围，并非功能完成率。
 <!-- module-map:end -->
@@ -97,7 +97,7 @@ npm run agent -- --case document-compare
 <a id="architecture"></a>
 ## 架构：沿一条执行链理解
 
-请求 → 权限与上下文 → 执行 → 查原始证据 → 保存 → 回读或交付。 [执行路径和练习](docs/module-guide.md).
+请求 → 权限与上下文 → 执行 → 查原始证据 → 保存 → 回读或交付。[执行路径和练习](docs/module-guide.zh-CN.md)。
 
 <a id="scope"></a>
 ## 适用与安全边界

@@ -1,7 +1,9 @@
+// @ts-check
 /**
  * Adapt a local observation fixture through the optional official Data SDK.
  * Importing this module does not load the SDK. Call this factory only when the
  * application explicitly enables the SDK provider.
+ * @param {{query: import('@fundlix/data').FundQuery, observations: import('@fundlix/data').FundObservation[], title?: string, revision?: string}} config
  */
 export async function officialProvider(config) {
   if (!config || typeof config !== 'object' || !config.query || !Array.isArray(config.observations))
@@ -37,6 +39,7 @@ export async function officialProvider(config) {
 
   return {
     capabilities,
+    /** @param {string} metric @param {{on:string}} date */
     async query(metric, { on }) {
       if (metric !== query.metric) throw new Error('OFFICIAL_METRIC_MISMATCH');
       const result = await readFund({ ...query, metric, on, knownBy: null }, observations);

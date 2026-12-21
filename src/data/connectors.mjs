@@ -1,3 +1,17 @@
+// @ts-check
+/**
+ * @typedef {{metric: string, title: string, revision: string, subject: string, unit: string, currency: string|null, basis: string}} Capability
+ * @typedef {'observedOn'|'disclosedOn'|'value'|'provider'|'reference'|'identityEvidence'} Field
+ * @typedef {Record<Field, string>} Mapping
+ * @typedef {Capability & {fields: Mapping}} MappedCapability
+ * @typedef {{timeoutMs?: number, maxBytes?: number}} Limits
+ * @typedef {Limits & {command: string, args: string[], env?: Record<string, string>}} McpTransport
+ * @typedef {McpTransport & {type: 'mcp', tool: string, request: Record<string, unknown>, responsePath?: string}} McpEndpoint
+ * @typedef {Limits & {type: 'http', url: string, method?: string, responsePath: string, queryParams: Record<string, unknown>}} HttpEndpoint
+ * @typedef {(McpEndpoint|HttpEndpoint) & {capabilities: MappedCapability[]}} ConnectorConfig
+ * @typedef {{on: string, knownBy?: string|null, metric?: string}} Query
+ * @typedef {{message?: string, name?: string}} SourceError
+ */
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
@@ -12,15 +26,18 @@ const FIELD_NAMES = [
   'identityEvidence'
 ];
 
+/** @param {string} code @returns {never} */
 function fail(code) {
   throw new Error(code);
 }
 
+/** @param {number} value @param {number} min @param {number} max @param {string} code */
 function boundedInteger(value, min, max, code) {
   if (!Number.isInteger(value) || value < min || value > max) fail(code);
   return value;
 }
 
+/** @param {unknown} path */
 function safePath(path) {
   if (typeof path !== 'string' || !path || path.length > 256) fail('INVALID_MAPPING');
   const parts = path.split('.');
@@ -28,14 +45,19 @@ function safePath(path) {
   return parts;
 }
 
+/** @param {unknown} value @param {string} path @returns {unknown} */
 function readPath(value, path) {
-  return safePath(path).reduce((current, key) => current?.[key], value);
+  return safePath(path).reduce(
+    (current, key) => /** @type {Record<string, unknown>|null} */ (current)?.[key],
+    value
+  );
 }
 
+/** @param {Mapping} fields */
 function validateFields(fields) {
   if (!fields || typeof fields !== 'object' || Array.isArray(fields)) fail('INVALID_MAPPING');
   if (
-    FIELD_NAMES.some((name) => typeof fields[name] !== 'string') ||
+    FIELD_NAMES.some((name) => typeof fields[/** @type {Field} */ (name)] !== 'string') ||
     Object.keys(fields).some((key) => !FIELD_NAMES.includes(key))
   )
     fail('INVALID_MAPPING');
@@ -43,6 +65,7 @@ function validateFields(fields) {
   return fields;
 }
 
+/** @param {MappedCapability[]} capabilities */
 function validateCapabilities(capabilities) {
   if (!Array.isArray(capabilities) || capabilities.length < 1 || capabilities.length > 32)
     fail('INVALID_CONFIG');
@@ -63,6 +86,7 @@ function validateCapabilities(capabilities) {
   });
 }
 
+/** @param {unknown} value @param {boolean} [optional] */
 function validateDate(value, optional = false) {
   if (optional && (value === undefined || value === null)) return;
   if (typeof value !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(value)) fail('INVALID_QUERY');
@@ -71,6 +95,7 @@ function validateDate(value, optional = false) {
     fail('INVALID_QUERY');
 }
 
+/** @param {Record<string, unknown>|undefined|null} row @param {Mapping} fields */
 function project(row, fields) {
   if (!row || typeof row !== 'object' || Array.isArray(row)) return null;
   if (row.status !== undefined && row.status !== 'available') fail('SOURCE_STATUS_REJECTED');
@@ -86,12 +111,14 @@ function project(row, fields) {
     typeof value !== 'string' ||
     typeof provider !== 'string' ||
     typeof reference !== 'string' ||
+    typeof identityEvidence !== 'string' ||
     !['synthetic', 'request-only', 'verified-response'].includes(identityEvidence)
   )
     return null;
   return { observedOn, disclosedOn, value, source: { provider, reference, identityEvidence } };
 }
 
+/** @param {string} raw */
 function assertEndpoint(raw) {
   let url;
   try {
@@ -111,11 +138,15 @@ function assertEndpoint(raw) {
   return url;
 }
 
+/** @param {unknown} value @param {Query} query @returns {unknown} */
 function fill(value, query) {
   if (typeof value === 'string') {
     const exact = /^\{(on|knownBy|metric)\}$/.exec(value);
-    if (exact) return query[exact[1]] ?? null;
-    return value.replace(/\{(on|knownBy)\}/g, (_, key) => query[key] ?? '');
+    if (exact) return query[/** @type {keyof Query} */ (exact[1])] ?? null;
+    return value.replace(
+      /\{(on|knownBy)\}/g,
+      (_, key) => query[/** @type {'on'|'knownBy'} */ (key)] ?? ''
+    );
   }
   if (Array.isArray(value)) return value.map((entry) => fill(entry, query));
   if (value && typeof value === 'object')
@@ -123,6 +154,7 @@ function fill(value, query) {
   return value;
 }
 
+/** @param {Query} query */
 function validateQuery(query) {
   if (
     !query ||
@@ -135,9 +167,10 @@ function validateQuery(query) {
   validateDate(query.knownBy, true);
 }
 
+/** @param {HttpEndpoint} config @param {Query} query @param {AbortSignal} signal */
 async function readHttp(config, query, signal) {
   const url = new URL(config.url);
-  const params = fill(config.queryParams ?? {}, query);
+  const params = /** @type {Record<string, unknown>} */ (fill(config.queryParams ?? {}, query));
   for (const [key, value] of Object.entries(params)) {
     if (typeof value !== 'string' && typeof value !== 'number') fail('INVALID_CONFIG');
     url.searchParams.set(key, String(value));
@@ -152,7 +185,7 @@ async function readHttp(config, query, signal) {
   const limit = boundedInteger(config.maxBytes ?? 65_536, 1, MAX_RESPONSE_BYTES, 'INVALID_CONFIG');
   const declared = Number(response.headers.get('content-length'));
   if (Number.isFinite(declared) && declared > limit) fail('SOURCE_TOO_LARGE');
-  const reader = response.body.getReader();
+  const reader = /** @type {ReadableStream<Uint8Array>} */ (response.body).getReader();
   const chunks = [];
   let size = 0;
   for (;;) {
@@ -165,6 +198,7 @@ async function readHttp(config, query, signal) {
     }
     chunks.push(value);
   }
+  /** @type {Record<string, unknown>|null} */
   let parsed;
   try {
     parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
@@ -182,7 +216,9 @@ async function readHttp(config, query, signal) {
   return rows;
 }
 
+/** @template T @param {Promise<T>} operation @param {number} ms @param {string} code @returns {Promise<T>} */
 async function beforeDeadline(operation, ms, code) {
+  /** @type {ReturnType<typeof setTimeout>|undefined} */
   let timer;
   try {
     return await Promise.race([
@@ -196,6 +232,7 @@ async function beforeDeadline(operation, ms, code) {
   }
 }
 
+/** @param {McpTransport} config */
 export async function makeMcp(config) {
   if (
     typeof config.command !== 'string' ||
@@ -224,24 +261,33 @@ export async function makeMcp(config) {
     await beforeDeadline(client.connect(transport), timeoutMs, 'SOURCE_TIMEOUT');
   } catch (error) {
     await client.close().catch(() => {});
-    fail(error.message === 'SOURCE_TIMEOUT' ? 'SOURCE_TIMEOUT' : 'SOURCE_UNAVAILABLE');
+    fail(
+      /** @type {SourceError} */ (error).message === 'SOURCE_TIMEOUT'
+        ? 'SOURCE_TIMEOUT'
+        : 'SOURCE_UNAVAILABLE'
+    );
   }
   return { client, transport };
 }
 
+/** @param {Client} client @param {string} name @param {number} [timeoutMs] */
 async function assertTool(client, name, timeoutMs = 10_000) {
   if (typeof name !== 'string' || !name) fail('INVALID_CONFIG');
   const available = await beforeDeadline(client.listTools(), timeoutMs, 'SOURCE_TIMEOUT');
   if (!available.tools.some((tool) => tool.name === name)) fail('MCP_TOOL_UNAVAILABLE');
 }
 
+/** @param {Client} client @param {McpEndpoint} config @param {Query} query @param {AbortSignal} signal */
 async function callMcp(client, config, query, signal) {
-  const args = fill(config.request, query);
+  const args = /** @type {Record<string, unknown>} */ (fill(config.request, query));
   if (signal?.aborted) fail('SOURCE_TIMEOUT');
   try {
-    const response = await client.callTool({ name: config.tool, arguments: args }, undefined, {
-      timeout: config.timeoutMs ?? 10_000
-    });
+    // The MCP client defaults to CallToolResultSchema; its TS signature also includes the opt-in legacy schema.
+    const response = /** @type {import('@modelcontextprotocol/sdk/types.js').CallToolResult} */ (
+      await client.callTool({ name: config.tool, arguments: args }, undefined, {
+        timeout: config.timeoutMs ?? 10_000
+      })
+    );
     if (response.isError) fail('SOURCE_FAILED');
     if (!response.structuredContent || typeof response.structuredContent !== 'object')
       fail('INVALID_SOURCE_RESPONSE');
@@ -253,19 +299,23 @@ async function callMcp(client, config, query, signal) {
     return response.structuredContent;
   } catch (error) {
     fail(
-      signal?.aborted || error.name === 'TimeoutError' || /timed out/i.test(error.message)
+      signal?.aborted ||
+        /** @type {SourceError} */ (error).name === 'TimeoutError' ||
+        /timed out/i.test(/** @type {string} */ (/** @type {SourceError} */ (error).message))
         ? 'SOURCE_TIMEOUT'
         : 'SOURCE_FAILED'
     );
   }
 }
 
+/** @param {Limits} config @param {Query} query */
 function timeout(config, query) {
   validateQuery(query);
   const ms = boundedInteger(config.timeoutMs ?? 10_000, 1, MAX_TIMEOUT_MS, 'INVALID_CONFIG');
   return AbortSignal.timeout(ms);
 }
 
+/** @param {ConnectorConfig} config */
 export async function openDataConnector(config) {
   if (!config || typeof config !== 'object' || !['mcp', 'http'].includes(config.type))
     fail('INVALID_CONFIG');
@@ -273,6 +323,7 @@ export async function openDataConnector(config) {
   const timeoutMs = boundedInteger(config.timeoutMs ?? 10_000, 1, MAX_TIMEOUT_MS, 'INVALID_CONFIG');
   boundedInteger(config.maxBytes ?? 65_536, 1, MAX_RESPONSE_BYTES, 'INVALID_CONFIG');
 
+  /** @type {Client|undefined} */
   let client;
   if (config.type === 'mcp') {
     if (
@@ -287,7 +338,11 @@ export async function openDataConnector(config) {
       await assertTool(client, config.tool, timeoutMs);
     } catch (error) {
       await client.close().catch(() => {});
-      fail(error.message === 'SOURCE_TIMEOUT' ? 'SOURCE_TIMEOUT' : 'SOURCE_UNAVAILABLE');
+      fail(
+        /** @type {SourceError} */ (error).message === 'SOURCE_TIMEOUT'
+          ? 'SOURCE_TIMEOUT'
+          : 'SOURCE_UNAVAILABLE'
+      );
     }
   } else {
     assertEndpoint(config.url);
@@ -307,6 +362,7 @@ export async function openDataConnector(config) {
   let closed = false;
   const provider = {
     capabilities: mapped.map(({ descriptor }) => descriptor),
+    /** @param {string} metric @param {Query} query */
     async query(metric, query) {
       if (closed) fail('SOURCE_CLOSED');
       validateQuery(query);
@@ -317,32 +373,42 @@ export async function openDataConnector(config) {
       try {
         result =
           config.type === 'mcp'
-            ? await callMcp(client, config, query, signal)
+            ? await callMcp(/** @type {Client} */ (client), config, query, signal)
             : await readHttp(config, { ...query, metric }, signal);
       } catch (error) {
         if (
-          error.message === 'SOURCE_TIMEOUT' ||
-          error.name === 'TimeoutError' ||
-          error.name === 'AbortError'
+          /** @type {SourceError} */ (error).message === 'SOURCE_TIMEOUT' ||
+          /** @type {SourceError} */ (error).name === 'TimeoutError' ||
+          /** @type {SourceError} */ (error).name === 'AbortError'
         )
           fail('SOURCE_TIMEOUT');
         throw error;
       }
       const candidates =
         config.type === 'mcp' ? readPath(result, config.responsePath ?? 'observation') : result;
-      const rows = Array.isArray(candidates) ? candidates : candidates == null ? [] : [candidates];
+      // Only the status/metric and mapped field paths are consumed before projection.
+      const rows = /** @type {(Record<string, unknown>|null)[]} */ (
+        Array.isArray(candidates) ? candidates : candidates == null ? [] : [candidates]
+      );
       if (mapped.length > 1 && rows.some((row) => row?.metric !== metric))
         fail('INVALID_SOURCE_RESPONSE');
       if (rows.length > 1) fail('AMBIGUOUS_SOURCE_RESULT');
-      const sourceStatus = config.type === 'mcp' ? result.status : rows[0]?.status;
-      if (sourceStatus !== undefined && !['available', 'missing'].includes(sourceStatus))
+      const sourceStatus =
+        config.type === 'mcp'
+          ? /** @type {Record<string, unknown>} */ (result).status
+          : rows[0]?.status;
+      if (
+        sourceStatus !== undefined &&
+        (typeof sourceStatus !== 'string' || !['available', 'missing'].includes(sourceStatus))
+      )
         fail('SOURCE_STATUS_REJECTED');
       if (sourceStatus === 'available' && rows.length !== 1) fail('INVALID_SOURCE_RESPONSE');
       if (sourceStatus === 'missing' && rows.length !== 0) fail('INVALID_SOURCE_RESPONSE');
       const projected = rows.map((row) => project(row, entry.fields));
       if (projected.some((row) => !row)) fail('INVALID_SOURCE_RESPONSE');
-      if (projected.length && projected[0].observedOn !== query.on) fail('INVALID_SOURCE_RESPONSE');
-      return projected;
+      if (projected.length && projected[0]?.observedOn !== query.on)
+        fail('INVALID_SOURCE_RESPONSE');
+      return /** @type {NonNullable<(typeof projected)[number]>[]} */ (projected);
     }
   };
   return {
@@ -355,15 +421,19 @@ export async function openDataConnector(config) {
   };
 }
 
+/** @param {McpEndpoint} config @param {Record<string, unknown>} [request] */
 export async function readUntrustedMcpText(config, request = {}) {
   if (!config || config.type !== 'mcp') fail('INVALID_CONFIG');
   const timeoutMs = boundedInteger(config.timeoutMs ?? 10_000, 1, MAX_TIMEOUT_MS, 'INVALID_CONFIG');
   const { client } = await makeMcp(config);
   try {
     await assertTool(client, config.tool, timeoutMs);
-    const response = await client.callTool({ name: config.tool, arguments: request }, undefined, {
-      timeout: timeoutMs
-    });
+    // The MCP client defaults to CallToolResultSchema; its TS signature also includes the opt-in legacy schema.
+    const response = /** @type {import('@modelcontextprotocol/sdk/types.js').CallToolResult} */ (
+      await client.callTool({ name: config.tool, arguments: request }, undefined, {
+        timeout: timeoutMs
+      })
+    );
     if (response.isError) fail('SOURCE_FAILED');
     const blocks = (response.content ?? []).filter((block) => block.type === 'text');
     if (

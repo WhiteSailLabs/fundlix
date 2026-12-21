@@ -261,3 +261,14 @@ test('planning exposes schemas without any usable reader and rebinding cannot re
   );
   assert.equal(calls.length, 1);
 });
+
+test('authorities remain private to the store that created them', async () => {
+  const { createAuthorityStore } = await import('../src/data/owner-authority.mts');
+  const a = createAuthorityStore();
+  const b = createAuthorityStore();
+  const handle = a.ownerDataAuthority({ projectId, configSha256 });
+  assert.equal(a.checkBinding(handle, projectId, configSha256).projectId, projectId);
+  assert.throws(() => b.checkBinding(handle, projectId, configSha256), {
+    code: 'OWNER_DATA_AUTHORITY_REQUIRED'
+  });
+});
