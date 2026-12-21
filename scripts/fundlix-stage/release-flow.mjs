@@ -2,7 +2,7 @@
 // One version input for the managed release, with version-scoped evidence and fixed executor hooks.
 // Hooks come from a host-registered file, never from GitHub PRs, candidate artifacts, or model output.
 import { spawn } from 'node:child_process';
-import { lstat, readFile, realpath } from 'node:fs/promises';
+import { access, constants, lstat, readFile, realpath } from 'node:fs/promises';
 import { isAbsolute, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { performance } from 'node:perf_hooks';
@@ -128,35 +128,83 @@ export async function runRelease(version, hooks, emit = () => {}) {
   return format('publish', 'PUBLISHED_VERIFIED', 'COMPLETE', { counts });
 }
 
-async function readConfig(file) {
-  if (!file || !isAbsolute(file) || (await realpath(file)) !== file)
-    throw Error('Invalid managed configuration');
-  const meta = await lstat(file);
+class ControllerPreflightError extends Error {
+  constructor(phase, code, next) {
+    super(code);
+    this.status = { phase, code, next };
+  }
+}
+
+const configError = (code, next = 'CHECK_EXISTING_CONTROLLER_CONFIG') =>
+  new ControllerPreflightError('prepare', code, next);
+
+async function readConfig(file, { inspectOnly = false } = {}) {
+  if (!file) throw configError('MANAGED_EXECUTOR_CONFIG_NOT_SET', 'SET_EXISTING_CONTROLLER_CONFIG');
+  if (!isAbsolute(file) || resolve(file) !== file)
+    throw configError('MANAGED_EXECUTOR_CONFIG_NONCANONICAL');
+  let meta;
+  try {
+    if ((await realpath(file)) !== file) throw configError('MANAGED_EXECUTOR_CONFIG_NONCANONICAL');
+    meta = await lstat(file);
+  } catch (err) {
+    if (err instanceof ControllerPreflightError) throw err;
+    throw configError(
+      ['ENOENT', 'ENOTDIR'].includes(err?.code)
+        ? 'MANAGED_EXECUTOR_CONFIG_MISSING'
+        : 'MANAGED_EXECUTOR_CONFIG_UNREADABLE'
+    );
+  }
   if (
     !meta.isFile() ||
     (meta.mode & 0o077) !== 0 ||
     meta.size > 32768 ||
     ![0, process.geteuid?.()].includes(meta.uid)
   )
-    throw Error('Invalid managed configuration');
-  const c = JSON.parse(await readFile(file, 'utf8'));
+    throw configError('MANAGED_EXECUTOR_CONFIG_UNSAFE');
+  let data;
+  try {
+    data = await readFile(file, 'utf8');
+  } catch {
+    throw configError('MANAGED_EXECUTOR_CONFIG_UNREADABLE');
+  }
+  let c;
+  try {
+    c = JSON.parse(data);
+    if (inspectOnly && (!c || typeof c !== 'object' || Array.isArray(c)))
+      throw Error('Invalid controller config shape');
+  } catch {
+    throw configError('MANAGED_EXECUTOR_CONFIG_MALFORMED', 'CHECK_CONTROLLER_CONFIG_FORMAT');
+  }
   const hooks = {};
   for (const name of ['prepare', 'stage', 'publish']) {
-    const { path, timeoutSeconds } = c[name] ?? {};
-    if (
-      typeof path !== 'string' ||
-      !isAbsolute(path) ||
-      (await realpath(path)) !== path ||
-      !Number.isSafeInteger(timeoutSeconds) ||
-      timeoutSeconds < 1 ||
-      timeoutSeconds > 7200
-    ) {
-      throw Error('Invalid managed hook');
+    try {
+      const { path, timeoutSeconds } = c[name] ?? {};
+      if (
+        typeof path !== 'string' ||
+        !isAbsolute(path) ||
+        (await realpath(path)) !== path ||
+        !Number.isSafeInteger(timeoutSeconds) ||
+        timeoutSeconds < 1 ||
+        timeoutSeconds > 7200
+      )
+        throw Error('Invalid managed hook');
+      const stat = await lstat(path);
+      if (
+        !stat.isFile() ||
+        (stat.mode & 0o022) !== 0 ||
+        ![0, process.geteuid?.()].includes(stat.uid)
+      )
+        throw Error('Invalid managed hook');
+      // Check current process permissions without executing or reading hook executable bytes.
+      if (inspectOnly) await access(path, constants.X_OK);
+      hooks[name] = (input) => runHook(path, input, timeoutSeconds);
+    } catch {
+      throw new ControllerPreflightError(
+        name,
+        'MANAGED_EXECUTOR_HOOK_INVALID',
+        'CHECK_EXISTING_PHASE_HOOK'
+      );
     }
-    const stat = await lstat(path);
-    if (!stat.isFile() || (stat.mode & 0o022) !== 0 || ![0, process.geteuid?.()].includes(stat.uid))
-      throw Error('Invalid managed hook');
-    hooks[name] = (input) => runHook(path, input, timeoutSeconds);
   }
   return hooks;
 }
@@ -210,19 +258,34 @@ function runHook(path, input, timeoutSeconds) {
 
 async function cli() {
   const log = (x) => process.stdout.write(JSON.stringify(x) + '\n');
-  if (process.argv.length !== 3 || !semver.test(process.argv[2]) || process.argv[2].length > 32) {
+  const inspectOnly = process.argv.length === 4 && process.argv[3] === '--preflight-only';
+  if (
+    (process.argv.length !== 3 && !inspectOnly) ||
+    !semver.test(process.argv[2]) ||
+    process.argv[2].length > 32
+  ) {
     log(format('prepare', 'INVALID_VERSION', 'USE_STABLE_VERSION'));
     process.exitCode = 2;
     return;
   }
   let hooks;
   try {
-    hooks = await readConfig(process.env.FUNDLIX_RELEASE_EXECUTOR_CONFIG);
-  } catch {
+    hooks = await readConfig(process.env.FUNDLIX_RELEASE_EXECUTOR_CONFIG, { inspectOnly });
+  } catch (err) {
+    if (inspectOnly && err instanceof ControllerPreflightError) {
+      const { phase, code, next } = err.status;
+      log(format(phase, code, next));
+      process.exitCode = 2;
+      return;
+    }
     log(
       format('prepare', 'MANAGED_EXECUTOR_CONFIG_UNAVAILABLE', 'REGISTER_EXISTING_EXECUTORS_ONCE')
     );
     process.exitCode = 2;
+    return;
+  }
+  if (inspectOnly) {
+    log(format('prepare', 'MANAGED_EXECUTOR_CONFIG_READY', 'RUN_MANAGED_RELEASE_WHEN_AUTHORIZED'));
     return;
   }
   const result = await runRelease(process.argv[2], hooks, log);
