@@ -836,6 +836,7 @@ function render(lang, i) {
     '<html lang="' + esc(c.language) + '"><head>',
     '<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">',
     metadata(lang, i),
+    '<script type="module" src="' + p + 'analytics.js"></script>',
     '<link rel="icon" type="image/png" href="' + p + 'assets/xiaoling.png">',
     '<link rel="stylesheet" href="' + p + 'docs.css">',
     '</head><body><a class="skip" href="#content">' + text(c.skip) + '</a>',
