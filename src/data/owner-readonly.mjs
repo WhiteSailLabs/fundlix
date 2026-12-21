@@ -1,9 +1,18 @@
-import { checkBinding, combinedSignal, fail, signalAbort, validRunId } from './owner-authority.mts';
-export { ownerDataAuthority } from './owner-authority.mts';
+import {
+  createAuthorityStore,
+  combinedSignal,
+  fail,
+  signalAbort,
+  validRunId
+} from './owner-authority.mts';
+
 // Keep the original SOFR-only permission and tool definitions for existing Runs.
 import { SOURCES_PROFILE, catalog, readSource, validateRead } from './owner-sources.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { isSofrDate as validDate, expectedSofrSource } from './public-sofr-profile.mjs';
+
+const { ownerDataAuthority, checkBinding } = createAuthorityStore();
+export { ownerDataAuthority };
 
 const CONNECTION = 'nyfed-sofr';
 const METRIC = 'rates.sofr';
