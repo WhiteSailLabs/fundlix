@@ -3,10 +3,7 @@ import test from 'node:test';
 import { readFile, readdir } from 'node:fs/promises';
 
 test('new data modules are strictly typed; the legacy inventory may only shrink', async () => {
-  const legacy = new Set([
-    'research.mjs',
-    'session.mjs'
-  ]);
+  const legacy = new Set(['research.mjs', 'session.mjs']);
   const root = new URL('../src/data/', import.meta.url);
   for (const filename of await readdir(root, { recursive: true })) {
     if (!/\.(?:c|m)?(?:ts|js)$/.test(filename)) continue;
