@@ -197,6 +197,22 @@ test('normal GUI keeps exact saved body available while telemetry hangs; model, 
     try {
       release(new Response(null, { status: 204 }));
       await gui?.close();
+      // GUI shutdown does not join the detached exporter. Its intent is already
+      // durable when send starts, but the result is written after release.
+      if (sent.length) {
+        const directory = join(dir, 'langfuse-export');
+        for (let i = 0; i < 120; i++) {
+          const files = await readdir(directory);
+          if (files.some((name) => name.endsWith('.settled.json'))) break;
+          await delay(25);
+        }
+        const receipts = (await readdir(directory)).filter((name) =>
+          name.endsWith('.settled.json')
+        );
+        assert.equal(receipts.length, 1);
+        const receipt = JSON.parse(await readFile(join(directory, receipts[0]), 'utf8'));
+        assert.equal(receipt.state, 'transport-accepted');
+      }
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
