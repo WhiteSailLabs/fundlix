@@ -14,7 +14,7 @@ const repository = 'https://github.com/hpoenixf/fundlix';
 const evalRepository = 'https://github.com/hpoenixf/fundlix-eval';
 const suiteRepository = 'https://github.com/hpoenixf/agent-engineering-suite';
 const blob = repository + '/blob/main/';
-const articleSite = 'https://hpoenixf.com/eff-agent-article/';
+const articleSite = 'https://hpoenixf.com/fundlix-article/';
 const check = process.argv[2] === '--check';
 const esc = (value) =>
   String(value).replace(

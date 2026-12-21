@@ -320,17 +320,17 @@ Keep historical support narrow: pinned snapshots run independently, delivered ar
 
 See the [original roadmap][original-roadmap] and [capability matrix][original-matrix] for the original planning and boundaries; never infer completion from version numbers.
 
-[result]: https://hpoenixf.com/eff-agent-article/en/articles/financial-agent-python-result-consumption
-[publication]: https://hpoenixf.com/eff-agent-article/en/articles/019-agent-answer-publication
-[async-delivery]: https://hpoenixf.com/eff-agent-article/en/articles/agent-asynchronous-research-time-bound-delivery
+[result]: https://hpoenixf.com/fundlix-article/en/articles/financial-agent-python-result-consumption
+[publication]: https://hpoenixf.com/fundlix-article/en/articles/019-agent-answer-publication
+[async-delivery]: https://hpoenixf.com/fundlix-article/en/articles/agent-asynchronous-research-time-bound-delivery
 [v08]: https://github.com/hpoenixf/open-etf-agent/tree/2c096ce47be2161f97531170af07ef255872f8b1
-[time]: https://hpoenixf.com/eff-agent-article/en/articles/agent-temporal-semantics-market-calendar
-[memory]: https://hpoenixf.com/eff-agent-article/en/articles/026-agent-memory-forget-durable-effects
-[human]: https://hpoenixf.com/eff-agent-article/en/articles/agent-durable-human-interaction-response-adoption
-[child]: https://hpoenixf.com/eff-agent-article/en/articles/agent-subagent-context-specialization
-[rag]: https://hpoenixf.com/eff-agent-article/en/articles/027-rag-revocation-publish-replay
-[admission]: https://hpoenixf.com/eff-agent-article/en/articles/agent-provider-admission-capacity-lease
-[schedule]: https://hpoenixf.com/eff-agent-article/en/articles/agent-autonomous-scheduled-research
+[time]: https://hpoenixf.com/fundlix-article/en/articles/agent-temporal-semantics-market-calendar
+[memory]: https://hpoenixf.com/fundlix-article/en/articles/026-agent-memory-forget-durable-effects
+[human]: https://hpoenixf.com/fundlix-article/en/articles/agent-durable-human-interaction-response-adoption
+[child]: https://hpoenixf.com/fundlix-article/en/articles/agent-subagent-context-specialization
+[rag]: https://hpoenixf.com/fundlix-article/en/articles/027-rag-revocation-publish-replay
+[admission]: https://hpoenixf.com/fundlix-article/en/articles/agent-provider-admission-capacity-lease
+[schedule]: https://hpoenixf.com/fundlix-article/en/articles/agent-autonomous-scheduled-research
 [original-roadmap]: https://github.com/hpoenixf/open-etf-agent/blob/c390eb2dd951b53b1dab2d64a9cd72d216fde8dc/docs/plan/02-roadmap-research.md
 [original-matrix]: https://github.com/hpoenixf/open-etf-agent/blob/c390eb2dd951b53b1dab2d64a9cd72d216fde8dc/docs/plan/05-coverage-matrix.md
 

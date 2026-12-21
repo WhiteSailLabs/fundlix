@@ -18,4 +18,4 @@
 
 每册都包含任务、示例、动手步骤、失败变体和参考答案。三册共有的[合成案例 JSON](case-fixtures.zh-CN.json)可以直接复制到自己的练习目录，用来对照答案或扩展测试。示例材料为手册原创教学素材，不是真实基金资料、持仓或投资建议。固定项目演练以 [Open ETF Agent v0.48.0](https://github.com/hpoenixf/open-etf-agent/releases/tag/v0.48.0) 为准；使用公开离线演示和定向测试不需要模型密钥，首次安装锁定依赖可能需要联网。教学练习与公开版自带例子有意分开：不要把手册里的合成文件当成公开版的内置数据。
 
-想了解设计来由，可读 [Skill 为什么不只是 Prompt](https://hpoenixf.com/eff-agent-article/articles/agent-skill-from-markdown-to-callable-research)、[从搜索到连续阅读](https://hpoenixf.com/eff-agent-article/articles/021-agent-web-research-from-search-to-deep-reading) 和 [为什么独立处理结果发布](https://hpoenixf.com/eff-agent-article/articles/019-agent-answer-publication)。这些是手册之外的延伸阅读，不是完成练习的前置条件。
+想了解设计来由，可读 [Skill 为什么不只是 Prompt](https://hpoenixf.com/fundlix-article/articles/agent-skill-from-markdown-to-callable-research)、[从搜索到连续阅读](https://hpoenixf.com/fundlix-article/articles/021-agent-web-research-from-search-to-deep-reading) 和 [为什么独立处理结果发布](https://hpoenixf.com/fundlix-article/articles/019-agent-answer-publication)。这些是手册之外的延伸阅读，不是完成练习的前置条件。

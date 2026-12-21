@@ -14,7 +14,7 @@
 **Fundlix 是可自部署的财富管理与投资研究工作台。** 查一份资料，沿引用核对原文，再打开当时的报告，不用让模型重做。原名 Open ETF Agent。
 
 - **想试产品？** [打开本地研究工作台](#try-workspace)。可用 Docker Compose 同时启动应用和 PostgreSQL；合成示例不用模型密钥。
-- **想学 Agent 怎么工作？** [运行离线 CLI 示例](#quickstart)。不需要数据库或密钥，跑完可查看报告、证据索引和执行记录。也可以先读[一条研究是怎么保存和回读的](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-verify-and-reopen-research)。
+- **想学 Agent 怎么工作？** [运行离线 CLI 示例](#quickstart)。不需要数据库或密钥，跑完可查看报告、证据索引和执行记录。也可以先读[一条研究是怎么保存和回读的](https://hpoenixf.com/fundlix-article/articles/open-etf-agent-verify-and-reopen-research)。
 
 [产品文档与试用](https://hpoenixf.com/fundlix/zh-CN/) · [最新正式版](https://github.com/hpoenixf/fundlix/releases/latest) · [架构与可运行模块](#module-map) · [完整资料](#documentation) · [反馈与参与](#反馈与参与) · [免安装：核对 IVV 费用原表](https://hpoenixf.com/fundlix/zh-CN/try/#ivv-disclosure)
 
@@ -73,7 +73,7 @@ npm run agent -- --case document-compare
 <a id="module-map"></a>
 ## 现在有哪些模块，做到哪了？
 
-**审阅版本: v2.0.3** · [模块、源码与证据](docs/module-status.zh-CN.md) · [交互地图](https://hpoenixf.com/eff-agent-article/open-etf-agent#module-map) · [完整矩阵](docs/assets/module-map.zh-CN.svg) · [六层文章原文](https://github.com/hpoenixf/fundlix-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md) · [各版验证](docs/verification/README.zh-CN.md)
+**审阅版本: v2.0.3** · [模块、源码与证据](docs/module-status.zh-CN.md) · [交互地图](https://hpoenixf.com/fundlix-article/open-etf-agent#module-map) · [完整矩阵](docs/assets/module-map.zh-CN.svg) · [六层文章原文](https://github.com/hpoenixf/fundlix-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md) · [各版验证](docs/verification/README.zh-CN.md)
 
 六层图展示公开实现范围，并非功能完成率。
 <!-- module-map:end -->
@@ -130,7 +130,7 @@ npm run agent -- --case document-compare
 
 ## 作者
 
-**作者 hpoenixf：10 年开发经验，5 年金融业务系统研发经验。** 全栈偏前端，关注 Agent 工程实践，把系统设计、可运行实现与验证证据连接起来。 [个人博客](https://hpoenixf.com/) · [工程文集](https://hpoenixf.com/eff-agent-article/)
+**作者 hpoenixf：10 年开发经验，5 年金融业务系统研发经验。** 全栈偏前端，关注 Agent 工程实践，把系统设计、可运行实现与验证证据连接起来。 [个人博客](https://hpoenixf.com/) · [工程文集](https://hpoenixf.com/fundlix-article/)
 
 <a id="wechat-public-account"></a>
 ### 微信公众号 · 小飞的 AI 投研工坊

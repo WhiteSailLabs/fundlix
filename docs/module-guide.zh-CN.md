@@ -101,7 +101,7 @@ node src/cli.mjs --case memory-recall --memory-library /absolute/path/to/existin
 
 `--temporary` 在导入/打开/扫描/读取所选 Memory Owner 前优先生效；即使已配置路径不存在也不访问它，独立合成文档任务照常完成。该选项只属于 `memory-recall`，不与 observe 或其他 case 混用。启用 Memory 时，缺失、损坏或符号链接库明确拒绝，不创建或修复。既有投影检查在后续请求中过滤已更正/遗忘的 typed entry；不能收回已发送字节，也不承诺文件库更改与分派原子化。不增加 schema、自动学习、向量服务或跨版本活跃 Run 恢复。
 
-[合同](../openspec/changes/v014-memory-consumer/spec.md) · [实际资格状态](../openspec/changes/v014-memory-consumer/evidence.md) · [Memory 文章与合成库准备步骤](https://hpoenixf.com/eff-agent-article/articles/026-agent-memory-forget-durable-effects)。[双语正文源码已发布](https://github.com/hpoenixf/fundlix-article/tree/d6a61550e1afc103a03c31a30c51f8be96eb8b8d)，与代码资格及阅读站部署分别核验。
+[合同](../openspec/changes/v014-memory-consumer/spec.md) · [实际资格状态](../openspec/changes/v014-memory-consumer/evidence.md) · [Memory 文章与合成库准备步骤](https://hpoenixf.com/fundlix-article/articles/026-agent-memory-forget-durable-effects)。[双语正文源码已发布](https://github.com/hpoenixf/fundlix-article/tree/d6a61550e1afc103a03c31a30c51f8be96eb8b8d)，与代码资格及阅读站部署分别核验。
 
 <a id="v013--一个持久普通回复"></a>
 ### v0.13 · 一个持久普通回复
