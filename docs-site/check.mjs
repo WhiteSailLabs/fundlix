@@ -35,6 +35,15 @@ for (const [page, html] of docs) {
   const locale = chinese ? copy.zh.language : copy.en.language;
   const peer = chinese ? route : zh + route;
   const label = base + page;
+  if (route === '' || route === 'try/') {
+    const star = chinese ? '☆ 去 GitHub 点 Star' : '☆ Star on GitHub';
+    const button = '<a href="https://github.com/hpoenixf/fundlix" class="button">' + star + '</a>';
+    const main = html.split('<main id="content">')[1].split('</main>')[0];
+    assert.equal(main.split(button).length - 1, 1, 'Star link in main content: ' + label);
+    const scenarios = main.indexOf('id="' + (route ? trialRoute : 'investing-questions') + '"');
+    assert.ok(scenarios >= 0 && (route ? main.indexOf(button) > scenarios : main.indexOf(button) < scenarios),
+      'Star placement: ' + label);
+  }
   const scripts = [...html.matchAll(/<script type="module" src="([^"]+)"><\/script>/g)];
   assert.equal(scripts.length, 1, label);
   assert.equal(new URL(scripts[0][1], label).href, base + 'analytics.js', label);
