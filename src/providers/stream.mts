@@ -1,9 +1,9 @@
 import {
   normalizeChatCompletion,
-  projectProviderProtocolDiagnostic,
+  projectChatNormalizationDiagnostic,
   classifyNonSuccessfulFinish,
   DEFAULT_PROVIDER_RESPONSE_BYTES
-} from './chat.mts';
+} from './chat-protocol.mts';
 import { createHash } from 'node:crypto';
 import type { Diagnostic, Fields, Proposal } from './contracts.mts';
 type StreamOptions = { signal?: AbortSignal; onProgress?: () => void; maxBytes?: number };
@@ -254,7 +254,7 @@ export async function readChatStream(
       usage
     });
   } catch (error) {
-    const normalization = projectProviderProtocolDiagnostic(error);
+    const normalization = projectChatNormalizationDiagnostic(error);
     if (normalization && error && typeof error === 'object')
       diagnostics.set(error, Object.freeze({ ...normalization, ...metrics() }));
     await reader.cancel().catch(() => {});
