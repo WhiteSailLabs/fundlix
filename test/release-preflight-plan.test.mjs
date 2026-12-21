@@ -75,7 +75,10 @@ function fixture(t, topology = 'direct') {
   git('config', 'user.name', 'Public fixture');
   git('config', 'user.email', 'fixture@example.invalid');
   put('package.json', '{"version":"1.4.1"}\n');
+  const cleanOverlap = ['clean-overlap', 'altered-clean-overlap'].includes(topology);
+  const overlapLines = (first, last) => [first, ...Array.from({ length: 25 }, (_, i) => `unchanged line ${i}`), last, ''].join('\n');
   const overlapping = ['overlap', 'conflict'].includes(topology);
+  if (cleanOverlap) put('overlap.md', overlapLines('left original', 'right original'));
   if (overlapping) put('overlap.md', 'Original shared content\n');
   commit('Fixture common base');
   let sideBase;
@@ -88,6 +91,7 @@ function fixture(t, topology = 'direct') {
     }
     put('stable.md', 'Published fixture contents\n');
     if (overlapping) put('overlap.md', 'Same future content\n');
+    if (cleanOverlap) put('overlap.md', overlapLines('left original', 'right stable'));
     commit('Released fixture');
   }
   const prior = git('rev-parse', 'HEAD');
@@ -124,6 +128,8 @@ function fixture(t, topology = 'direct') {
       [
         'different-tree',
         'overlap',
+        'clean-overlap',
+        'altered-clean-overlap',
         'conflict',
         'fabricated',
         'empty-tree',
@@ -139,6 +145,7 @@ function fixture(t, topology = 'direct') {
           topology === 'overlap' ? 'Same future content\n' : 'Conflicting main content\n'
         );
       }
+      if (cleanOverlap) put('overlap.md', overlapLines('left main', 'right original'));
       mainChange = commit('Additional main work');
     }
     if (topology === 'outside-base')
@@ -162,6 +169,11 @@ function fixture(t, topology = 'direct') {
     if (topology === 'fabricated') {
       put('anchor-only.md', 'Unexpected manual change in the anchor\n');
       rmSync(join(repo, 'main-only.md'));
+      git('add', '.');
+      git('commit', '--amend', '--no-edit', '-q');
+    }
+    if (topology === 'altered-clean-overlap') {
+      put('overlap.md', overlapLines('left main', 'unexpected edit'));
       git('add', '.');
       git('commit', '--amend', '--no-edit', '-q');
     }
@@ -341,7 +353,7 @@ test(
 );
 
 test('retain actual main commits in clean unlike back-merges, including identical edits', (t) => {
-  for (const topology of ['different-tree', 'overlap']) {
+  for (const topology of ['different-tree', 'overlap', 'clean-overlap']) {
     const { repo, git, request, prior, boundary, mainChange } = fixture(t, topology);
     assert.notEqual(git('rev-parse', boundary + '^{tree}'), git('rev-parse', prior + '^{tree}'));
     assert.deepEqual(
@@ -370,6 +382,7 @@ test('foreign, conflicting, fabricated and malformed back-merge trees fail close
     ['foreign-parent', /STABLE_TAG_NOT_IN_BOUNDED_FIRST_PARENT_HISTORY/],
     ['conflict', /RELEASE_BACKMERGE_PATH_CONFLICT/],
     ['fabricated', /RELEASE_BACKMERGE_TREE_MISMATCH/],
+    ['altered-clean-overlap', /RELEASE_BACKMERGE_TREE_MISMATCH/],
     ['empty-tree', /RELEASE_BACKMERGE_TREE_INVALID/],
     ['outside-base', /RELEASE_BACKMERGE_BASE_NOT_ON_MAIN/],
     ['foreign-base', /RELEASE_BACKMERGE_BASE_NOT_ON_MAIN/],
