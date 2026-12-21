@@ -4,8 +4,6 @@ import { readFile, readdir } from 'node:fs/promises';
 
 test('new data modules are strictly typed; the legacy inventory may only shrink', async () => {
   const legacy = new Set([
-    'owner-readonly.mjs',
-    'owner-sources.mjs',
     'research.mjs',
     'session.mjs'
   ]);
