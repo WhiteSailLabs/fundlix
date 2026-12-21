@@ -99,7 +99,7 @@ def counts(rows, sent, unknown):
     return dict(sent=len(confirmed) if not (unknown-confirmed) else None,confirmedSent=len(confirmed),
                 originals=len(originals),qualified=sum(r["state"]=="pass" for r in rows),unknown=len(unknown-confirmed))
 
-def dispatch(cfg_path,bundle_path,run=call,emit=lambda x: None):
+def dispatch(cfg_path,bundle_path,run=call,emit=lambda x: None,*,preflight_only=False):
     # Config and admission hooks are installed by the Stage owner, never supplied by release or test questions.
     try: cfg=private_json(resolve_only(cfg_path))
     except FileNotFoundError: return outcome("blocked","STAGE_CONFIGURATION_MISSING","REGISTER_EXISTING_STAGE_ONCE")
@@ -178,6 +178,8 @@ def dispatch(cfg_path,bundle_path,run=call,emit=lambda x: None):
         check(pol["evidenceMode"]=="local","REQUIRES_EXISTING_LOCAL_STAGE")
         observation=private_json(control/hand.OBSERVATION_FILE)
         check(observation["binding"]==binding and observation["projectId"]==pol["projectId"],"STAGE_OBSERVATION_CHANGED")
+        if preflight_only:
+            check(observation.get("preflightNonce")==preflight_nonce,"STAGE_PREFLIGHT_OBSERVATION_NOT_FRESH")
         proj=cfg["projectPath"]
         ident,why=measured("project_inspect",[cfg["read"],cli,"research","project","inspect","--project",proj],cfg["readTimeout"])
         if why=="timeout": return outcome("blocked","STAGE_PROJECT_INSPECT_TIMEOUT","CHECK_READ_ONLY_STAGE_CONNECTION")|{"attemptedThisInvocation":0}
@@ -191,7 +193,7 @@ def dispatch(cfg_path,bundle_path,run=call,emit=lambda x: None):
                 check(status!="timeout","OBSERVER_TIMED_OUT")
                 return value
             return eval_rows(cfg,observer,batch,tasks,invoke)
-        rows=observe()
+        rows=None if preflight_only else observe()
         sent={r["runId"] for r in observation["runs"] if r["state"] in ("sent","returned")}
         unknown={r["runId"] for r in observation["runs"] if r["state"] in ("unknown","failed")}
         # Cross-process progress: persist a minimal pre-send intent before the native call. Never
@@ -222,6 +224,18 @@ def dispatch(cfg_path,bundle_path,run=call,emit=lambda x: None):
             # A crash before the separate progress log can be observed; only fresh PG inventory
             # still known unsent and without a local intent is eligible for the remaining loop.
             owned=owned or claim.get("executor")=="fundlix-managed-stage/v1"
+        if preflight_only:
+            # The approved prepare helper may refresh the observation and create an empty
+            # reports directory. Never run the observer (it can write scores), capture reports,
+            # reserve the release, or acquire a provider key in this mode.
+            reports_ready(batch)
+            selection={"version":binding["version"],"candidateSha":sha,"planSha256":binding["planSha256"]}
+            if unknown:
+                return outcome("waiting","STAGE_PREFLIGHT_UNKNOWN_RUN","READ_SAME_RUNS_ONLY")|selection
+            if gate["state"]=="OBSERVE_ONLY" or raw or sent or any(
+                    os.path.lexists(batch/t["reportFile"]) for t in tasks):
+                return outcome("waiting","STAGE_PREFLIGHT_EXISTING_BATCH","READ_SAME_RUNS_ONLY")|selection
+            return outcome("preflight","STAGE_PREFLIGHT_READ_ONLY_OK","RUN_PROTECTED_STAGE_WORKFLOW")|selection
         def read_only(t):
             measured("cold_read",[cfg["read"],cli,"research","run","report","--project",proj,"--run",t["runId"],"--eval-batch",batch],cfg["readTimeout"],False)
         def progress(phase,code,nxt):
@@ -321,11 +335,16 @@ def safe_dispatch(*args,**kwargs):
         return outcome("blocked","REGISTRATION_OR_INPUT_UNAVAILABLE","CHECK_STAGE_REGISTRATION")
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument("bundle");a=p.parse_args()
+    p=argparse.ArgumentParser()
+    p.add_argument("--preflight-only",action="store_true",help="verify managed admission without submitting, claiming or publishing")
+    p.add_argument("bundle");a=p.parse_args()
     os.umask(0o077)
     def show(x): print(json.dumps({"time":datetime.now(timezone.utc).isoformat(timespec="milliseconds")} | x,separators=(",",":")),flush=True)
     registered_config=os.environ.get("FUNDLIX_STAGE_CONFIG")
-    result=(safe_dispatch(Path(registered_config),Path(a.bundle),emit=show) if registered_config
+    result=(safe_dispatch(Path(registered_config),Path(a.bundle),emit=show,preflight_only=a.preflight_only) if registered_config
             else outcome("blocked","STAGE_CONFIGURATION_MISSING","REGISTER_EXISTING_STAGE_ONCE"))
-    show(result); return 0 if result["phase"]=="complete" else (3 if result["phase"]=="waiting" else 2)
+    if a.preflight_only:
+        result=result|{"preflightOnly":True,"releaseEligible":False,"attemptedThisInvocation":0}
+    show(result)
+    return 0 if result["phase"]=="complete" or (a.preflight_only and result["code"]=="STAGE_PREFLIGHT_READ_ONLY_OK") else (3 if result["phase"]=="waiting" else 2)
 if __name__=="__main__": sys.exit(main())

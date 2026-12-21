@@ -1,5 +1,6 @@
 """Provider-free contract; test data and private raw output never leave this directory."""
-import hashlib,json,os,shutil,subprocess,sys,threading,time,unittest
+import hashlib,io,json,os,shutil,subprocess,sys,threading,time,unittest
+from contextlib import redirect_stdout
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
@@ -96,6 +97,75 @@ class Wire(unittest.TestCase):
         h.payload["binding"]=app.hand.trusted_doctor(prior.DOCTOR)["check"](h.bundle,dest,None)["binding"]
         h.payload["runs"]=[dict(caseId=t["caseId"],runId=t["runId"],state="not_sent") for t in self.tasks]
         self.snapshot(); self.received={}
+    def preflight(self,*,refresh=True):
+        def invoke(argv,timeout,want_json=True):
+            if refresh and str(argv[0])==self.cfg["prepare"]:
+                self.h.payload["preflightNonce"]=argv[2]
+                self.snapshot()
+            return self.invoke(argv,timeout,want_json)
+        return app.safe_dispatch(self.config,self.h.bundle_path,invoke,self.log.append,preflight_only=True)
+
+    def test_preflight_reuses_registered_authority_for_two_versions_without_claim_or_provider(self):
+        for version in ("3.36.2","12.14.7"):
+            self.variant(version,"same registration, distinct exact UTF-8: 预发")
+            self.seen.clear()
+            result=self.preflight()
+            self.assertEqual((result["phase"],result["code"],result["counts"]),
+                ("preflight","STAGE_PREFLIGHT_READ_ONLY_OK",None))
+            binding=self.h.payload["binding"]
+            self.assertEqual((result["version"],result["candidateSha"],result["planSha256"]),
+                (version,binding["sha"],binding["planSha256"]))
+            self.assertEqual([call[0] for call in self.seen],[self.cfg["prepare"],self.cfg["read"]])
+            self.assertIn("inspect",self.seen[1])
+            self.assertEqual(list(self.h.control.glob("v*")),[])
+            self.assertEqual(list(self.h.root.glob("live-scores")),[])
+
+    def test_preflight_rejects_question_identity_stale_observation_and_budget(self):
+        question=self.h.root/self.tasks[0]["questionFile"]
+        original=question.read_bytes()
+        question.write_bytes(original+b"altered")
+        self.assertEqual(self.preflight()["code"],"QUESTION_HASH_MISMATCH")
+        self.assertFalse(self.seen)
+        question.write_bytes(original)
+        self.assertEqual(self.preflight(refresh=False)["code"],"STAGE_PREFLIGHT_OBSERVATION_NOT_FRESH")
+        self.bad_project=True
+        self.assertEqual(self.preflight()["code"],"STAGE_PROJECT_MISMATCH")
+        self.bad_project=False
+        self.cfg["versionBudget"]=100;self.config.write_text(json.dumps(self.cfg))
+        self.assertEqual(self.preflight()["code"],"STAGE_VERSION_BUDGET_MISMATCH")
+        self.assertFalse(self.asks())
+        self.assertEqual(list(self.h.control.glob("v*")),[])
+
+    def test_preflight_reports_existing_or_unknown_without_touching_dispatch_history(self):
+        version="3.9.1";self.variant(version,"separate immutable batch")
+        claim=self.h.control/("v"+version+".claim.json")
+        b=self.h.payload["binding"]
+        claim.write_bytes(prior.js(dict(schema="fundlix.stage-handoff-claim/v1",candidate=b["sha"],
+            version=version,innerSha256=b["tarSha256"],planSha256=b["planSha256"],
+            tasksSha256=b["tasksSha256"],projectId=prior.PROJECT,targetId=self.h.policy["targetId"])))
+        claim.chmod(0o600)
+        original=claim.read_bytes()
+        self.assertEqual(self.preflight()["code"],"STAGE_PREFLIGHT_EXISTING_BATCH")
+        ledger=self.h.control/("v"+version+".stage-events.jsonl")
+        ledger.write_bytes(prior.js([b["sha"],self.tasks[0]["runId"],"intent","e"*64])+b"\n")
+        ledger.chmod(0o600)
+        progress=ledger.read_bytes()
+        self.assertEqual(self.preflight()["code"],"STAGE_PREFLIGHT_UNKNOWN_RUN")
+        self.assertEqual((claim.read_bytes(),ledger.read_bytes()),(original,progress))
+        self.assertFalse(self.asks())
+        self.assertFalse(any("report" in call for call in self.seen))
+        self.assertEqual(list(self.h.control.glob("inventory-*")),[])
+
+    def test_preflight_cli_exposes_no_release_or_submission_authority(self):
+        env={"FUNDLIX_STAGE_CONFIG":str(self.config)};output=io.StringIO()
+        with patch.dict(os.environ,env),patch.object(sys,"argv",["stage_run.py","--preflight-only",str(self.h.bundle_path)]),            patch.object(app,"safe_dispatch",return_value=app.outcome("preflight","STAGE_PREFLIGHT_READ_ONLY_OK","RUN_PROTECTED_STAGE_WORKFLOW")) as run,redirect_stdout(output):
+            self.assertEqual(app.main(),0)
+        self.assertIs(run.call_args.kwargs["preflight_only"],True)
+        result=json.loads(output.getvalue())
+        self.assertIs(result["preflightOnly"],True)
+        self.assertIs(result["releaseEligible"],False)
+        self.assertEqual(result["attemptedThisInvocation"],0)
+
     def test_budget_mismatch_is_explicit_before_stage_connection_or_claim(self):
         for i,(frozen,registered) in enumerate(((200,100),(100,200),(201,200))):
             self.variant(f"3.11.{i}","bounded independent batch",frozen)
