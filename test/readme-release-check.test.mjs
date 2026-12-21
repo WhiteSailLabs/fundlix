@@ -18,10 +18,10 @@ test('reads the approved release, not an in-progress package version', () => {
   checkReadmeRelease(request, (path) => readme(path === 'README.md' ? english : chinese, recent));
 });
 
-test('rejects a stale or mismatched latest release', () => {
+test('requires the approved release and rejects a wrong official link', () => {
   assert.throws(
     () => checkReadmeRelease(request, () => readme(english, ['v1.2.6', 'v1.2.5', 'v1.2.4'])),
-    /requested release first/
+    /missing requested release/
   );
   const badLink = readme(english, recent).replace('/tag/v1.2.7', '/tag/v1.2.8');
   assert.throws(() => checkReadmeRelease(request, () => badLink), /invalid official release link/);
@@ -47,29 +47,22 @@ test('rejects divergent bilingual history and duplicate releases', () => {
   assert.throws(() => checkReadmeRelease(request, read), /lists must match/);
   assert.throws(
     () => checkReadmeRelease(request, () => readme(english, ['v1.2.7', 'v1.2.6', 'v1.2.6'])),
-    /three distinct releases/
+    /distinct release rows/
   );
 });
 
-test('rejects matching bilingual histories with older releases out of order', () => {
+test('accepts four rows and does not bind release list order', () => {
+  const englishRows = ['v1.2.7', 'v1.2.4', 'v1.2.6', 'v1.2.5'];
+  const chineseRows = ['v1.2.5', 'v1.2.7', 'v1.2.4', 'v1.2.6'];
+  checkReadmeRelease(request, (path) =>
+    readme(path === 'README.md' ? english : chinese, path === 'README.md' ? englishRows : chineseRows)
+  );
+});
+
+test('accepts matching bilingual histories when both lists are unordered', () => {
   const reversed = ['v1.2.7', 'v1.2.5', 'v1.2.6'];
-  assert.throws(
-    () =>
-      checkReadmeRelease(request, (path) =>
-        readme(path === 'README.md' ? english : chinese, reversed)
-      ),
-    /strictly descending/
-  );
-});
-
-test('rejects a newer release below the requested release', () => {
-  const misplaced = ['v1.2.7', 'v1.2.8', 'v1.2.6'];
-  assert.throws(
-    () =>
-      checkReadmeRelease(request, (path) =>
-        readme(path === 'README.md' ? english : chinese, misplaced)
-      ),
-    /strictly descending/
+  checkReadmeRelease(request, (path) =>
+    readme(path === 'README.md' ? english : chinese, reversed)
   );
 });
 

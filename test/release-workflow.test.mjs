@@ -282,7 +282,7 @@ function fixture(options = {}) {
       const zh = readme[1] === 'README.zh-CN.md';
       const heading = zh ? '**最近三个 GitHub 正式发布**' : '**Three recent GitHub releases**';
       const summary = readme[2] === sha && options.branchReadmeDrift ? 'unsanctioned' : 'Intro';
-      const entry = readme[2] === before ? 'old rows' : 'new rows';
+      const entry = options.releaseRows?.[zh ? 1 : 0] ?? (readme[2] === before ? 'old rows' : 'new rows');
       return ok({
         type: 'file',
         encoding: 'base64',
@@ -770,6 +770,22 @@ test('isolated release publishes only the Stage-tested first parent with unchang
     await assert.rejects(f.run());
     assert.deepEqual(f.posts, []);
   }
+});
+
+test('isolated release accepts variable-count and unordered README release sections', async () => {
+  const entry = (versions) => versions.map((v) =>
+    `- **[v${v}](https://github.com/${originalRepo}/releases/tag/v${v})**`
+  ).join('\n');
+  const f = fixture({
+    branch: 'release/1.1.18',
+    oldVersion: '1.1.18',
+    releaseRows: [
+      entry(['1.1.18', '1.1.16', '1.1.17', '1.1.15']),
+      entry(['1.1.17', '1.1.15', '1.1.18', '1.1.16'])
+    ]
+  });
+  await f.run();
+  assert.deepEqual(f.posts, ['git/refs', 'releases']);
 });
 
 test('main back-merge never republishes a release and requires its published tag as an ancestor', async () => {
