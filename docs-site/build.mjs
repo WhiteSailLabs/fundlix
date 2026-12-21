@@ -511,7 +511,8 @@ function pageContent(lang, i) {
   if (i === 2) {
     const b = c.browser;
     const t = c.terminal;
-    const cli = [
+    const npmDemo = 'npm exec --yes --ignore-scripts --package=@fundlix/cli@2.0.2 -- fundlix demo';
+    const sourceCli = [
       'git clone https://github.com/hpoenixf/fundlix.git',
       'cd fundlix',
       'npm ci --ignore-scripts --no-audit --no-fund',
@@ -544,10 +545,10 @@ function pageContent(lang, i) {
     const cliDetails =
       para(t[2]) +
       '<p>' +
-      link(setup, t[3]) +
-      ' · ' +
-      link(latest, isZh ? '正式 GitHub 发布' : 'Latest GitHub release') +
-      '</p>';
+      link('https://github.com/hpoenixf/fundlix/actions/runs/50633535029/job/156237761089', t[3]) +
+      '</p>' +
+      para(t[4]) +
+      '<p>' + link(guide('docs/research-cli-start.md#first-pdf'), t[5]) + '</p>';
     return [
       intro(c, i),
       links +
@@ -562,13 +563,13 @@ function pageContent(lang, i) {
         section(
           c.trialTitle,
           cols([
+            card(t[0], t[1], code(npmDemo) + cliDetails, tag(isZh ? '命令行' : 'Terminal')),
             card(
               b[0],
               b[1],
               code('docker compose up --build --wait') + workspaceDetails,
               tag(isZh ? '浏览器' : 'Browser')
-            ),
-            card(t[0], t[1], code(cli) + cliDetails, tag(isZh ? '命令行' : 'Terminal'))
+            )
           ]),
           'try'
         ) +
@@ -585,6 +586,8 @@ function pageContent(lang, i) {
         section(
           c.operateTitle,
           list(c.operating) +
+            '<details><summary>' + text(t[6]) + '</summary>' +
+            code(sourceCli) + '<p>' + link(setup, t[7]) + '</p></details>' +
             '<p>' +
             [
               link(localGuide, isZh ? '本机工作台' : 'Local workspace'),

@@ -175,10 +175,14 @@ export const copy = {
       'Full workspace setup'
     ],
     terminal: [
-      'Offline document comparison',
-      'Use npm and the Node.js versions listed in the current repository quickstart. Installation and the initial build need dependencies; the bundled exercise itself runs offline.',
-      'The terminal prints a run directory. To reproduce a fixed release, check out its tag before installing.',
-      'Current Node.js requirements'
+      'Run four samples in your terminal',
+      'Use npm with Node.js 24.24.0 or another supported version. Run the pinned package in an empty directory. The first install needs npm access; the demo itself needs no model key, database, or source build.',
+      'Open the four synthetic reports under runs/. These are examples, not answers to your own questions.',
+      'Verify the anonymous npm installation',
+      'Have a trusted text-layer PDF? The separate local rehearsal checks the selected file and its manifest. It does not upload it, answer a question, or generate a report.',
+      'Check one local PDF manifest',
+      'For contributors: build and run from source',
+      'Current Node.js and source requirements'
     ],
     verifyTitle: 'Verify a result',
     verify: [
@@ -412,10 +416,14 @@ export const copy = {
       '工作台完整步骤'
     ],
     terminal: [
-      '在命令行离线对比文档',
-      '准备 npm 和仓库快速上手里当前支持的 Node.js 版本。首次安装和构建需要依赖；内置例子本身可以离线运行。',
-      '终端会打印运行目录。要复现固定发布，先检出对应的版本标签，再装依赖。',
-      '当前 Node.js 支持版本'
+      '在终端跑四份离线样例',
+      '准备 npm 和 Node.js 24.24.0（或其他受支持版本），在空目录运行固定版本。首次安装要访问 npm；演示无需模型密钥、数据库或源码构建。',
+      '在 runs/ 下打开四份合成报告。它们是样例，不是对你自己问题的回答。',
+      '查看 npm 匿名安装验证',
+      '有可信且带文字层的 PDF？单独做本地演练，只核对选中的文件和清单，不上传、不回答问题，也不生成报告。',
+      '核对一份本地 PDF 的清单',
+      '贡献者：从源码构建和运行',
+      '当前 Node.js 和源码依赖要求'
     ],
     verifyTitle: '核对这次结果',
     verify: [
