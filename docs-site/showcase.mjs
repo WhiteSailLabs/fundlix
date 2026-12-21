@@ -76,7 +76,8 @@ export function welcome(lang, c, inner, prefix, starLink, link) {
     <p>${description}</p>
     <div class="actions">${link('#investing-questions', t('立即体验','Try a scenario') + ' →','button primary')}
       ${starLink}</div>
-    <small>${t('直接体验合成案例，无需登录或上传持仓。','Explore synthetic examples without an account or personal data.')}</small></div>
+    <a class="proof-link" href="${inner(2)}#proof">${t('IVV 年费率 0.03%，怎么算？看三道核对题','Why 0.03% for IVV? Check three examples')} →</a>
+    <small>${t('公开披露与模拟案例，无需登录或上传持仓。','Public filings and simulations. No account or portfolio required.')}</small></div>
     ${report(lang, {src:prefix + 'assets/xiaoling.png', alt:c.mascot}, inner(2))}
     </div></div>`;
 }
