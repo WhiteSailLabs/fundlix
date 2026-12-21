@@ -12,7 +12,7 @@ const build = fileURLToPath(new URL('build.mjs', import.meta.url));
 execFileSync(process.execPath, [build, '--check'], { stdio: 'inherit' });
 const base = 'https://hpoenixf.com/fundlix/';
 const zh = 'zh-CN/';
-const files = ['assets/fundlix-logo.svg', 'assets/xiaoling.png', 'docs.css', 'sitemap.xml', 'overview.txt', zh + 'overview.txt'];
+const files = ['analytics.js', 'assets/fundlix-logo.svg', 'assets/xiaoling.png', 'docs.css', 'sitemap.xml', 'overview.txt', zh + 'overview.txt'];
 const pages = slugs.flatMap((slug) => [slug, zh + slug]);
 const expectedFiles = [...files, ...pages.map((p) => p + 'index.html')].sort();
 function actualFiles(path = '') {
@@ -44,6 +44,10 @@ for (const [page, html] of docs) {
     assert.ok(scenarios >= 0 && (route ? main.indexOf(button) > scenarios : main.indexOf(button) < scenarios),
       'Star placement: ' + label);
   }
+  const scripts = [...html.matchAll(/<script type="module" src="([^"]+)"><\/script>/g)];
+  assert.equal(scripts.length, 1, label);
+  assert.equal(new URL(scripts[0][1], label).href, base + 'analytics.js', label);
+  assert.ok(!html.includes('googletagmanager.com'), 'No direct tracker on ' + label);
   assert.ok(html.includes('<html lang="' + locale + '"'), label);
   assert.equal((html.match(/<h1>/g) ?? []).length, 1, label);
   const title = html.match(/<title>([^<]+)<\/title>/)?.[1];
