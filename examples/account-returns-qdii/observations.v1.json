@@ -1,0 +1,431 @@
+{
+  "snapshot": "synthetic-qdii-usd-cny-v1",
+  "sourcePackage": "@fundlix/data@1.4.0",
+  "opening": {
+    "knownBy": "2025-01-03",
+    "valuationDate": "2024-12-31",
+    "expectedFund": {
+      "market": "CN-OTC",
+      "code": "999991",
+      "shareClass": "USD-A"
+    },
+    "currency": "USD",
+    "fxRule": {
+      "source": "synthetic:fund-rule-v1",
+      "disclosedOn": "2024-03-01",
+      "effectiveOn": "2024-03-01",
+      "rateDate": "2024-12-31",
+      "type": "closing-mid",
+      "timeZone": "Asia/Shanghai",
+      "fixing": "16:00"
+    },
+    "terminalSplit": null,
+    "nav": {
+      "day": "2024-12-31",
+      "status": "available",
+      "row": {
+        "source": "synthetic:nav-USD-A",
+        "revision": "v1",
+        "disclosedOn": "2025-01-03",
+        "retrievedAt": "2026-01-08T12:00:00Z",
+        "fund": {
+          "market": "CN-OTC",
+          "code": "999991",
+          "shareClass": "USD-A"
+        },
+        "observedOn": "2024-12-31",
+        "effectiveOn": "2024-12-31",
+        "value": 1,
+        "metric": "unit-nav",
+        "unit": "per-share",
+        "currency": "USD",
+        "includesIncome": false
+      }
+    },
+    "fx": {
+      "day": "2024-12-31",
+      "status": "available",
+      "row": {
+        "source": "synthetic:conversion-table",
+        "revision": "v1",
+        "disclosedOn": "2024-12-31",
+        "retrievedAt": "2026-01-08T12:00:00Z",
+        "observedOn": "2024-12-31",
+        "effectiveOn": "2024-12-31",
+        "value": 700,
+        "pair": "USD/CNY",
+        "baseUnits": 100,
+        "usage": "fund-conversion",
+        "rateType": "closing-mid",
+        "timeZone": "Asia/Shanghai",
+        "fixing": "16:00"
+      }
+    }
+  },
+  "closing": {
+    "knownBy": "2026-01-06",
+    "valuationDate": "2025-12-31",
+    "expectedFund": {
+      "market": "CN-OTC",
+      "code": "999991",
+      "shareClass": "USD-A"
+    },
+    "currency": "USD",
+    "fxRule": {
+      "source": "synthetic:fund-rule-v1",
+      "disclosedOn": "2024-03-01",
+      "effectiveOn": "2024-03-01",
+      "rateDate": "2025-12-31",
+      "type": "closing-mid",
+      "timeZone": "Asia/Shanghai",
+      "fixing": "16:00"
+    },
+    "terminalSplit": null,
+    "nav": {
+      "day": "2025-12-31",
+      "status": "available",
+      "row": {
+        "source": "synthetic:nav-USD-A",
+        "revision": "v1",
+        "disclosedOn": "2026-01-06",
+        "retrievedAt": "2026-01-08T12:00:00Z",
+        "fund": {
+          "market": "CN-OTC",
+          "code": "999991",
+          "shareClass": "USD-A"
+        },
+        "observedOn": "2025-12-31",
+        "effectiveOn": "2025-12-31",
+        "value": 1.1,
+        "metric": "unit-nav",
+        "unit": "per-share",
+        "currency": "USD",
+        "includesIncome": false
+      }
+    },
+    "fx": {
+      "day": "2025-12-31",
+      "status": "available",
+      "row": {
+        "source": "synthetic:conversion-table",
+        "revision": "v1",
+        "disclosedOn": "2025-12-31",
+        "retrievedAt": "2026-01-08T12:00:00Z",
+        "observedOn": "2025-12-31",
+        "effectiveOn": "2025-12-31",
+        "value": 710,
+        "pair": "USD/CNY",
+        "baseUnits": 100,
+        "usage": "fund-conversion",
+        "rateType": "closing-mid",
+        "timeZone": "Asia/Shanghai",
+        "fixing": "16:00"
+      }
+    }
+  },
+  "early": {
+    "knownBy": "2026-01-05",
+    "valuationDate": "2025-12-31",
+    "expectedFund": {
+      "market": "CN-OTC",
+      "code": "999991",
+      "shareClass": "USD-A"
+    },
+    "currency": "USD",
+    "fxRule": {
+      "source": "synthetic:fund-rule-v1",
+      "disclosedOn": "2024-03-01",
+      "effectiveOn": "2024-03-01",
+      "rateDate": "2025-12-31",
+      "type": "closing-mid",
+      "timeZone": "Asia/Shanghai",
+      "fixing": "16:00"
+    },
+    "terminalSplit": null,
+    "nav": {
+      "day": "2025-12-31",
+      "status": "missing",
+      "row": null
+    },
+    "fx": {
+      "day": "2025-12-31",
+      "status": "available",
+      "row": {
+        "source": "synthetic:conversion-table",
+        "revision": "v1",
+        "disclosedOn": "2025-12-31",
+        "retrievedAt": "2026-01-08T12:00:00Z",
+        "observedOn": "2025-12-31",
+        "effectiveOn": "2025-12-31",
+        "value": 710,
+        "pair": "USD/CNY",
+        "baseUnits": 100,
+        "usage": "fund-conversion",
+        "rateType": "closing-mid",
+        "timeZone": "Asia/Shanghai",
+        "fixing": "16:00"
+      }
+    }
+  },
+  "refOnly": {
+    "knownBy": "2026-01-06",
+    "valuationDate": "2025-12-31",
+    "expectedFund": {
+      "market": "CN-OTC",
+      "code": "999991",
+      "shareClass": "USD-A"
+    },
+    "currency": "USD",
+    "fxRule": {
+      "source": "synthetic:fund-rule-v1",
+      "disclosedOn": "2024-03-01",
+      "effectiveOn": "2024-03-01",
+      "rateDate": "2025-12-31",
+      "type": "closing-mid",
+      "timeZone": "Asia/Shanghai",
+      "fixing": "16:00"
+    },
+    "terminalSplit": null,
+    "nav": {
+      "day": "2025-12-31",
+      "status": "available",
+      "row": {
+        "source": "synthetic:nav-USD-A",
+        "revision": "v1",
+        "disclosedOn": "2026-01-06",
+        "retrievedAt": "2026-01-08T12:00:00Z",
+        "fund": {
+          "market": "CN-OTC",
+          "code": "999991",
+          "shareClass": "USD-A"
+        },
+        "observedOn": "2025-12-31",
+        "effectiveOn": "2025-12-31",
+        "value": 1.1,
+        "metric": "unit-nav",
+        "unit": "per-share",
+        "currency": "USD",
+        "includesIncome": false
+      }
+    },
+    "fx": {
+      "day": "2025-12-31",
+      "status": "missing",
+      "row": null
+    }
+  },
+  "cnyOpen": {
+    "knownBy": "2025-01-03",
+    "valuationDate": "2024-12-31",
+    "expectedFund": {
+      "market": "CN-OTC",
+      "code": "999991",
+      "shareClass": "CNY-A"
+    },
+    "currency": "CNY",
+    "fxRule": null,
+    "terminalSplit": null,
+    "nav": {
+      "day": "2024-12-31",
+      "status": "available",
+      "row": {
+        "source": "synthetic:nav-CNY-A",
+        "revision": "v1",
+        "disclosedOn": "2025-01-03",
+        "retrievedAt": "2026-01-08T12:00:00Z",
+        "fund": {
+          "market": "CN-OTC",
+          "code": "999991",
+          "shareClass": "CNY-A"
+        },
+        "observedOn": "2024-12-31",
+        "effectiveOn": "2024-12-31",
+        "value": 7,
+        "metric": "unit-nav",
+        "unit": "per-share",
+        "currency": "CNY",
+        "includesIncome": false
+      }
+    },
+    "fx": null
+  },
+  "cnyClose": {
+    "knownBy": "2026-01-06",
+    "valuationDate": "2025-12-31",
+    "expectedFund": {
+      "market": "CN-OTC",
+      "code": "999991",
+      "shareClass": "CNY-A"
+    },
+    "currency": "CNY",
+    "fxRule": null,
+    "terminalSplit": null,
+    "nav": {
+      "day": "2025-12-31",
+      "status": "available",
+      "row": {
+        "source": "synthetic:nav-CNY-A",
+        "revision": "v1",
+        "disclosedOn": "2026-01-06",
+        "retrievedAt": "2026-01-08T12:00:00Z",
+        "fund": {
+          "market": "CN-OTC",
+          "code": "999991",
+          "shareClass": "CNY-A"
+        },
+        "observedOn": "2025-12-31",
+        "effectiveOn": "2025-12-31",
+        "value": 7.81,
+        "metric": "unit-nav",
+        "unit": "per-share",
+        "currency": "CNY",
+        "includesIncome": false
+      }
+    },
+    "fx": null
+  },
+  "splitOpen": {
+    "knownBy": "2025-01-03",
+    "valuationDate": "2024-12-31",
+    "expectedFund": {
+      "market": "CN-OTC",
+      "code": "999991",
+      "shareClass": "USD-SPLIT"
+    },
+    "currency": "USD",
+    "fxRule": {
+      "source": "synthetic:fund-rule-v1",
+      "disclosedOn": "2024-03-01",
+      "effectiveOn": "2024-03-01",
+      "rateDate": "2024-12-31",
+      "type": "closing-mid",
+      "timeZone": "Asia/Shanghai",
+      "fixing": "16:00"
+    },
+    "terminalSplit": null,
+    "nav": {
+      "day": "2024-12-31",
+      "status": "available",
+      "row": {
+        "source": "synthetic:nav-USD-SPLIT",
+        "revision": "v1",
+        "disclosedOn": "2025-01-03",
+        "retrievedAt": "2026-01-08T12:00:00Z",
+        "fund": {
+          "market": "CN-OTC",
+          "code": "999991",
+          "shareClass": "USD-SPLIT"
+        },
+        "observedOn": "2024-12-31",
+        "effectiveOn": "2024-12-31",
+        "value": 1,
+        "metric": "unit-nav",
+        "unit": "per-share",
+        "currency": "USD",
+        "includesIncome": false
+      }
+    },
+    "fx": {
+      "day": "2024-12-31",
+      "status": "available",
+      "row": {
+        "source": "synthetic:conversion-table",
+        "revision": "v1",
+        "disclosedOn": "2024-12-31",
+        "retrievedAt": "2026-01-08T12:00:00Z",
+        "observedOn": "2024-12-31",
+        "effectiveOn": "2024-12-31",
+        "value": 700,
+        "pair": "USD/CNY",
+        "baseUnits": 100,
+        "usage": "fund-conversion",
+        "rateType": "closing-mid",
+        "timeZone": "Asia/Shanghai",
+        "fixing": "16:00"
+      }
+    }
+  },
+  "splitClose": {
+    "knownBy": "2026-01-06",
+    "valuationDate": "2025-12-31",
+    "expectedFund": {
+      "market": "CN-OTC",
+      "code": "999991",
+      "shareClass": "USD-SPLIT"
+    },
+    "currency": "USD",
+    "fxRule": {
+      "source": "synthetic:fund-rule-v1",
+      "disclosedOn": "2024-03-01",
+      "effectiveOn": "2024-03-01",
+      "rateDate": "2025-12-31",
+      "type": "closing-mid",
+      "timeZone": "Asia/Shanghai",
+      "fixing": "16:00"
+    },
+    "terminalSplit": {
+      "day": "2025-12-31",
+      "status": "available",
+      "row": {
+        "source": "synthetic:split-register",
+        "revision": "v1",
+        "disclosedOn": "2026-01-06",
+        "retrievedAt": "2026-01-08T12:00:00Z",
+        "fund": {
+          "market": "CN-OTC",
+          "code": "999991",
+          "shareClass": "USD-SPLIT"
+        },
+        "observedOn": "2025-12-31",
+        "effectiveOn": "2025-12-31",
+        "value": 2,
+        "metric": "split",
+        "unit": "ratio",
+        "currency": "USD",
+        "includesIncome": false,
+        "direction": "new-per-old"
+      }
+    },
+    "nav": {
+      "day": "2025-12-31",
+      "status": "available",
+      "row": {
+        "source": "synthetic:nav-USD-SPLIT",
+        "revision": "v1",
+        "disclosedOn": "2026-01-06",
+        "retrievedAt": "2026-01-08T12:00:00Z",
+        "fund": {
+          "market": "CN-OTC",
+          "code": "999991",
+          "shareClass": "USD-SPLIT"
+        },
+        "observedOn": "2025-12-31",
+        "effectiveOn": "2025-12-31",
+        "value": 0.55,
+        "metric": "unit-nav",
+        "unit": "per-share",
+        "currency": "USD",
+        "includesIncome": false
+      }
+    },
+    "fx": {
+      "day": "2025-12-31",
+      "status": "available",
+      "row": {
+        "source": "synthetic:conversion-table",
+        "revision": "v1",
+        "disclosedOn": "2025-12-31",
+        "retrievedAt": "2026-01-08T12:00:00Z",
+        "observedOn": "2025-12-31",
+        "effectiveOn": "2025-12-31",
+        "value": 710,
+        "pair": "USD/CNY",
+        "baseUnits": 100,
+        "usage": "fund-conversion",
+        "rateType": "closing-mid",
+        "timeZone": "Asia/Shanghai",
+        "fixing": "16:00"
+      }
+    }
+  }
+}
