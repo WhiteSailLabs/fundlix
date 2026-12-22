@@ -73,7 +73,7 @@ npm run agent -- --case document-compare
 <a id="module-map"></a>
 ## 现在有哪些模块，做到哪了？
 
-**审阅版本: v2.0.6** · [模块、源码与证据](docs/module-status.zh-CN.md) · [交互地图](https://hpoenixf.com/fundlix-article/open-etf-agent#module-map) · [完整矩阵](docs/assets/module-map.zh-CN.svg) · [六层文章原文](https://github.com/hpoenixf/fundlix-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md) · [各版验证](docs/verification/README.zh-CN.md)
+**审阅版本: v2.0.7** · [模块、源码与证据](docs/module-status.zh-CN.md) · [交互地图](https://hpoenixf.com/fundlix-article/open-etf-agent#module-map) · [完整矩阵](docs/assets/module-map.zh-CN.svg) · [六层文章原文](https://github.com/hpoenixf/fundlix-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md) · [各版验证](docs/verification/README.zh-CN.md)
 
 六层图展示公开实现范围，并非功能完成率。
 <!-- module-map:end -->
@@ -84,9 +84,9 @@ npm run agent -- --case document-compare
 
 **最近三个 GitHub 正式发布**
 
+- **[v2.0.7](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.7) · 可选的所有者定时报告，使用合成 SMTP 中继验证早报、晚报分别投递。** [范围与验证](docs/handoffs/v2.0.7-release-preflight.md)
 - **[v2.0.6](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.6) · 拆开 Chat 和 Stream 的循环依赖，并加入静态防回归检查。**
 - **[v2.0.5](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.5) · 派发前检查预发准入和发布钩子。** [范围与验收](docs/handoffs/v2.0.5-release-preflight.md)
-- **[v2.0.4](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.4) · 离线读回指定发布版本的报告，修正不兼容的 PDF 请求后可复用 Run ID。** [离线读取指南](docs/offline-report-bundle.md#read-the-body-of-one-exact-publication)
 
 上述发布指 GitHub 开源项目；托管预发和正式环境单独升级。
 
