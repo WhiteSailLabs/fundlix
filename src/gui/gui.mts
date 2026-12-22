@@ -1514,6 +1514,32 @@ async function stopCurrentRun() {
     scheduleRefresh();
   } // Keep the pending state until a fresh Run view, not the POST alone.
 }
+function explainUnavailable(tool: 'memory' | 'schedule') {
+  const title = tool === 'memory' ? '记忆管理' : '定时任务';
+  const reason =
+    tool === 'memory'
+      ? '当前工作台未提供长期记忆服务，无法查看或修改记忆。你仍可按标题查找以前的会话。'
+      : '当前工作台未提供定时任务服务，暂时无法查看或新建任务。';
+  const dialog = make('dialog');
+  dialog.setAttribute('aria-label', title);
+  const close = make('button', '返回');
+  close.onclick = () => dialog.close();
+  dialog.onclose = () => dialog.remove();
+  dialog.append(make('h2', title), make('p', reason));
+  if (tool === 'memory') {
+    const search = make('button', '搜索会话标题', 'secondary');
+    search.onclick = () => {
+      dialog.close();
+      setHistoryOpen(true);
+      byId('history-search').focus();
+    };
+    dialog.append(search);
+  }
+  dialog.append(close);
+  document.body.append(dialog);
+  dialog.showModal();
+}
+const accountTools = () => ownerMode() && Boolean(state.workspace?.usageScope);
 const memoryLink = byId('owner-memory-link');
 let memoryScrollTop = 0;
 const memoryView = mountOwnerMemory({
@@ -1543,12 +1569,16 @@ const memoryView = mountOwnerMemory({
 });
 memoryLink.addEventListener('click', () => {
   if (scheduleSaving) return;
+  if (!state.workspace?.capabilities.includes('owner-memory')) {
+    explainUnavailable('memory');
+    return;
+  }
   leaveSchedule();
   memoryView.show();
 });
 function syncOwnerMemory() {
   const available = ownerMode() && state.workspace?.capabilities?.includes('owner-memory');
-  memoryLink.hidden = !available;
+  memoryLink.hidden = !available && !accountTools();
   memoryLink.disabled = Boolean(state.submitting);
   memoryView.setScope(available ? activeWorkspace().projectId : null);
 }
@@ -2933,11 +2963,11 @@ async function load() {
   const portfolioScope = workspace.usageScope;
   document.getElementById('planning-link')?.remove();
   if (portfolioScope && workspace.capabilities.includes('owner-planning')) {
-    const button = make('button', '财富与人生试算', 'secondary');
+    const button = make('button', '养老试算', 'secondary');
     button.id = 'planning-link';
     button.onclick = () =>
       planningPanel((body) => api('/api/owner/planning', body, 15000, portfolioScope));
-    byId('owner-timeline-link').after(button);
+    byId('schedule-management-link').after(button);
   }
   if (
     portfolioScope &&
@@ -3135,7 +3165,7 @@ const scheduleManagement = mountScheduleManagementPage({
   },
   back() {
     leaveSchedule();
-    byId('history-toggle').focus();
+    scheduleNav.focus();
   }
 });
 function scheduleMode() {
@@ -3190,16 +3220,22 @@ function closeScheduleEditor() {
   else openScheduleManagement();
 }
 
-scheduleNav.addEventListener('click', openScheduleManagement);
+scheduleNav.addEventListener('click', () => {
+  if (!canManageSchedules()) {
+    explainUnavailable('schedule');
+    return;
+  }
+  openScheduleManagement();
+});
 scheduleCancel.addEventListener('click', closeScheduleEditor);
 byId('schedule-digest-link').addEventListener(
   'click',
   () => void openScheduleEditor({ mode: 'edit', item: { kind: 'daily-digest' } })
 );
 function syncScheduleManagement() {
-  scheduleNav.hidden = !canManageSchedules();
+  scheduleNav.hidden = !canManageSchedules() && !accountTools();
   scheduleNav.disabled = Boolean(state.submitting || scheduleSaving);
-  if (scheduleNav.hidden) leaveSchedule();
+  if (!canManageSchedules()) leaveSchedule();
 }
 function showScheduleHistory(rows?: ScheduleHistory[]) {
   if (!rows?.length) return;
@@ -3270,6 +3306,7 @@ async function openScheduleEditor({
   const slot = byId('schedule-form-slot'),
     form = isDigest ? digestView : dailyForm;
   slot.replaceChildren(form);
+  slot.hidden = true;
   form.hidden = false;
   save.disabled = true;
   enterSchedule('editor');
@@ -3315,6 +3352,7 @@ async function openScheduleEditor({
     }
     scheduleStatus.textContent =
       !isDigest && data.autorun === false ? '定时服务尚未开启，可先保存。' : '';
+    slot.hidden = false;
     save.disabled = false;
     byId(isDigest ? 'daily-digest-time' : 'daily-question').focus();
   } catch {

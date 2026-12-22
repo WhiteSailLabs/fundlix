@@ -2207,6 +2207,60 @@ test(
 );
 
 test(
+  'account management keeps daily watches scoped without a separate schedule host',
+  { skip: !postgres },
+  async (t) => {
+    const f = await fixture(t);
+    const path = '/api/schedule-management';
+    assert.ok((await f.read('/api/workspace')).body.capabilities.includes('schedule-management'));
+    assert.notEqual((await f.read(path, null)).status, 200);
+    const created = await f.request('/api/daily-watch', {
+      subject: subjects[0],
+      method: 'POST',
+      body: { question: '合成追踪', localTime: '09:30', enabled: false }
+    });
+    assert.ok(created.status < 300, String(created.status));
+    const a = await f.read(path);
+    assert.equal(a.status, 200);
+    assert.equal(a.body.items[0].state, 'paused');
+    assert.equal(a.body.items[0].localTime, '09:30');
+    assert.deepEqual((await f.read(path, subjects[1])).body.items, []);
+    assert.equal(f.modelCalls(), 0);
+  }
+);
+test(
+  'account toolbar opens without history and reloads saved daily watches',
+  { skip: !postgres || !playwright, timeout: 30000 },
+  async (t) => {
+    const f = await fixture(t);
+    const { page } = await ownerBrowser(t, f, subjects[0]);
+    await page.goto(origin + '/');
+    assert.equal(await page.locator('#history').isVisible(), false);
+    await page.locator('#owner-memory-link').click();
+    const dialog = page.getByRole('dialog', { name: '记忆管理' });
+    await dialog.getByText(/未提供长期记忆服务/).waitFor();
+    await dialog.getByText('搜索会话标题').click();
+    assert.ok(
+      await page.locator('#history-search').evaluate((el) => document.activeElement === el)
+    );
+    await page.locator('#schedule-management-link').click();
+    await page.getByText('还没有定时任务。').waitFor();
+    await page.getByText('新建定时任务', { exact: true }).click();
+    await page.locator('#daily-question').fill('合成账户追踪');
+    await page.locator('#daily-time').fill('12:30');
+    await page.locator('#daily-enabled').uncheck();
+    await page.locator('#daily-save').click();
+    await page.getByRole('heading', { name: '合成账户追踪' }).waitFor();
+    await page.reload();
+    await page.locator('#schedule-management-link').click();
+    await page.getByText('已暂停', { exact: true }).waitFor();
+    await page.getByText('编辑', { exact: true }).click();
+    await page.locator('#daily-question').waitFor();
+    assert.equal(await page.locator('#daily-question').inputValue(), '合成账户追踪');
+    assert.equal(f.modelCalls(), 0);
+  }
+);
+test(
   'retirement workbench binds a transient calculation to only the signed-in workspace',
   { skip: !postgres && 'requires disposable PostgreSQL' },
   async (t) => {
@@ -2245,7 +2299,7 @@ test(
   }
 );
 test(
-  'retirement workbench shares one baseline between two views and discards private notes',
+  'retirement workbench compares scenarios on one form and discards private notes',
   { skip: !postgres || !playwright, timeout: 60000 },
   async (t) => {
     const f = await fixture(t);
@@ -2255,23 +2309,26 @@ test(
       await page.goto(origin + '/');
       const open = async () => {
         const entry = page.locator('#planning-link');
-        await entry.waitFor({ state: 'attached' });
-        if (!(await entry.isVisible())) await page.locator('#history-toggle').click();
+        await entry.waitFor({ state: 'visible' });
         await entry.click();
       };
       await open();
       const dialog = page.locator('#planning-panel');
       const click = (text) => dialog.getByRole('button', { name: text, exact: true }).click();
-      await click('人生');
+      if (process.env.DESK_SCREENSHOTS)
+        await page.screenshot({
+          path: join(process.env.DESK_SCREENSHOTS, 'start-' + width + '.png')
+        });
+      await click('计算养老缺口');
+      await dialog.getByRole('alert').waitFor();
+      await click('用示例算一遍');
+      await dialog.getByText('退休时还差 240,000 元').waitFor();
+      await click('比较停存一年');
       await dialog.locator('textarea').fill('synthetic-private-note');
-      await click('财富');
-      await click('载入 50 万元合成家庭');
-      await dialog.getByText('原方案缺口 240,000 元').waitFor();
-      await click('人生');
-      await click('停存一年');
-      await dialog.getByText('调整后缺口 276,000 元，增加 36,000 元').waitFor();
-      await click('财富');
-      await dialog.getByText('逐月核对第 1–12 月').click();
+      await dialog
+        .getByText('每月少存 3,000 元，一年后恢复，退休缺口 276,000 元，增加 36,000 元')
+        .waitFor();
+      await dialog.getByText('查看前 12 个月的储蓄变化').click();
       await dialog.getByText('第 12 月 3,000 元 → 0 元', { exact: true }).waitFor();
       assert.ok(await dialog.evaluate((e) => e.scrollWidth <= e.clientWidth + 1));
       if (process.env.DESK_SCREENSHOTS)
@@ -2279,14 +2336,14 @@ test(
           path: join(process.env.DESK_SCREENSHOTS, 'plan-' + width + '.png')
         });
       await click('恢复原方案');
-      await dialog.getByText('原方案缺口 240,000 元').waitFor();
-      assert.equal(await dialog.getByText(/调整后缺口/).count(), 0);
+      await dialog.getByText('退休时还差 240,000 元').waitFor();
+      assert.equal(await dialog.getByText(/一年后恢复，退休缺口/).count(), 0);
       await dialog.getByText('为什么不能拿全部资产做养老本金？').click();
       await dialog.getByText(/1500.00 元/).waitFor();
       await click('关闭并清空');
       await open();
       assert.equal(await dialog.locator('textarea').inputValue(), '');
-      assert.equal(await dialog.getByLabel('养老可用本金（元）').inputValue(), '');
+      assert.equal(await dialog.getByLabel('已存的养老钱（元）').inputValue(), '');
       await click('关闭并清空');
     }
     assert.ok(writes.length >= 8 && writes.every((path) => path === '/api/owner/planning'));

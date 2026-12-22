@@ -1,3 +1,4 @@
+import { scheduleManagementView } from '../schedule/management-view.mts';
 import { ownerCatalog, ownerDirectRead } from '../data/owner-readonly.mjs';
 import {
   PROFILE as PUBLIC_SOFR_PROFILE,
@@ -1913,7 +1914,11 @@ async function openWorkspace(
       return false;
     }
   }
+  // Account mounts already own their daily watches. Never fall back around a
+  // host-supplied management endpoint that declined the current request.
+  const accountDaily = authenticatedOwnerResearch && !scheduleManagement ? daily : null;
   async function scheduleManagementAvailable(req: IncomingMessage) {
+    if (accountDaily) return true;
     if (!live || !scheduleManagement || processRole === 'scheduled-worker') return false;
     try {
       return (await scheduleManagement.available(req)) === true;
@@ -2023,6 +2028,28 @@ async function openWorkspace(
         );
       }
       if (pathname === '/api/schedule-management') {
+        if (accountDaily) {
+          if (req.method !== 'GET') reject(405, 'METHOD_NOT_ALLOWED');
+          const items = await accountDaily.list({
+            emailVersion,
+            configVersion: dailyConfigVersion,
+            digestVersion
+          });
+          const digest = await accountDaily.digest.describe(digestVersion);
+          const view = scheduleManagementView({
+            once: { items: [] },
+            watch: {
+              items,
+              autorun: dailyAutorun,
+              timeZone: DAILY_TIME_ZONE,
+              digest: { ...digest, available: !!digestProfile }
+            }
+          });
+          return send(200, view, undefined, {
+            'cache-control': 'private, no-store',
+            vary: 'Cookie'
+          });
+        }
         if (!scheduleManagement || !(await scheduleManagementAvailable(req)))
           reject(404, 'NOT_FOUND');
         if (req.method !== 'GET') reject(405, 'METHOD_NOT_ALLOWED');
