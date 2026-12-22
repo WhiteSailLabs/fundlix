@@ -12,7 +12,7 @@ const build = fileURLToPath(new URL('build.mjs', import.meta.url));
 execFileSync(process.execPath, [build, '--check'], { stdio: 'inherit' });
 const base = 'https://hpoenixf.com/fundlix/';
 const zh = 'zh-CN/';
-const files = ['analytics.js', 'local-address.js', 'assets/fundlix-logo.svg', 'assets/xiaoling.png', 'docs.css', 'sitemap.xml', 'overview.txt', zh + 'overview.txt'];
+const files = ['llms.txt', 'analytics.js', 'local-address.js', 'assets/fundlix-logo.svg', 'assets/xiaoling.png', 'docs.css', 'sitemap.xml', 'overview.txt', zh + 'overview.txt'];
 const pages = slugs.flatMap((slug) => [slug, zh + slug]);
 const expectedFiles = [...files, ...pages.map((p) => p + 'index.html')].sort();
 function actualFiles(path = '') {
@@ -27,6 +27,23 @@ assert.deepEqual(actualFiles().sort(), expectedFiles, 'Public allowlist drift');
 const docs = new Map(
   pages.map((page) => [page, readFileSync(resolve(root, page, 'index.html'), 'utf8')])
 );
+const index = readFileSync(resolve(root, 'llms.txt'), 'utf8');
+assert.ok(index.startsWith('# Fundlix\n') && index.includes('Synthetic browser exercise') && index.includes('上交所公开文件'));
+const indexTargets = [...index.matchAll(/^- \[[^\n]+?\]\((https:\/\/[^) ]+)\)/gm)].map((match) => match[1]);
+for (const [lang, prefix] of [['en', ''], ['zh', zh]]) {
+  for (const slug of slugs) assert.ok(indexTargets.includes(base + prefix + slug), 'index route: ' + prefix + slug);
+  for (const [id] of cases[lang]) {
+    assert.ok(indexTargets.includes(base + prefix + 'try/#' + id), 'index example: ' + prefix + id);
+    assert.ok(docs.get(prefix + 'try/').includes('id="' + id + '"'));
+  }
+  assert.ok(indexTargets.includes(base + prefix + 'overview.txt'));
+  assert.match(docs.get(prefix), /href="(?:\.\.\/)?llms\.txt"/, 'homepage links to index');
+}
+for (const target of ['fundlix', 'fundlix-data', 'fundlix-eval', 'agent-engineering-suite', 'fundlix/blob/main/LICENSE'])
+  assert.ok(indexTargets.includes('https://github.com/hpoenixf/' + target), 'index source: ' + target);
+assert.ok(indexTargets.some(u => u.startsWith('https://hpoenixf.com/fundlix-article/en/articles/')));
+assert.ok(indexTargets.some(u => u.startsWith('https://hpoenixf.com/fundlix-article/articles/')));
+assert.doesNotMatch(index, /<(?:script|iframe|html)\b/i);
 const titleSet = new Set();
 const descriptionSet = new Set();
 for (const [page, html] of docs) {

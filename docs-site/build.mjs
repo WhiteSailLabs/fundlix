@@ -84,6 +84,7 @@ const tech = (lang, slug) =>
   articleSite + (lang === 'en' ? 'en/' : '') + (slug ? 'articles/' + slug : 'open-etf-agent');
 const localeCode = (lang) => copy[lang].language;
 const overviewName = 'overview.txt';
+const indexName = 'llms.txt';
 const overviewLabel = (lang) => (lang === 'zh' ? '阅读纯文本产品说明' : 'Read the plain-text product overview');
 
 function overview(lang) {
@@ -458,7 +459,8 @@ function pageContent(lang, i) {
     return [
       welcome(lang, c, inner, parentPrefix(lang, i), starLink, link),
       scenarios(lang, inner(2)) + ecosystem(lang, inner, link) + community +
-        '<div class="fine" id="limits">' + text(c.limits) + ' ' + link(overviewName, overviewLabel(lang)) + '</div>'
+        '<div class="fine" id="limits">' + text(c.limits) + ' ' + link(overviewName, overviewLabel(lang)) +
+        ' · ' + link(parentPrefix(lang, 0) + indexName, isZh ? '双语试用与文档索引' : 'Bilingual guide to examples and docs') + '</div>'
     ];
   }
 
@@ -887,6 +889,37 @@ function render(lang, i) {
   ].join('\n');
 }
 
+// A public navigation file, not a model instruction or a promise of indexing.
+function productIndex() {
+  const item = (title, target, note = '') => '- [' + title + '](' + target + ')' + (note ? ': ' + note : '');
+  const lines = [
+    '# Fundlix',
+    '',
+    '> An open-source research and household wealth workspace. 开源投资研究与家庭财富规划工作台。',
+    '',
+    'The browser exercises use synthetic inputs unless marked as dated public disclosures. They are not live quotes or investment recommendations.',
+    '浏览器试算采用模拟数据；若是实际披露，会列出文件日期和出处。示例不是实时报价或投资建议。'
+  ];
+  for (const [lang, c] of Object.entries(copy)) {
+    const zh = lang === 'zh';
+    lines.push('', zh ? '## 简体中文：从问题开始' : '## English: start with a question', '',
+      ...cases[lang].map(([id, title]) => item(title, url(lang, 2) + '#' + id, id === feeRoute
+        ? (zh ? '带日期的上交所公开文件，见原文。' : 'Dated Shanghai Stock Exchange filing; see the source document.')
+        : (zh ? '免安装、免 Key 的模拟试算。' : 'Synthetic browser exercise; no installation or key.'))),
+      '', zh ? '## 简体中文：产品与精选文章' : '## English: product pages and selected reading', '',
+      ...navOrder.map(i => item(c.labels[i], url(lang, i), c.headings[i][1])),
+      item(zh ? '纯文本概览' : 'Plain-text overview', url(lang, 0) + overviewName),
+      ...c.read.map(([title], i) => item(title, tech(lang, chapters[i]))));
+  }
+  lines.push('', '## Source and license / 源码与许可', '',
+    item('Fundlix Agent', repository),
+    item('Fundlix Data', dataRepository),
+    item('Fundlix Eval', evalRepository),
+    item('Agent Engineering Suite', suiteRepository),
+    item('MIT code license / 主仓代码许可', guide('LICENSE'), 'Third-party source documents retain their own terms. 第三方披露材料不适用主仓代码许可。'), '');
+  return lines.join('\n');
+}
+
 function sitemap() {
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
@@ -915,7 +948,7 @@ function sitemap() {
   ].join('\n');
 }
 
-const generated = [['sitemap.xml', sitemap()]];
+const generated = [['sitemap.xml', sitemap()], [indexName, productIndex()]];
 for (const lang of Object.keys(copy)) {
   generated.push([path(lang, 0) + overviewName, overview(lang)]);
   for (let i = 0; i < slugs.length; i++)
