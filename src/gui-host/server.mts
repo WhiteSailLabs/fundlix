@@ -2060,12 +2060,34 @@ async function openWorkspace(
           const view = scheduleManagementView({
             once: { items: [] },
             watch: {
-              items,
-              autorun: dailyAutorun,
+              items: items.filter((item) => !item.onceOn),
+              autorun: await accountDaily.workerActive(),
               timeZone: DAILY_TIME_ZONE,
               digest: { ...digest, available: !!digestProfile }
             }
           });
+          const today = dailySlot(Date.now(), '00:00').date;
+          for (const item of items) {
+            if (!item.onceOn) continue;
+            const last = item.history[0];
+            view.items.push({
+              kind: 'once',
+              id: item.id,
+              timeZone: item.timeZone,
+              scheduledAt: item.onceOn + ' ' + item.localTime,
+              state:
+                last?.status ??
+                (!item.enabled
+                  ? 'cancelled'
+                  : item.requiresReview
+                    ? 'needs-review'
+                    : item.onceOn < today
+                      ? 'missed'
+                      : 'confirmed'),
+              email: 'not-configured',
+              capabilities: { cancel: item.enabled && !last && item.onceOn >= today }
+            });
+          }
           return send(200, view, undefined, {
             'cache-control': 'private, no-store',
             vary: 'Cookie'
@@ -2379,7 +2401,7 @@ async function openWorkspace(
         if (req.url === '/api/daily-watch' && daily)
           return send(200, {
             timeZone: DAILY_TIME_ZONE,
-            autorun: dailyAutorun,
+            autorun: accountDaily ? await accountDaily.workerActive() : dailyAutorun,
             emailAvailable: !digestProfile && !!emailConsentToken,
             ...(!digestProfile && emailConsentToken ? { emailConsentToken } : {}),
             ...(!digestProfile && emailPreview ? { emailPreview } : {}),
@@ -2557,6 +2579,11 @@ async function openWorkspace(
         if (input && Object.hasOwn(input, 'consentToken')) delete input.consentToken;
         return send(200, await daily.digest.save(input, digestVersion));
       }
+      const cancelOnce = /^\/api\/daily-watch\/(w[0-9a-f]{24})\/cancel-once$/.exec(target);
+      if (cancelOnce && accountDaily) {
+        if (!exact(await inputFor(req), [])) reject(400, 'GUI_DAILY_WATCH_INVALID');
+        return send(200, await accountDaily.cancelOnce(cancelOnce[1]));
+      }
       const dailyMatch = dailyPath.exec(target);
       if (dailyMatch && daily) {
         const input = await inputFor(req);
@@ -2566,6 +2593,7 @@ async function openWorkspace(
         )
           reject(409, 'GUI_DIGEST_RECONFIRM');
         if (input && Object.hasOwn(input, 'digestConsentToken')) delete input.digestConsentToken;
+        if (input?.onceOn !== undefined && !accountDaily) reject(400, 'GUI_ONCE_INVALID');
         if (input?.emailEnabled === true && (digestProfile || !emailConsentToken))
           reject(400, 'GUI_DAILY_EMAIL_NOT_CONFIGURED');
         if (input?.emailEnabled === true && input?.emailConsentToken !== emailConsentToken)

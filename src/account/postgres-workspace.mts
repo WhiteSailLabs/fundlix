@@ -1,3 +1,4 @@
+import { accountSearchCredentials } from './search-credentials.mts';
 import { createFamilyReview } from '../household/family-review.mts';
 import { isAbsolute, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -191,14 +192,13 @@ async function existingOwnerOpenAIMount(
   // Never read the process's ambient OpenAI/Go keys. Only this exact systemd
   // delivery slot is admitted, after auth subject/Project/config verification.
   let key: string;
+  let credentialsDirectory: string;
   try {
     const directory = process.env.CREDENTIALS_DIRECTORY;
     if (typeof directory !== 'string' || !isAbsolute(directory))
       fail('ACCOUNT_OWNER_OPENAI_CREDENTIAL');
-    const path = join(
-      await safeDirectory(directory),
-      'fundlix-owner-openai-' + route.environment + '.key'
-    );
+    credentialsDirectory = await safeDirectory(directory);
+    const path = join(credentialsDirectory, 'fundlix-owner-openai-' + route.environment + '.key');
     key = (await privateRead(path, 4096)).replace(/\r?\n$/, '');
     if (!key || key !== key.trim() || /[\r\n\0]/.test(key)) fail('ACCOUNT_OWNER_OPENAI_CREDENTIAL');
   } catch {
@@ -233,7 +233,14 @@ async function existingOwnerOpenAIMount(
   }
   return {
     liveConfig,
-    env: Object.freeze({ ETF_OPENAI_API_KEY: key }),
+    env: Object.freeze({
+      ETF_OPENAI_API_KEY: key,
+      ...(await accountSearchCredentials(
+        credentialsDirectory,
+        route.environment,
+        current.config.ownerConnectivity
+      ))
+    }),
     ...(dataRoute
       ? {
           ownerDataAuthority: ownerDataAuthority({

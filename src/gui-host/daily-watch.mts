@@ -27,7 +27,16 @@ export function dailySlot(now: number, localTime: string) {
   return { date, instant: Date.parse(date + 'T' + localTime + ':00' + offset.slice(3)) };
 }
 
+// Bind the calendar day to the approved project version. Workers that only
+// understand recurring watches reject this version instead of repeating it.
+export function onceDay(row: WatchRow) {
+  return /^once@1:(\d{4}-\d{2}-\d{2}):/.exec(row.config_version ?? '')?.[1];
+}
+export function watchVersion(version: string | null, day?: string) {
+  return day ? 'once@1:' + day + ':' + version : version;
+}
 type WatchInput = {
+  onceOn?: string;
   enabled: boolean;
   localTime: string;
   question: string;
@@ -89,6 +98,7 @@ export function watchInput(value: unknown): WatchInput {
   if (
     !record(value) ||
     ![
+      'enabled,localTime,onceOn,question,requestId',
       'enabled,localTime,question',
       'emailEnabled,enabled,localTime,question',
       'emailEnabled,enabled,localTime,question,requestId',
@@ -96,6 +106,8 @@ export function watchInput(value: unknown): WatchInput {
       'digestEnabled,enabled,localTime,question',
       'digestEnabled,enabled,localTime,question,requestId'
     ].includes(Object.keys(value).sort().join(',')) ||
+    (Object.hasOwn(value, 'onceOn') &&
+      (typeof value.onceOn !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value.onceOn))) ||
     (value.digestEnabled !== undefined && typeof value.digestEnabled !== 'boolean') ||
     (value.emailEnabled !== undefined && typeof value.emailEnabled !== 'boolean') ||
     (value.requestId !== undefined &&
@@ -111,6 +123,7 @@ export function watchInput(value: unknown): WatchInput {
   )
     reject(400, 'GUI_DAILY_WATCH_INVALID');
   return {
+    ...(typeof value.onceOn === 'string' ? { onceOn: value.onceOn } : {}),
     question: value.question,
     enabled: value.enabled,
     localTime: value.localTime,
@@ -121,6 +134,7 @@ export function watchInput(value: unknown): WatchInput {
 }
 export function show(row: WatchRow) {
   return {
+    ...(onceDay(row) ? { onceOn: onceDay(row) } : {}),
     id: row.id,
     question: row.question,
     localTime: row.local_time,
@@ -152,7 +166,8 @@ export function watchView(
     digestEnabled: row.digest_version != null,
     digestConfirmed: digestVersion !== null && row.digest_version === digestVersion,
     emailConfirmed: emailVersion !== null && row.email_version === emailVersion,
-    requiresReview: row.enabled === 1 && row.config_version !== configVersion,
+    requiresReview:
+      row.enabled === 1 && row.config_version !== watchVersion(configVersion, onceDay(row)),
     history: history.map(occurrence)
   };
 }
@@ -165,7 +180,14 @@ export function dueWatch(
   const { date, instant } = dailySlot(time, row.local_time);
   // No catch-up for earlier calendar days or when first enabling/editing a
   // watch after the slot. Keep one occurrence identity even after edits.
-  if (instant > time || instant < row.after_ms || row.config_version !== configVersion) return null;
+  const day = onceDay(row);
+  if (
+    (day && day !== date) ||
+    instant > time ||
+    instant < row.after_ms ||
+    row.config_version !== watchVersion(configVersion, day)
+  )
+    return null;
   const conversationId = 'daily-' + row.id + '-' + date.slice(0, 4),
     messageId = 'day-' + date;
   const emailAllowed =

@@ -2304,7 +2304,14 @@ test(
     const f = await fixture(t);
     if (!(await f.read('/api/workspace')).body.capabilities.includes('owner-memory')) {
       if (process.env.OPEN_ETF_TEST_ACCOUNT_MEMORY) assert.fail('missing account memory');
-      return t.skip('requires account memory schema');
+      const { page } = await ownerBrowser(t, f, subjects[0]);
+      await page.goto(origin + '/');
+      await page.locator('#owner-memory-link').click();
+      const dialog = page.getByRole('dialog', { name: '记忆管理' });
+      await dialog.getByText(/未提供长期记忆服务/).waitFor();
+      assert.equal(await dialog.locator('[data-memory=add]').count(), 0);
+      assert.equal(f.modelCalls(), 0);
+      return;
     }
     const { page } = await ownerBrowser(t, f, subjects[0]);
     await page.goto(origin + '/');
@@ -2465,6 +2472,120 @@ test(
       JSON.stringify(responses.map((r) => r.requestBody)),
       /synthetic-private-note/
     );
+    assert.equal(f.modelCalls(), 0);
+  }
+);
+
+test(
+  'account chat schedules a single run from the composer and persists manual memory',
+  { skip: !postgres || !playwright, timeout: 35000 },
+  async (t) => {
+    const f = await fixture(t);
+    const { page } = await ownerBrowser(t, f, subjects[0]);
+    await page.goto(origin + '/');
+    await page.locator('#question').fill('创建定时任务6pm告诉我 1+1等于多少');
+    await page.locator('#send').click();
+    await page.getByText('新建单次任务', { exact: true }).waitFor();
+    assert.equal(await page.locator('#daily-time').inputValue(), '18:00');
+    assert.equal(await page.locator('#daily-question').inputValue(), '1+1等于多少');
+    await page.locator('#daily-save').click();
+    await page.getByRole('heading', { name: '1+1等于多少' }).waitFor();
+    await page.reload();
+    await page.locator('#schedule-management-link').click();
+    await page.getByRole('heading', { name: '1+1等于多少' }).waitFor();
+    page.on('dialog', (d) => d.accept());
+    await page.getByText('取消任务', { exact: true }).click();
+    await page.getByText('已取消', { exact: true }).waitFor();
+    assert.equal(f.modelCalls(), 0);
+    if (!(await f.read('/api/workspace')).body.capabilities.includes('owner-memory')) {
+      assert.equal((await f.read('/api/owner/memories')).status, 404);
+      return;
+    }
+    await page.locator('#owner-memory-link').click();
+    await page.locator('[data-memory=add]').click();
+    await page.locator('#owner-memory-body').fill('合成账户记忆');
+    await page.locator('[data-memory=save]').click();
+    await page.getByText('合成账户记忆', { exact: true }).waitFor();
+    await page.reload();
+    await page.locator('#owner-memory-link').click();
+    await page.getByText('合成账户记忆', { exact: true }).waitFor();
+    await page.locator('#owner-memory-page').getByText('编辑', { exact: true }).click();
+    await page.locator('#owner-memory-body').fill('修改后的合成偏好');
+    await page.locator('[data-memory=save]').click();
+    await page.getByText('修改后的合成偏好', { exact: true }).waitFor();
+    await page.locator('#owner-memory-page').getByText('删除', { exact: true }).click();
+    await page.getByText(/已删除记忆/).waitFor();
+    const { usageScope } = (await f.read('/api/workspace')).body;
+    const empty = await f.request('/api/owner/memories', {
+      method: 'GET',
+      subject: subjects[0],
+      headers: { [scopeHeader]: usageScope }
+    });
+    assert.equal(empty.status, 200);
+    assert.deepEqual(empty.body.memories, []);
+    assert.equal(f.modelCalls(), 0);
+  }
+);
+
+test(
+  'account one-time Watch is idempotent, scoped and never claimed the next day',
+  { skip: !postgres },
+  async (t) => {
+    const f = await fixture(t);
+    const dir = f.projectDir(subjects[0]);
+    const project = await inspectResearchProject({ projectDir: dir });
+    const { openPostgresDailyWatch } = await import('../src/gui-host/daily-postgres.mts');
+    let now = Date.parse('2027-03-04T17:00:00+08:00');
+    const db = await openPostgresDailyWatch(
+      dir,
+      { workspace: project.projectId, connectionString: postgres },
+      false,
+      () => now
+    );
+    const value = {
+      question: '合成单次任务',
+      localTime: '18:00',
+      enabled: true,
+      onceOn: '2027-03-04',
+      requestId: 'w123456789abcdef012345678'
+    };
+    const version = project.configSha256;
+    const save = () => db.save(value, undefined, { configVersion: version });
+    assert.deepEqual(await save(), await save());
+    assert.equal(await db.claim(version), null);
+    let calls = 0;
+    const { startLocalScheduledWorker } = await import('../src/gui-host/server.mts');
+    const config = options(dir);
+    const worker = await startLocalScheduledWorker({
+      ...config,
+      expectedExistingProjectId: project.projectId,
+      env: { ...config.env, ETF_GUI_DAILY_AUTORUN: '1' },
+      dailyClock: () => now,
+      async fetchImpl() {
+        calls++;
+        return Response.json({
+          choices: [
+            {
+              message: { role: 'assistant', content: 'Synthetic scheduled answer.' },
+              finish_reason: 'stop'
+            }
+          ]
+        });
+      }
+    });
+    t.after(() => worker.close());
+    assert.equal((await f.read('/api/daily-watch')).body.autorun, true);
+    now += 3600000;
+    await worker.sweepDaily();
+    assert.equal(calls, 1);
+    assert.equal((await f.read('/api/daily-watch')).body.items[0].history[0].status, 'completed');
+    await assert.rejects(db.cancelOnce(value.requestId), { code: 'GUI_ONCE_ALREADY_CLAIMED' });
+    assert.equal(await db.claim(version), null);
+    now += 86400000;
+    await worker.sweepDaily();
+    assert.equal(calls, 1);
+    assert.equal(await db.claim(version), null);
+    assert.deepEqual((await f.read('/api/schedule-management', subjects[1])).body.items, []);
     assert.equal(f.modelCalls(), 0);
   }
 );

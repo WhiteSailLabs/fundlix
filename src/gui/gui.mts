@@ -4,6 +4,7 @@ import type { AnswerReference } from '../conversation/answer-reference.mts';
 import type { EffortReceipt } from '../gui-host/progress.mts';
 import type { readConversationProgress } from '../conversation/progress.mts';
 import {
+  scheduleFromChat,
   mountScheduleManagementPage,
   readScheduleManagement
 } from './schedule-management-page.mts';
@@ -178,6 +179,8 @@ type TurnHistory = {
 };
 type ScheduleResult = Awaited<ReturnType<typeof readScheduleManagement>>;
 type ScheduleEditor = {
+  fromChat?: string;
+  onceOn?: string;
   homeRef?: RecommendationRef;
   kind: 'daily-watch' | 'daily-digest';
   id?: string | null;
@@ -3135,6 +3138,9 @@ const canManageSchedules = () =>
 const scheduleManagement = mountScheduleManagementPage({
   root: byId('schedule-management-pane'),
   mayCreate: canEditDaily,
+  async cancelOnce(id) {
+    await api('/api/daily-watch/' + encodeURIComponent(id) + '/cancel-once', {});
+  },
   async read() {
     const revision = ++scheduleRead;
     const current = () => revision === scheduleRead && scheduleMode() === 'manage';
@@ -3270,8 +3276,10 @@ function showScheduleHistory(rows?: ScheduleHistory[]) {
 async function openScheduleEditor({
   mode,
   item,
+  chat,
   homeAction
 }: {
+  chat?: NonNullable<ReturnType<typeof scheduleFromChat>>;
   homeAction?: { prompt: string; ref: RecommendationRef };
   mode: 'create' | 'edit';
   item?: { kind: string; id?: string };
@@ -3283,6 +3291,8 @@ async function openScheduleEditor({
   const editor: ScheduleEditor = {
     kind,
     id: mode === 'edit' ? item?.id : null,
+    fromChat: chat ? byId('question').value : undefined,
+    onceOn: chat?.onceOn,
     homeRef: homeAction?.ref
   };
   scheduleEditor = editor;
@@ -3300,7 +3310,15 @@ async function openScheduleEditor({
   byId('schedule-note').textContent = isDigest
     ? '设置发送摘要的北京时间。邮件摘要不会启动研究。'
     : '核对追踪问题与北京时间。只有保存后才会创建或更新任务。';
-  byId('daily-question').value = homeAction?.prompt ?? '';
+  byId('daily-question').value = chat?.question ?? homeAction?.prompt ?? '';
+  byId('daily-enabled').disabled = !!chat?.onceOn;
+  if (chat) {
+    byId('daily-time').value = chat.localTime;
+    byId('schedule-note').textContent =
+      (chat.onceOn ? chat.onceOn + ' 仅执行一次' : '每天执行') +
+      '，北京时间。保存后生效，结果在工作台查看。';
+    byId('schedule-title').textContent = chat.onceOn ? '新建单次任务' : '新建每日任务';
+  }
   byId('daily-question').readOnly = !!homeAction;
   byId('daily-enabled').checked = true;
   byId('daily-email-choice').hidden = true;
@@ -3336,11 +3354,11 @@ async function openScheduleEditor({
         )
       );
     } else {
-      byId('daily-email-choice').hidden = !data.emailAvailable;
+      byId('daily-email-choice').hidden = !!editor.onceOn || !data.emailAvailable;
       byId('daily-email-target').textContent =
         (data.emailContentMode === 'full-report' ? '（包含完整正文）' : '') +
         (data.emailPreview ? '（' + data.emailPreview + '）' : '');
-      byId('daily-digest-watch-choice').hidden = !data.digest?.available;
+      byId('daily-digest-watch-choice').hidden = !!editor.onceOn || !data.digest?.available;
       if (editor.id) {
         const watch = data.items.find((row) => row.id === editor.id);
         if (!watch) throw Error('WATCH_MISSING');
@@ -3379,6 +3397,10 @@ function saveSchedule(
     syncScheduleManagement();
     try {
       await write(editor);
+      if (editor.fromChat && byId('question').value === editor.fromChat) {
+        byId('question').value = '';
+        saveDraft();
+      }
       scheduleSaving = false;
       closeScheduleEditor();
       if (editor.homeRef) {
@@ -3390,9 +3412,11 @@ function saveSchedule(
       notice.hidden = false;
     } catch (error) {
       scheduleStatus.textContent =
-        error instanceof Error && error.message === 'HOME_SCHEDULE_RECOMMENDATION_STALE'
-          ? '推荐已过期或已有任务发生变更，未创建重复任务。请先核对定时任务。'
-          : '未确认保存，请先刷新状态。';
+        error instanceof Error && error.message === 'GUI_ONCE_TIME_INVALID'
+          ? '该时间已过，请选择未来的时间。'
+          : error instanceof Error && error.message === 'HOME_SCHEDULE_RECOMMENDATION_STALE'
+            ? '推荐已过期或已有任务发生变更，未创建重复任务。请先核对定时任务。'
+            : '未确认保存，请先刷新状态。';
     } finally {
       scheduleSaving = false;
       scheduleCancel.disabled = false;
@@ -3408,6 +3432,7 @@ saveSchedule(dailyForm, 'daily-save', 'daily-watch', async (editor) => {
     '/api/daily-watch' + (editor.id ? '/' + encodeURIComponent(editor.id) : ''),
     {
       ...(editor.id ? {} : { requestId: expected }),
+      ...(editor.onceOn ? { onceOn: editor.onceOn } : {}),
       ...(editor.homeRef ? { homeRecommendation: editor.homeRef } : {}),
 
       question: byId('daily-question').value,
@@ -3610,6 +3635,20 @@ byId('composer').addEventListener('submit', async (e) => {
     return;
   const q = byId('question');
   if (!q.value.trim() && !state.pending) return;
+  if (
+    !state.pending &&
+    !selectedAnswer &&
+    !homeChat &&
+    !byId('pdf-file').files?.length &&
+    canEditDaily() &&
+    state.workspace?.capabilities.includes('schedule-management')
+  ) {
+    const chat = scheduleFromChat(q.value);
+    if (chat) {
+      await openScheduleEditor({ mode: 'create', chat });
+      return;
+    }
+  }
   const portfolioScope = state.workspace?.usageScope;
   if (!state.pending && portfolioScope && privateHoldingIntent(q.value)) {
     state.submitting = true;
