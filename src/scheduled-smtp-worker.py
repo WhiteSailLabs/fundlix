@@ -13,7 +13,9 @@ def run():
     state = "not-dispatched"
     connection = None
     try:
-        request = json.loads(sys.stdin.buffer.read(800001))
+        password, request = json.loads(sys.stdin.buffer.read(820000))
+        if not isinstance(password, str) or not password or len(password) > 2048:
+            return state
         key = request["idempotencyKey"]
         if not re.fullmatch(r"[0-9a-f]{64}", key):
             return state
@@ -41,7 +43,7 @@ def run():
             connection.ehlo()
             connection.starttls(context=context)
         connection.ehlo()
-        connection.login(os.environ["SMTP_USER"], os.environ["SMTP_PASSWORD"])
+        connection.login(os.environ["SMTP_USER"], password)
         # Establish the single authorized envelope before DATA. A lost
         # response or refusal here cannot have transmitted the report body.
         if connection.mail(sender)[0] != 250:

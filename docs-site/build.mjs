@@ -1,3 +1,5 @@
+import { readingPilot } from './reading-pilot.mjs';
+import { reportReceipt } from './report-example.mjs';
 import { proof } from './proof.mjs';
 import { titleBreak, welcome, scenarios, ecosystem, directory, experiment, casebook } from './showcase.mjs';
 import assert from 'node:assert/strict';
@@ -84,6 +86,7 @@ const tech = (lang, slug) =>
   articleSite + (lang === 'en' ? 'en/' : '') + (slug ? 'articles/' + slug : 'open-etf-agent');
 const localeCode = (lang) => copy[lang].language;
 const overviewName = 'overview.txt';
+const indexName = 'llms.txt';
 const overviewLabel = (lang) => (lang === 'zh' ? '阅读纯文本产品说明' : 'Read the plain-text product overview');
 
 function overview(lang) {
@@ -217,9 +220,8 @@ function browserTrials(lang) {
   ];
   return questions.map(([id, title], j) =>
     (id === feeRoute
-      ? section(isZh ? '更多例子：读原始披露' : 'More examples: read the original filings',
-          '<p>' + link('#' + feeRoute, isZh ? '沪深300 ETF 的上交所费用披露' : 'CSI 300 ETF fees in its SSE filing') + ' · ' +
-          link('#' + ivvRoute, isZh ? 'IVV 的 SEC 年度费用表' : 'IVV’s SEC annual expense table') + '</p>', 'more-browser-examples')
+      ? section(isZh ? '自己查一次基金费用' : 'Check a fund’s fees for yourself',
+          '<p>' + link('#' + feeRoute, isZh ? '沪深300 ETF 的上交所费用披露' : 'CSI 300 ETF fees in its SSE filing') + '</p>', 'more-browser-examples')
       : '') +
     section(title, para(isZh
       ? (id === feeRoute ? '公开披露 · 不调用模型' : '合成试算 · 无需密钥或个人数据')
@@ -428,6 +430,84 @@ function suiteExamples(s) {
   }));
 }
 
+function productReadback(lang, inner) {
+  const zh = lang === 'zh';
+  const t = (en, cn) => zh ? cn : en;
+  const fee = csi300Fees;
+  const r = reportReceipt();
+  const hero = '<div class="intro"><div class="shell"><div class="eyebrow">' +
+    text(t('A report you can check', '看一眼就能核对的报告')) + '</div><h1>' +
+    text(t('What does this CSI 300 fund charge to manage your money?', '这只沪深300基金，每年收多少管理费？')) + '</h1>' +
+    para(t('The Huatai-PineBridge CSI 300 ETF filing dated ' + fee.date + ' lists an annual management fee of ' + fee.management + '. This is one fee, not the fund’s total cost.',
+      '华泰柏瑞沪深300ETF 在 ' + fee.date + ' 的披露中列出的年管理费率是 ' + fee.management + '。这只是一项费用，不是基金的全部成本。')) +
+    '<div class="actions">' + link('#fee-source', t('Show me the source row', '核对原文哪一行'), 'button primary') +
+    link(inner(2) + '#fund-vs-benchmark', t('Why did my fund lag its index?', '为什么我的基金跑输指数？'), 'button') +
+    '</div></div></div>';
+  const filing = section(t('What the filing actually says', '原文件写了什么'),
+    para(t('Huatai-PineBridge CSI 300 ETF (' + fee.ticker + '), product summary dated ' + fee.date + ', PDF page ' + fee.page + '. The Chinese row labels below are from the filing.',
+      fee.name + '（' + fee.ticker + '），' + fee.date + '《基金产品资料概要更新》第 ' + fee.page + ' 页。')) +
+    trialTable(t('Fund operating fees · two selected lines', '基金运作相关费用 · 只摘两行'),
+      [t('Expense in filing', '费用项目'), t('Annual rate', '年费率')],
+      [[t('管理费 · Management fee', '管理费'), fee.management], [t('托管费 · Custody fee', '托管费'), fee.custody]]) +
+    para(t('Other costs are not listed here. This is a dated disclosure, not a live price or a model run.', '原文件还有其他费用。这里展示带日期的披露，不是实时报价，也不是一次模型运行。')) +
+    '<p>' + link(fee.source, t('Read page 3 of the original SSE filing ↗', '打开上交所原始 PDF 第 3 页 ↗')) + '</p>', 'fee-source');
+  const rows = r.rows.map((row,i) => '<li>' + link(guide('fixtures/financial-report/' + row.disclosureId + '.pdf') + '#page=' + row.page,
+    'FY' + (2024+i) + ' · Revenue · ' + t('original PDF, p. 1', '原始 PDF，第 1 页')) + '</li>').join('');
+  const calc = section(t('Can I check the arithmetic of a report?', '想核对一次报告的计算？'),
+    para(t('A separate exercise, using invented financial statements: Orion reports USD 1,000 million in 2024, then USD 1.2 billion in 2025. In the same units, that is 1,000 → 1,200 million, up 20%.',
+      '另一个合成案例：虚构公司 Orion 的营收，2024 年是 10 亿美元，2025 年是 12 亿美元。两份原表分别用百万和十亿美元，统一单位后，(1200 − 1000) ÷ 1000 = 20%。')) +
+    '<ul>' + rows + '</ul><details id="report-receipt"><summary>' +
+    text(t('Open the calculation and file receipt', '展开本次计算与文件清单摘录')) + '</summary>' +
+    para(t('One offline run over synthetic PDFs. The receipt pairs the two data rows with this calculation. It is not a model conversation and is unrelated to the ETF filing above.',
+      '这是同一次离线运行留下的计算记录，两个原始数据行对应下方同一个计算。它不属于上面的基金披露，也不是模型对话。')) +
+    '<dl><dt>' + text(t('Calculation', '计算项')) + '</dt><dd>' + text(r.calculationId) + '</dd><dt>' + text(t('Report digest', '报告摘要')) +
+    '</dt><dd><code class="filing-digest">' + text(r.reportSha256) + '</code></dd><dt>' + text(t('Manifest digest', '清单摘要')) +
+    '</dt><dd><code class="filing-digest">' + text(r.manifestSha256) + '</code></dd></dl><p>' +
+    link(guide('docs-site/report-example.json'), t('Inspect the same-run source and calculation IDs ↗', '查看同次运行的来源和计算编号 ↗')) +
+    ' · ' + link(guide(zh ? 'docs/financial-report.md' : 'docs/financial-report.en.md'), t('Reproduce the report', '复现这份合成报告')) +
+    '</p></details><p>' + link(guide('docs/assets/fundlix-report-readback.gif'), t('Optional: open the workbench animation ↗', '可选：另开工作台演示动画 ↗')) +
+    '</p><p>' + link(inner(2) + '#retirement-two-years', t('Explore a retirement-budget example →', '再试一道退休资金题 →')) + '</p>', 'synthetic-report');
+  return [hero, filing + calc];
+}
+
+// Keep the engineering notes about the published examples; neither page runs a model.
+function reportExecution(zh) {
+  const t = (en, cn) => zh ? cn : en;
+  const steps = [
+    t('Select the original PDF pages and accounting basis. The plan records the metric, row, currency, unit and dates. Source files, selections and the lock stay in the local workspace.', '选资料：在本地工作区保存原始 PDF 指定页、表行、计量单位、期间和会计口径，把选择写入报告计划和锁定清单。'),
+    t('Calculate without a model. Only compare figures on the same basis. Comparing GAAP net income with an unreconciled non-GAAP value returns “not comparable”; the growth rate is missing, not zero.', '再计算：确定性代码只比较相同口径。把 GAAP 净利润和未经调整对齐的非 GAAP 数值放在一起，会得到「不可比」；增长率缺失，不是零。'),
+    t('Reopen the report bundle. Verification rebuilds the files from the locked evidence. Repeating the check on the same files is safe; retrying cannot make incompatible inputs comparable. Correct the plan and generate a new bundle instead.', '最后回读：用锁定的来源重新生成并比对报告文件。同一份报告可反复核验，但重试不能解决口径不一致。需修正计划、另生成一份报告。')
+  ];
+  return section(t('Where does the model enter this calculation?', '这一步真的需要模型吗？'), '<ol>' +
+    steps.map(s => '<li>' + text(s) + '</li>').join('') + '</ol>' +
+    para(t('It does not. In a separately authorized interactive research session, a model can request read_pdf_page or read_pdf_cell to locate evidence. The offline report above did not call either tool or a model. An unreadable page is not permission to invent a value.', '上面的离线算例没用模型。在另行授权的交互研究里，模型可以请求 read_pdf_page 或 read_pdf_cell 定位依据；这不是本次离线报告的步骤。页面读不出就保留缺失，不能用猜测补数。')) +
+    code("node --test --test-name-pattern='accounting basis mismatch' test/financial-report-cli.test.mjs") +
+    '<p>' + link(guide('src/finance/report/financial-report-report.mts'), t('Lock, generate and verify', '锁定、生成与核验源码')) + ' · ' +
+    link(guide('test/financial-report-cli.test.mjs'), t('Failure and replay tests', '失败与回放测试')) + ' · ' +
+    link(guide('src/research-project/project.mts'), t('Interactive tool boundary', '交互工具边界')) + '</p>', 'report-execution');
+}
+
+function pilotLimits(zh) {
+  const t = (en, cn) => zh ? cn : en;
+  const pinned = evalRepository + '/blob/' + evalRevision + '/pilot/results/';
+  return section(t('What do those 30 tasks actually measure?', '这 30 题究竟测了什么？'),
+    para(t('Historical Phase 1: Fundlix commit 027f355, gpt-5.4-mini-2026-03-17, 30 fictional tasks per arm. The same task, scoring and model were used for direct answers and researcher + answerer. No web or tools; the first pair and failures stay in the denominator.',
+      '这是历史 Phase 1：Fundlix 版本 027f355，模型 gpt-5.4-mini-2026-03-17，每组 30 道虚构金融题。单 Agent 直接作答和研究员＋作答者使用同一题面、模型和判据；不用网页和工具，首题和失败都不剔除。')) +
+    trialTable(t('From attempt to original-answer readback · nearest-rank time', '从开始执行到回读原答 · 最近秩分位数'),
+      [t('Measure','指标'), t('Single', '单 Agent'), t('Pair','双 Agent')],
+      [['p50 / p95', '2.329 s / 5.167 s', '4.819 s / 33.682 s'], [t('Timed attempts', '纳入耗时的尝试'), '30', '30'],
+       [t('Missing original answers', '未取回原答'), '0', '5'], [t('Actual tokens / amount paid', '实际 token / 实付'), t('Unknown / unknown','未知 / 未知'), t('Unknown / unknown','未知 / 未知')]]) +
+    para(t('Five final answers were missing in the pair: one upstream outcome was unknown and four later attempts timed out in the local queue. Its p95 includes that waiting, the researcher, client startup and readback, not scoring. It is not model inference time.',
+      '双 Agent 缺少的 5 份原答，1 次上游结果未知，随后 4 次在本地排队超时。p95 包含这些等待、研究员、客户端启动和原答读回，不含评分；不能当作模型推理时间。')) +
+    para(t('For the margin question, the pair had the right number and citation but added the result after its formula. The strict derivation field failed; that does not establish an arithmetic error. Actual usage and bills were not collected. These results do not justify extra agents for every task.',
+      '一道利润率题里，双 Agent 的数字和引用都对，但在算式后多写了结果，严格的推导字段没过。这不是算错的证据。本次没有实耗 token 和账单，不能据此算每题成本，也不足以默认给所有任务加一个 Agent。')) +
+    '<p>' + link(pinned + 'README.md', t('Methods, limits and all 30 pairs', '方法、限制和 30 对逐题结果')) + ' · ' +
+    link(pinned + 'phase1.json', t('Saved result rows', '公开结果文件')) + '</p>' +
+    para(t('From a checkout of Fundlix Eval at ' + evalRevision + ', check the saved counts offline; this does not rerun the model:',
+      '切到 Fundlix Eval 的 ' + evalRevision + ' 后，离线检查已保存的计数；不是重新调用模型：')) +
+    code('node --test test/phase-one-results.test.mjs'), 'pilot-limits');
+}
+
 function pageContent(lang, i) {
   const c = copy[lang];
   const isZh = lang === 'zh';
@@ -459,7 +539,8 @@ function pageContent(lang, i) {
     return [
       welcome(lang, c, inner, parentPrefix(lang, i), starLink, link),
       scenarios(lang, inner(2)) + ecosystem(lang, inner, link) + community +
-        '<div class="fine" id="limits">' + text(c.limits) + ' ' + link(overviewName, overviewLabel(lang)) + '</div>'
+        '<div class="fine" id="limits">' + text(c.limits) + ' ' + link(overviewName, overviewLabel(lang)) +
+        ' · ' + link(parentPrefix(lang, 0) + indexName, isZh ? '双语试用与文档索引' : 'Bilingual guide to examples and docs') + '</div>'
     ];
   }
 
@@ -471,12 +552,10 @@ function pageContent(lang, i) {
       setup
     ];
     const label = isZh ? '看官方步骤' : 'See the official guide';
+    const [hero, readback] = productReadback(lang, inner);
     return [
-      intro(c, i),
-      '<div class="actions product-demo">' +
-        link(inner(2) + '#ivv-disclosure', isZh ? '跟随引用看原表 →' : 'Trace a fee to its source →', 'button primary') +
-        link(repository + '/blob/main/docs/assets/fundlix-report-readback.gif',
-          isZh ? '播放工作台报告演示 ↗' : 'Watch the report walkthrough ↗', 'button') + '</div>' +
+      hero,
+      readback +
       section(
         c.currentTitle,
         cols(
@@ -504,14 +583,15 @@ function pageContent(lang, i) {
             link(inner(5), c.suite.eval) +
             '</p>',
           'developer-suite'
-        ) + productMatrix(lang, i)
+        ) + reportExecution(isZh) + productMatrix(lang, i)
     ];
   }
 
   if (i === 2) {
     const b = c.browser;
     const t = c.terminal;
-    const cli = [
+    const npmDemo = 'npm exec --yes --ignore-scripts --package=@fundlix/cli@2.0.2 -- fundlix demo';
+    const sourceCli = [
       'git clone https://github.com/hpoenixf/fundlix.git',
       'cd fundlix',
       'npm ci --ignore-scripts --no-audit --no-fund',
@@ -523,8 +603,8 @@ function pageContent(lang, i) {
       esc(isZh ? '本页目录' : 'On this page') +
       '">' +
       [
-        [trialRoute, isZh ? '免安装体验' : 'No-setup demos'],
-        [ivvRoute, isZh ? 'IVV 费率示例' : 'IVV fee example'],
+        [trialRoute, isZh ? '基金为什么跑输指数？' : 'Why did my fund lag the index?'],
+        [feeRoute, isZh ? '查沪深300基金的管理费' : 'Check a CSI 300 fund’s fees'],
         ['retirement', isZh ? '停存一年' : 'Pause saving'],
         ['try', c.trialTitle],
         ['verify', c.verifyTitle],
@@ -534,41 +614,42 @@ function pageContent(lang, i) {
         .map(([id, label]) => link('#' + id, label))
         .join('') +
       '</nav>';
-    const localhost = link('http://127.0.0.1:19876', '127.0.0.1:19876');
+    const address = 'http://127.0.0.1:19876';
     const workspaceDetails =
-      '<p>' +
-      text(b[2]).replace('127.0.0.1:19876', localhost) +
-      '</p><p>' +
+      para(b[2]) +
+      '<label for="workspace-url">' + text(isZh ? '本机地址（可手动复制）' : 'Local address (you can copy it manually)') + '</label> ' +
+      '<input id="workspace-url" type="text" readonly size="22" spellcheck="false" value="' + esc(address) + '"> ' +
+      '<button type="button" id="copy-workspace-url" hidden data-copied="' + esc(isZh ? '已复制本机地址。' : 'Local address copied.') +
+      '" data-manual="' + esc(isZh ? '已选中地址，请手动复制。' : 'Address selected. Copy it manually.') + '">' +
+      text(isZh ? '复制地址' : 'Copy address') + '</button><span id="copy-status" role="status"></span><p>' +
       link(workspace, b[3] + ' →') +
       '</p>';
     const cliDetails =
       para(t[2]) +
       '<p>' +
-      link(setup, t[3]) +
-      ' · ' +
-      link(latest, isZh ? '正式 GitHub 发布' : 'Latest GitHub release') +
-      '</p>';
+      link('https://github.com/hpoenixf/fundlix/actions/runs/50633535029/job/156237761089', t[3]) +
+      '</p>' +
+      para(t[4]) +
+      '<p>' + link(guide('docs/research-cli-start.md#first-pdf'), t[5]) + '</p>';
     return [
       intro(c, i),
       links +
-        proof(lang) +
         browserTrials(lang) +
         '<p class="actions">' + starLink +
         text(isZh ? '在仓库页点 Star，以后就能在 GitHub 的 Stars 列表里找到 Fundlix。'
           : 'Select Star on the repository page to save Fundlix to your GitHub stars.') +
         '</p>' +
-        ivvExample(lang) +
         retirementExample(lang, local(lang, i, isZh ? 'en' : 'zh', i)) +
         section(
           c.trialTitle,
           cols([
+            card(t[0], t[1], code(npmDemo) + cliDetails, tag(isZh ? '命令行' : 'Terminal')),
             card(
               b[0],
               b[1],
               code('docker compose up --build --wait') + workspaceDetails,
               tag(isZh ? '浏览器' : 'Browser')
-            ),
-            card(t[0], t[1], code(cli) + cliDetails, tag(isZh ? '命令行' : 'Terminal'))
+            )
           ]),
           'try'
         ) +
@@ -585,6 +666,8 @@ function pageContent(lang, i) {
         section(
           c.operateTitle,
           list(c.operating) +
+            '<details><summary>' + text(t[6]) + '</summary>' +
+            code(sourceCli) + '<p>' + link(setup, t[7]) + '</p></details>' +
             '<p>' +
             [
               link(localGuide, isZh ? '本机工作台' : 'Local workspace'),
@@ -595,7 +678,10 @@ function pageContent(lang, i) {
             '</p>',
           'operate'
         ) +
-        section(c.limitsTitle, para(c.limits), 'limits')
+        section(c.limitsTitle, para(c.limits), 'limits') +
+        section(isZh ? '进阶资料：核对历史样本' : 'Advanced reference: audit the historical examples',
+          '<p>' + link('#' + ivvRoute, isZh ? '查看 IVV 的历史费用原表（美国 SEC 披露）' : 'Read the archived IVV fee table (US SEC filing)') + '</p>' +
+          proof(lang) + ivvExample(lang), 'advanced-evidence')
     ];
   }
 
@@ -642,7 +728,7 @@ function pageContent(lang, i) {
     const savedReports = isZh ? '直接评测-fundlix-cli-运行结果' : 'score-a-fundlix-cli-report';
     return [
       experiment(lang, c, evalRepository, evalRevision),
-      casebook(lang, evalRepository, evalRevision) +
+      casebook(lang, evalRepository, evalRevision) + pilotLimits(isZh) +
       section(
         e.demoTitle,
         para(e.demoDetail) +
@@ -766,16 +852,24 @@ function pageContent(lang, i) {
         '<p class="actions">' +
         link(tech(lang), c.techSite + ' →', 'button') +
         '</p>'
-    )
+    ) + section(isZh ? '读完文章，试一道题' : 'Read one article, then check one claim',
+      '<ol class="protocol">' + readingPilot.map(({ slug, page, anchor, ...labels }) => {
+        const [topic, question] = labels[lang];
+        return '<li><strong>' + text(topic + (isZh ? '：' : ': ') + question) + '</strong><p>' +
+          link(tech(lang, slug), isZh ? '读工程文章' : 'Read the article') + ' · ' +
+          link(inner(page) + '#' + anchor, isZh ? '查看对应示例' : 'Check the example') + '</p></li>';
+      }).join('') + '</ol>' + para(isZh
+        ? '文章保留写作时的版本语境；站点展示可公开复核的例子。合成算例不是实盘收益，访问页面也不代表已经复现。'
+        : 'Each article retains its original version context. The linked examples are checkable in public. A synthetic calculation is not a real return, and a page view does not prove completion.'), 'four-article-pilot')
   ];
 }
 
 function metadata(lang, i) {
   const c = copy[lang];
-  const [title, description] = c.headings[i];
+  const [, description] = c.headings[i];
   const canonicalUrl = url(lang, i);
   const image = canonical + 'assets/xiaoling.png';
-  const label = 'Fundlix · ' + c.labels[i] + ' — ' + title;
+  const label = c.pageTitles[i];
   const property = (p, value) => '<meta property="' + p + '" content="' + esc(value) + '">';
   const named = (p, value) => '<meta name="' + p + '" content="' + esc(value) + '">';
   const schema = {
@@ -844,6 +938,7 @@ function render(lang, i) {
     '<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">',
     metadata(lang, i),
     '<script type="module" src="' + p + 'analytics.js"></script>',
+    ...(i === 2 ? ['<script type="module" src="' + p + 'local-address.js"></script>'] : []),
     '<link rel="icon" type="image/png" href="' + p + 'assets/xiaoling.png">',
     '<link rel="stylesheet" href="' + p + 'docs.css">',
     '</head><body><a class="skip" href="#content">' + text(c.skip) + '</a>',
@@ -874,10 +969,44 @@ function render(lang, i) {
       link(tech(lang), c.techSite) +
       ' · ' +
       link(repository, c.github) +
+      ([1, 5].includes(i) ? ' · ' + link('https://github.com/hpoenixf', zh ? '维护者' : 'Maintainer') +
+        ' · ' + link(guide('LICENSE'), zh ? '代码许可：MIT' : 'Code license: MIT') +
+        ' · ' + link(repository + '/issues', zh ? '反馈' : 'Feedback') : '') +
       '</span></div></footer>',
     '</body></html>',
     ''
   ].join('\n');
+}
+
+// A public navigation file, not a model instruction or a promise of indexing.
+function productIndex() {
+  const item = (title, target, note = '') => '- [' + title + '](' + target + ')' + (note ? ': ' + note : '');
+  const lines = [
+    '# Fundlix',
+    '',
+    '> An open-source research and household wealth workspace. 开源投资研究与家庭财富规划工作台。',
+    '',
+    'The browser exercises use synthetic inputs unless marked as dated public disclosures. They are not live quotes or investment recommendations.',
+    '浏览器试算采用模拟数据；若是实际披露，会列出文件日期和出处。示例不是实时报价或投资建议。'
+  ];
+  for (const [lang, c] of Object.entries(copy)) {
+    const zh = lang === 'zh';
+    lines.push('', zh ? '## 简体中文：从问题开始' : '## English: start with a question', '',
+      ...cases[lang].map(([id, title]) => item(title, url(lang, 2) + '#' + id, id === feeRoute
+        ? (zh ? '带日期的上交所公开文件，见原文。' : 'Dated Shanghai Stock Exchange filing; see the source document.')
+        : (zh ? '免安装、免 Key 的模拟试算。' : 'Synthetic browser exercise; no installation or key.'))),
+      '', zh ? '## 简体中文：产品与精选文章' : '## English: product pages and selected reading', '',
+      ...navOrder.map(i => item(c.labels[i], url(lang, i), c.headings[i][1])),
+      item(zh ? '纯文本概览' : 'Plain-text overview', url(lang, 0) + overviewName),
+      ...c.read.map(([title], i) => item(title, tech(lang, chapters[i]))));
+  }
+  lines.push('', '## Source and license / 源码与许可', '',
+    item('Fundlix Agent', repository),
+    item('Fundlix Data', dataRepository),
+    item('Fundlix Eval', evalRepository),
+    item('Agent Engineering Suite', suiteRepository),
+    item('MIT code license / 主仓代码许可', guide('LICENSE'), 'Third-party source documents retain their own terms. 第三方披露材料不适用主仓代码许可。'), '');
+  return lines.join('\n');
 }
 
 function sitemap() {
@@ -908,7 +1037,7 @@ function sitemap() {
   ].join('\n');
 }
 
-const generated = [['sitemap.xml', sitemap()]];
+const generated = [['sitemap.xml', sitemap()], [indexName, productIndex()]];
 for (const lang of Object.keys(copy)) {
   generated.push([path(lang, 0) + overviewName, overview(lang)]);
   for (let i = 0; i < slugs.length; i++)

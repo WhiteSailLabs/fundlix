@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import test from 'node:test';
-import { dailyBriefDiagnostics } from '../src/gui-host/daily-brief-diagnostics.mts';
+import {
+  dailyBriefDiagnostics,
+  dailyBriefSchedulerDiagnostics
+} from '../src/gui-host/daily-brief-diagnostics.mts';
 import { startLocalScheduledWorker } from '../src/gui-host/server.mts';
 import { createScheduledReportEmailHook } from '../src/schedule/report-email.mts';
 import { dailyHttpCase, dailyHttpWorkspace } from './fixtures/daily-http-workspace.mjs';
@@ -102,7 +106,63 @@ test('Daily Brief diagnostics are allowlisted, scope-bound and do not use raw va
   );
 });
 
-async function prepareBrief(t, postgres, name, fetchImpl, transport) {
+test('worker checks use Beijing time, bounded repetition and closed phase/reason values', () => {
+  const events = [];
+  let now = at('2027-01-05', '19:59');
+  const diagnostics = dailyBriefSchedulerDiagnostics(
+    'scheduled-worker',
+    () => now,
+    (line) => events.push(JSON.parse(line))
+  );
+  for (let i = 0; i < 100; i++) diagnostics.noClaim();
+  diagnostics.skipped('fence-unavailable');
+  diagnostics.skipped('fence-unavailable');
+  diagnostics.failed('claim');
+  diagnostics.failed('claim');
+  diagnostics.skipped(secret);
+  diagnostics.failed(thrown);
+  now = at('2027-01-05', '20:00');
+  diagnostics.noClaim();
+  assert.deepEqual(
+    events,
+    [
+      { beijingMinute: '2027-01-05T19:59', status: 'no-claim' },
+      { beijingMinute: '2027-01-05T19:59', status: 'skipped', reason: 'fence-unavailable' },
+      { beijingMinute: '2027-01-05T19:59', status: 'failed', phase: 'claim' },
+      { beijingMinute: '2027-01-05T20:00', status: 'no-claim' }
+    ].map((line) => ({ event: 'daily-brief-scheduler', role: 'scheduled-worker', ...line }))
+  );
+  assert.doesNotThrow(() =>
+    dailyBriefSchedulerDiagnostics(
+      'scheduled-worker',
+      () => now,
+      () => {
+        throw Error(thrown);
+      }
+    ).noClaim()
+  );
+});
+
+test('claims expose only a validated ledger slot, not an off-day or untrusted timestamp', () => {
+  const events = [];
+  const diagnostics = dailyBriefDiagnostics(
+    binding,
+    '晚报',
+    'scheduled-worker',
+    undefined,
+    (line) => events.push(JSON.parse(line))
+  );
+  diagnostics.claimed('2027-01-05T12:00:00.000Z');
+  diagnostics.claimed('2027-01-04T12:00:00.000Z');
+  diagnostics.claimed(thrown);
+  assert.deepEqual(
+    events.map(({ beijingSlot }) => beijingSlot),
+    ['2027-01-05T20:00', undefined, undefined]
+  );
+  assert.equal(new Set(events.map(({ occurrence }) => occurrence)).size, 1);
+});
+
+async function prepareBrief(t, postgres, name, fetchImpl, transport, noMailCutover = false) {
   const fixtureEnv = { ...env, ETF_GUI_PROVIDER_KEY: secret + '-' + name };
   const workspace = await dailyHttpWorkspace(t, {
     postgres,
@@ -114,6 +174,7 @@ async function prepareBrief(t, postgres, name, fetchImpl, transport) {
   let calls = 0;
   const sends = [];
   const events = [];
+  const sweeps = [];
   const write = fs.write.bind(fs);
   t.mock.method(fs, 'write', (fd, line, ...rest) => {
     if (fd === 2 && typeof line === 'string' && line.startsWith('{"event":"daily-brief",')) {
@@ -122,6 +183,15 @@ async function prepareBrief(t, postgres, name, fetchImpl, transport) {
       queueMicrotask(() =>
         rest[0](name === 'unknown' ? Object.assign(new Error(thrown), { code: 'EPIPE' }) : null)
       );
+      return;
+    }
+    if (
+      fd === 2 &&
+      typeof line === 'string' &&
+      line.startsWith('{"event":"daily-brief-scheduler",')
+    ) {
+      sweeps.push(JSON.parse(line));
+      queueMicrotask(() => rest[0](null));
       return;
     }
     return write(fd, line, ...rest);
@@ -156,8 +226,8 @@ async function prepareBrief(t, postgres, name, fetchImpl, transport) {
         question: request,
         localTime: '20:00',
         enabled: true,
-        emailEnabled: true,
-        emailConsentToken: state.emailConsentToken
+        emailEnabled: !noMailCutover,
+        ...(!noMailCutover ? { emailConsentToken: state.emailConsentToken } : {})
       })
     ).status,
     201
@@ -169,17 +239,53 @@ async function prepareBrief(t, postgres, name, fetchImpl, transport) {
     workers.push(worker);
     return worker;
   };
-  const worker = await open();
+  let worker = await open();
+  if (noMailCutover) {
+    await worker.sweepDaily();
+    const [watch] = (await web.daily()).items;
+    assert.equal(watch.enabled, true);
+    assert.equal(watch.localTime, '20:00');
+    assert.deepEqual(watch.history, []);
+    assert.equal(calls, 0);
+    assert.deepEqual(sweeps, [
+      {
+        event: 'daily-brief-scheduler',
+        role: 'scheduled-worker',
+        beijingMinute: '2027-01-05T19:59',
+        status: 'no-claim'
+      }
+    ]);
+    await worker.close();
+    worker = await open();
+  }
   now = at('2027-01-05', '20:00');
   await web.sweepDaily();
   assert.equal(calls, 0);
   assert.deepEqual(events, []);
   await worker.sweepDaily();
   const row = (await web.daily()).items[0].history[0];
+  let bodyPath, original;
+  if (noMailCutover) {
+    bodyPath = '/api/conversations/' + row.conversationId + '/messages/' + row.messageId + '/body';
+    const response = await web.get(bodyPath);
+    assert.equal(response.status, 200);
+    original = await response.json();
+    assert.equal(original.body.text, answer);
+    assert.equal(original.body.sha256, createHash('sha256').update(answer).digest('hex'));
+    await web.close();
+  }
   const count = [events.length, calls, sends.length];
   await worker.close();
   await (await open()).sweepDaily();
   assert.deepEqual([events.length, calls, sends.length], count, 'A cold sweep does not replay');
+  if (noMailCutover) {
+    const coldWeb = await workspace.launch({ ...options, processRole: 'web' });
+    const [{ history }] = (await coldWeb.daily()).items;
+    assert.deepEqual(history, [row]);
+    const response = await coldWeb.get(bodyPath);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), original);
+  }
   for (const marker of [
     request,
     replyBody,
@@ -193,7 +299,7 @@ async function prepareBrief(t, postgres, name, fetchImpl, transport) {
     row.runId,
     'expired'
   ]) {
-    assert.equal(JSON.stringify(events).includes(marker), false, marker);
+    assert.equal(JSON.stringify([...events, ...sweeps]).includes(marker), false, marker);
   }
   assert.equal(new Set(events.map(({ occurrence }) => occurrence)).size, 1);
   return { row, calls, sends, events };
@@ -214,7 +320,7 @@ dailyHttpCase(
     assert.deepEqual(
       events,
       [
-        { stage: 'schedule', status: 'claimed' },
+        { stage: 'schedule', status: 'claimed', beijingSlot: '2027-01-05T20:00' },
         {
           stage: 'model',
           status: 'provider-rejected',
@@ -264,7 +370,7 @@ for (const [mode, status, transport, logStatus] of [
       assert.deepEqual(
         events,
         [
-          { stage: 'schedule', status: 'claimed' },
+          { stage: 'schedule', status: 'claimed', beijingSlot: '2027-01-05T20:00' },
           { stage: 'generation', status: 'completed', original: 'receipt-present' },
           { stage: 'delivery', status: logStatus }
         ].map((event) => ({ ...eventFor(events[0]?.occurrence), ...event }))
@@ -274,3 +380,31 @@ for (const [mode, status, transport, logStatus] of [
     }
   );
 }
+
+dailyHttpCase(
+  'a no-mail evening brief survives cutover and its original remains readable after restart',
+  async (t, postgres) => {
+    const { row, calls, sends, events } = await prepareBrief(
+      t,
+      postgres,
+      'no-mail-cutover',
+      () =>
+        Response.json({
+          choices: [{ message: { role: 'assistant', content: answer }, finish_reason: 'stop' }]
+        }),
+      () => assert.fail('No-mail cutover must not call the relay'),
+      true
+    );
+    assert.deepEqual([calls, sends.length], [1, 0]);
+    assert.ok(row.runId);
+    assert.deepEqual([row.status, row.emailStatus], ['completed', 'off']);
+    assert.deepEqual(
+      events,
+      [
+        { stage: 'schedule', status: 'claimed', beijingSlot: '2027-01-05T20:00' },
+        { stage: 'generation', status: 'completed', original: 'receipt-present' },
+        { stage: 'delivery', status: 'not-attempted', reason: 'primary-email-off' }
+      ].map((event) => ({ ...eventFor(events[0]?.occurrence), ...event }))
+    );
+  }
+);

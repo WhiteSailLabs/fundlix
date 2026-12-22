@@ -38,7 +38,7 @@
 
 For the offline CLI, use **Node.js 22.23.2+ within Node 22** or **24.12.0+ within Node 24** (both verified on Linux), or **26.15.1+ within Node 26**, plus npm. The demo needs no model key after installation. The Node 22 and 24 lanes are for offline CLI only. Use patched Node 26 for self-hosting, account setup, and other non-CLI paths; the [reproducible release build](scripts/deploy/build-open-release.sh) and optional [pinned web proxy profile](src/web/platform-profile.mts) are pinned to **26.15.1**.
 
-Try the [standalone CLI](packages/cli/README.md) in an empty directory with `npx --yes @fundlix/cli@1.9.0 demo`. The npm CLI has its own version number, separate from the server release. It writes four synthetic reports under `runs/`. To run from source, use the following POSIX shell commands.
+Try the [standalone CLI](https://www.npmjs.com/package/@fundlix/cli) from an empty directory: `npm exec --yes --ignore-scripts --package=@fundlix/cli@latest -- fundlix demo`. The first install needs npm access; the demo then writes four synthetic reports under `runs/` without a model key or database. To reproduce the [verified 2.0.2 npm install](https://github.com/hpoenixf/fundlix/actions/runs/50633535029/job/156237761089), run `npm exec --yes --ignore-scripts --package=@fundlix/cli@2.0.2 -- fundlix demo` instead. The npm CLI and the server release have separate version numbers. See the [CLI guide](packages/cli/README.md) for other commands, or use the POSIX commands below to run from source.
 
 ```sh
 # Clone main for current development; use a release tag for a fixed version
@@ -74,7 +74,7 @@ Without Docker, [prepare PostgreSQL](docs/local-gui.md#start), then run `npm run
 <a id="module-map"></a>
 ## What is here, and how far does it go?
 
-**Reviewed version: v2.0.4** · [Modules, source & evidence](docs/module-status.md) · [Interactive map](https://hpoenixf.com/fundlix-article/en/open-etf-agent#module-map) · [Full matrix](docs/assets/module-map.svg) · [Six-layer article](https://github.com/hpoenixf/fundlix-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md) · [Version evidence](docs/verification/README.md)
+**Reviewed version: v2.1.0** · [Modules, source & evidence](docs/module-status.md) · [Interactive map](https://hpoenixf.com/fundlix-article/en/open-etf-agent#module-map) · [Full matrix](docs/assets/module-map.svg) · [Six-layer article](https://github.com/hpoenixf/fundlix-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md) · [Version evidence](docs/verification/README.md)
 
 These six layers map the public implementation, not a completion percentage.
 <!-- module-map:end -->
@@ -85,9 +85,9 @@ These six layers map the public implementation, not a completion percentage.
 
 **Three recent GitHub releases**
 
-- **[v2.0.4](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.4) · Read an exact report publication offline and reuse the Run ID after correcting an incompatible PDF request.** [Offline guide](docs/offline-report-bundle.md#read-the-body-of-one-exact-publication)
-- **[v2.0.3](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.3) · Read Fundlix Data in Owner Web and reopen confirmed retirement examples.** [Query guide](docs/account-postgres-qualification.md#multiple-owner-data-sources)
-- **[v2.0.2](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.2) · Explicit OpenAI Owner tools and an opt-in Account installer.** [Scope and verification](docs/handoffs/v2.0.2-release-preflight.md)
+- **[v2.1.0](https://github.com/hpoenixf/fundlix/releases/tag/v2.1.0) · Trace sample report figures to their PDFs, distinguish offline checks from model evaluations and reproduce the bundled CLI version.** [Scope and verification](docs/handoffs/v2.1.0-release-preflight.md)
+- **[v2.0.8](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.8) · Bounded Worker logs distinguish unclaimed sweeps, skips and failure stages, with 15-minute deduplication.** [Scope and verification](docs/handoffs/v2.0.8-release-preflight.md)
+- **[v2.0.7](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.7) · Opt-in scheduled Owner reports verify separate morning and evening delivery through a synthetic SMTP relay.** [Scope and verification](docs/handoffs/v2.0.7-release-preflight.md)
 
 GitHub releases cover the open-source project; hosted environments roll out separately.
 

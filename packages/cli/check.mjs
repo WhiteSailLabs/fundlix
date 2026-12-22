@@ -55,6 +55,10 @@ const json = (...args) => JSON.parse(run(cli, ...args));
 const save = (path, value) => writeFileSync(path, JSON.stringify(value, null, 2));
 const help = run(cli, '--help');
 const readme = readFileSync('node_modules/@fundlix/cli/README.md', 'utf8');
+assert(readme.split('\n').includes(`cli_version="${pack.version}"`));
+assert(!readme.includes('@pack-version'));
+assert(readme.includes('--package="@fundlix/cli@${cli_version}"'));
+assert(readme.includes('--package="$FUNDLIX_CLI_TARBALL"'));
 for (const guide of [help, readme]) {
   assert.match(guide, /fundlix demo --list/);
   assert.match(guide, /fundlix demo --case document-compare/);

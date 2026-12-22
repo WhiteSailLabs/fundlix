@@ -102,7 +102,7 @@ set -o pipefail
   ' "$EXPECTED_STAGE_PROJECT_ID"
 ```
 
-## 3. 唯一写入者、同一 Run 读原答、最后报三个数
+## 3. 唯一写入者、同一 Run 读原答、最后报四个数
 
 **只有通过上节的现有 Stage 启动器，才执行发题。** 当前公开产品没有已部署的全自动选版本
 与发题插件，不能把规划中的命令或下面的 CLI 参数说明当成部署或授权。使用同一冻结清单与
@@ -133,9 +133,8 @@ PROJECT --run RUN_ID --question QUESTION_FILE --approve-provider --approve-data
 node "$FUNDLIX/scripts/release-scope-notes.mjs" report "$PLAN" "$RESULT_ROWS"
 ```
 
-对外只报同候选的 **发出 / 原答 / 合格**，需要时注明未知和冻结分母。独立冷读可重复执行，
-不是重问。真实预发和当版已有门禁满足后，仍由唯一发布者按 [正式发布工作流](../release-workflow.md)
-处理发布元数据、tag/Release 与回合并；生产切换是另外的授权和验收，不是本流程依赖。
+按同一批次报告 **发出 / 原答 / 合格 / 未知**。每题拿到同一 Run 的原答就立即评分。分母固定为十题，缺答也保留。受管验收允许 10/10/10/0，或仅一题因回答质量失分的 10/10/9/0。运行时故障须修复复验，不能抵作质量扣分。每版累计上限 200 次，低分不补发，未知只回读。真实预发和当版已有门禁满足后，仍由唯一发布者按 [正式发布工作流](../release-workflow.md)
+处理发布元数据、tag/Release 与回合并；生产由所有者另发一条 [部署 Issue](../release-workflow.md#production-server-rollout-after-a-stable-release)，自动预检并交接，无需再次放行。
 选题与合约字段见[发布前检查](../release-preflight-plan.md)。
 
 ## English quick reference
@@ -145,5 +144,7 @@ archive and frozen 3+3+4 batch to a fresh, access-controlled Stage location. Ins
 files and run the offline demo without a model key. The existing authorized launcher must bind
 the same candidate, existing Stage-only managed identity, and isolated PostgreSQL project before
 the sole operator submits anything. Never replay an unknown dispatch. Read the original from the
-same Run, grade with pinned public Eval, and report **sent / original answers / passed**. Neither
+same Run, grade immediately with pinned public Eval, and report **sent / originals / passed / unknown**.
+The managed batch needs ten sends, ten originals, zero unknowns and a healthy runtime. Nine passes
+suffice only for a single answer-quality miss. Never retry a low score. The cap is 200 requests per version. Neither
 an earlier release's score nor a synthetic rehearsal qualifies a candidate. Production is out of scope.
