@@ -48,3 +48,24 @@
   }
   .schedule-management-row-actions { width: 100%; }
 }
+
+
+/* Keep task identity and execution facts readable at every width.
+   Visual styling only; state and actions retain their server-derived meaning. */
+.schedule-management-header > div{min-width:0}
+.schedule-management-header p{line-height:1.6;max-width:56ch}
+.schedule-management-list{gap:.55rem}
+.schedule-management-row{align-items:flex-start;border-radius:.65rem;gap:.8rem}
+.schedule-management-row > div:first-child{flex:1 1 18rem;min-width:0}
+.schedule-management-row h2{font-size:1.025rem;line-height:1.4;font-weight:650}
+.schedule-management-row p{font-size:.875rem;line-height:1.6}
+.schedule-management-row-actions{flex-wrap:wrap;justify-content:flex-end;gap:.4rem}
+.schedule-management-state{font-weight:650;white-space:normal;line-height:1.5}
+#schedule-management-pane > [role="status"]:not(:empty){margin:.8rem 0;line-height:1.6}
+#schedule-management-pane > button:not([hidden]){margin-block-end:.55rem}
+@media(max-width:580px){
+  .schedule-management-page{padding-block:.6rem 1.5rem}
+  .schedule-management-header{gap:.75rem}
+  .schedule-management-row > div:first-child{flex-basis:auto}
+  .schedule-management-row-actions{justify-content:flex-start;gap:.5rem}
+}

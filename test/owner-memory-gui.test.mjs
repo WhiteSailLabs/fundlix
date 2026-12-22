@@ -3,8 +3,29 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { once } from 'node:events';
-import { requestOwnerMemory } from '../dist/browser/owner-memory.mjs';
+import { memoryListPresentation, requestOwnerMemory } from '../dist/browser/owner-memory.mjs';
 const path = '/api/owner/memories';
+
+test('memory overview distinguishes active, disabled, empty, stale and unavailable states', () => {
+  const rows = [
+    { body: 'active', enabled: true },
+    { body: 'disabled', enabled: false }
+  ];
+  assert.deepEqual(memoryListPresentation(rows, 'ready', true), {
+    overview: '已启用 1 条 · 已停用 1 条',
+    empty: false
+  });
+  assert.deepEqual(memoryListPresentation([], 'ready', true), {
+    overview: '已启用 0 条 · 已停用 0 条',
+    empty: true
+  });
+  assert.deepEqual(memoryListPresentation([], 'error', false), { overview: '', empty: false });
+  assert.deepEqual(memoryListPresentation([], 'loading', false), { overview: '', empty: false });
+  assert.deepEqual(memoryListPresentation(rows, 'error', true), {
+    overview: '上次读取：已启用 1 条 · 已停用 1 条',
+    empty: false
+  });
+});
 
 test('memory client sends only same-origin JSON and understands a 204 delete', async () => {
   const original = globalThis.fetch;
@@ -160,11 +181,13 @@ test(
     await page.waitForSelector('#owner-memory-link', { visible: true });
     await page.click('#owner-memory-link');
     await waitText(status, '暂时读不到');
+    assert.equal(await page.$eval('[data-memory=empty]', (x) => x.hidden), true);
     assert.equal(await page.$eval('#history', (x) => x.hidden), true);
     assert.equal(await page.$eval('#owner-memory-page', (x) => x.tagName), 'SECTION');
     assert.equal(await page.$eval('.composer-dock', (x) => x.getClientRects().length), 0);
     await click('refresh');
     await waitText(status, '还没有保存');
+    assert.equal(await page.$eval('[data-memory=empty]', (x) => x.hidden), false);
     await click('add');
     const text = '合成偏好 <img src=x onerror=alert(1)>';
     await page.type('#owner-memory-body', text);
@@ -181,6 +204,7 @@ test(
     await click('enabled');
     await click('save');
     await waitText(entry, '已停用');
+    await waitText('[data-memory=overview]', '已停用 1 条');
     await page.click(entry + ' button');
     await page.waitForSelector('#owner-memory-body', { visible: true });
     const first = stores.get('owner-a').get('first');

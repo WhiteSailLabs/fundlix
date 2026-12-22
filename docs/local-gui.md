@@ -32,6 +32,8 @@ model key for its Loop, Tool, and local MCP exercises.
 
 ## Development
 
+See [Fundlix workspace UI standards](workbench-ui-standards.md) for the visual, accessibility, responsive and evidence acceptance contract.
+
 ```sh
 node --test test/local-gui.test.mjs
 npm run build
