@@ -389,6 +389,64 @@ test(
   }
 );
 
+// This fixture needs a real event, not a per-phase wall-clock race with PostgreSQL.
+async function awaitNativeCheckpoint(expected, pending, signal, premature) {
+  signal.throwIfAborted();
+  const stop = new AbortController();
+  try {
+    return await Promise.race([
+      expected,
+      pending.then(() => assert.fail(premature)),
+      once(signal, 'abort', { signal: stop.signal }).then(() => signal.throwIfAborted())
+    ]);
+  } finally {
+    stop.abort();
+  }
+}
+
+test('native cancellation checkpoint preserves entry, early worker error and abort', async () => {
+  const checkpoint = Promise.withResolvers(),
+    worker = Promise.withResolvers();
+  const signal = new AbortController();
+  const watch = () =>
+    awaitNativeCheckpoint(checkpoint.promise, worker.promise, signal.signal, 'worker ended early');
+  const reached = watch();
+  checkpoint.resolve('child-fixture-id');
+  assert.equal(await reached, 'child-fixture-id');
+
+  const absent = Promise.withResolvers(),
+    ended = Promise.withResolvers();
+  const premature = awaitNativeCheckpoint(
+    absent.promise,
+    ended.promise,
+    signal.signal,
+    'worker ended early'
+  );
+  ended.resolve();
+  await assert.rejects(premature, { message: 'worker ended early' });
+
+  const failed = Promise.withResolvers();
+  const failure = new Error('synthetic worker failure');
+  const watchFailure = awaitNativeCheckpoint(
+    absent.promise,
+    failed.promise,
+    signal.signal,
+    'worker ended early'
+  );
+  failed.reject(failure);
+  await assert.rejects(watchFailure, (error) => error === failure);
+
+  const stopped = awaitNativeCheckpoint(
+    absent.promise,
+    worker.promise,
+    signal.signal,
+    'worker ended early'
+  );
+  const abort = new Error('synthetic test cancellation');
+  signal.abort(abort);
+  await assert.rejects(stopped, (error) => error === abort);
+});
+
 function nativeRootCancellation(pauseBeforeAdmission) {
   return async (t) => {
     const { create, documentId } = await workspace(t);
@@ -406,6 +464,7 @@ function nativeRootCancellation(pauseBeforeAdmission) {
     );
     const pending = workResearchTask({
       ...target,
+      hostSignal: t.signal,
       ...(pauseBeforeAdmission
         ? {
             async onCheckpoint({ phase, runId }) {
@@ -431,7 +490,7 @@ function nativeRootCancellation(pauseBeforeAdmission) {
             });
           }
           childCalls++;
-          entered.resolve();
+          entered.resolve(reservation.runId);
           await late.promise;
           return final('A late synthetic result that does not own the fence.');
         }
@@ -439,12 +498,15 @@ function nativeRootCancellation(pauseBeforeAdmission) {
     });
     void pending.catch(() => {});
     try {
-      await Promise.race([
+      const childRunId = await awaitNativeCheckpoint(
         entered.promise,
-        delay(5000).then(() => assert.fail('Child did not reserve its provider attempt'))
-      ]);
+        pending,
+        t.signal,
+        'parent ended before its Child entered the fixture gateway'
+      );
       const admitted = await inspectResearchChildren(target);
-      const childRunId = admitted.items[0].runId;
+      assert.equal(admitted.items.length, 1);
+      assert.equal(admitted.items[0].runId, childRunId);
       await assert.rejects(cancelResearchChild({ ...other, childRunId }), { code: 'UNKNOWN_RUN' });
       const cancelChild = Promise.all([
         cancelResearchChild({ ...target, childRunId }),
@@ -454,13 +516,12 @@ function nativeRootCancellation(pauseBeforeAdmission) {
       if (pauseBeforeAdmission) {
         [first, repeated] = await cancelChild;
         late.resolve();
-        await Promise.race([
+        await awaitNativeCheckpoint(
           reserved.promise,
-          pending.then(() => assert.fail('parent terminated before the reserved checkpoint')),
-          delay(5000, undefined, { ref: false }).then(() =>
-            assert.fail('parent did not reach the reserved checkpoint')
-          )
-        ]);
+          pending,
+          t.signal,
+          'parent ended before its reserved checkpoint'
+        );
         const { run } = await inspectResearchTask(target);
         assert.equal(run.snapshot.phase, 'model-reserved');
         assert.equal(run.rootUsage.model, 3);
