@@ -12,6 +12,7 @@ on:
       - '.github/workflows/postgres-runtime.yml'
       - 'scripts/deploy/postgres-runtime.sql'
       - 'scripts/deploy/postgres-daily-watch.sql'
+      - 'scripts/deploy/postgres-daily-scheduled-grant.sql'
       - 'scripts/build.mjs'
       - 'scripts/acceptance/v118-*'
       - 'src/postgres/**'
@@ -50,6 +51,7 @@ on:
       - '.github/workflows/postgres-runtime.yml'
       - 'scripts/deploy/postgres-runtime.sql'
       - 'scripts/deploy/postgres-daily-watch.sql'
+      - 'scripts/deploy/postgres-daily-scheduled-grant.sql'
       - 'scripts/build.mjs'
       - 'scripts/acceptance/v118-*'
       - 'src/postgres/**'
@@ -106,7 +108,9 @@ jobs:
       - name: Install locked dependencies without lifecycle scripts
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Build native ESM artifacts
-        run: npm run build
+        run: |
+          npm run build
+          cmp scripts/deploy/postgres-daily-scheduled-grant.sql dist/scripts/deploy/postgres-daily-scheduled-grant.sql
       - name: Require the Linux renderer for the synthetic scan tests
         run: |
           if ! test -x /usr/bin/pdftoppm; then

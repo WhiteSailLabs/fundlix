@@ -33,6 +33,17 @@ Run the PostgreSQL qualification and check its result rather than treating
 locally skipped database tests as passed. Never apply the migration as a
 workaround on a running service.
 
+## Self-hosted installation
+
+The release includes `dist/scripts/deploy/postgres-daily-scheduled-grant.sql`.
+Only installations enabling scheduled grants need this additional migration.
+Stop the scheduled Worker before upgrading. After the Daily Watch schema is
+installed, apply the migration once as the migration owner with the existing
+`runtime_role` parameter. Upgrade Web and Worker together before granting
+access. Installing the SQL alone does not enable the feature. Keep the ledger
+and its guard triggers intact on rollback to prevent an old Worker claiming
+an opted-in Watch without checking its grant.
+
 ## Opt-in API
 
 For the qualified profile, set `ETF_GUI_DAILY_WATCH_RESEARCH_GRANTS=1` on both
