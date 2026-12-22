@@ -115,13 +115,13 @@ function boot({ realSelect = false } = {}) {
       },
       createElement: make
     },
-    window: {
+    window: Object.assign(new EventTarget(), {
       localStorage: storage,
       matchMedia(query) {
         if (!media.has(query)) media.set(query, { matches: false, addEventListener() {} });
         return media.get(query);
       }
-    },
+    }),
     sessionStorage: storage,
     calls,
     crypto: {
