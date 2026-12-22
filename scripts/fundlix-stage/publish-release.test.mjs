@@ -26,14 +26,14 @@ const review = JSON.stringify({
 });
 const json = (v) => JSON.stringify(v, null, 2) + "\n";
 const paths = [".github/release.json", "README.md", "README.zh-CN.md"];
-const rows = (first, second, third) =>
+const rows = (first, second, third, targetRepo = repo) =>
   [first, second, third]
     .map(
       (v) =>
         "- **[v" +
         v +
         "](https://github.com/" +
-        repo +
+        targetRepo +
         "/releases/tag/v" +
         v +
         ") · change.** [Details](CHANGELOG.md)",
@@ -65,23 +65,7 @@ function fake(initial = {}, input = args) {
   const predecessors = [1, 2, 3].map((i) =>
     version.replace(/\d+$/, (n) => Number(n) - i),
   );
-  const originalReadmes = [0, 1].map((i) =>
-    readmes[i].replace(
-      /(?:^- \*\*\[v[^\n]+\n?){3}/m,
-      predecessors
-        .map(
-          (v) =>
-            "- **[v" +
-            v +
-            "](https://github.com/" +
-            repo +
-            "/releases/tag/v" +
-            v +
-            ")**",
-        )
-        .join("\n") + "\n",
-    ),
-  );
+  const originalReadmes = [0, 1].map((i) => readme(i, rows(...predecessors, repo)));
   const fullRepo = {
     id: repositoryId,
     owner: { login: owner },
@@ -331,6 +315,32 @@ test("review-only returns a deterministic exact-byte fingerprint without mutatio
   assert.equal(phase, "READY_REVIEW_ONLY");
   assert.equal(selected, approval);
   assert.deepEqual(state.observedWrites, []);
+});
+
+test("release display accepts four rows and unordered rows while retaining valid links", async () => {
+  const blocks = [
+    rows(version, "4.7.7", "4.7.6") + "\n" + rows("4.7.5", "4.7.4", "4.7.3").split("\n")[0],
+    rows("4.7.7", version, "4.7.6"),
+  ];
+  for (const block of blocks) {
+    const input = { ...args, readmes: [readme(0, block), readme(1, block)] };
+    const { io, state } = fake({}, input);
+    assert.equal((await reconcile(input, io)).phase, "READY_REVIEW_ONLY");
+    assert.deepEqual(state.observedWrites, []);
+  }
+});
+
+test("release display rejects body changes and a wrong new-release link", async () => {
+  const bodyChange = readmes.map((text) => text.replace("End.", "Changed body.\n\nEnd."));
+  const bodyInput = { ...args, readmes: bodyChange };
+  await assert.rejects(() => reconcile(bodyInput, fake({}, bodyInput).io), /README_CHANGED_OUTSIDE_RELEASE_ROWS/);
+
+  const wrongLink = readmes.map((text) => text.replace(
+    "https://github.com/" + repo + "/releases/tag/v" + version,
+    "https://github.com/other-owner/other-project/releases/tag/v" + version,
+  ));
+  const linkInput = { ...args, readmes: wrongLink };
+  await assert.rejects(() => reconcile(linkInput, fake({}, linkInput).io), /INVALID_README_ROW/);
 });
 
 test("one authorized owner PR followed by public readback; repeated run does not write", async () => {

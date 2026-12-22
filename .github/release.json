@@ -1,10 +1,10 @@
 {
   "publish": true,
-  "version": "2.0.5",
-  "notes": "## 发布前检查 / Release preflight\n\n- 预发执行器支持 `--preflight-only`。检查本批次是否可以派发，遇到已有记录或未知结果时提示回读，不启动模型。 / Check Stage admission without submitting a model request. Existing or uncertain runs are reported for readback.\n- 发布控制器可检查三个钩子的注册、路径和执行权限，不启动钩子。 / Validate the registration and executability of all three controller hooks without invoking them.\n- 发布分支只改文档也运行 Compose 验证。 / Documentation-only pushes to release branches now run Compose verification.\n- 中英文站点增加费用、持仓缺失、回执丢失三个核验示例。 / The bilingual site adds examples for fund fees, missing holdings and lost receipts.\n\n[变更范围 / Scope](https://github.com/hpoenixf/fundlix/blob/v2.0.5/docs/handoffs/v2.0.5-release-preflight.md)\n\n## 验证 / Verification\n\n[Verify](https://github.com/hpoenixf/fundlix/actions/runs/50801850782) · [Compose](https://github.com/hpoenixf/fundlix/actions/runs/50801850527) · [Quickstart](https://github.com/hpoenixf/fundlix/actions/runs/50801850649)\n\nStage CLI 发出 / 原答 / 合格 / 未知 · Sent / originals / qualified / unknown — 10 / 10 / 10 / 0\n\n## Linux x64\n\n[fundlix-linux-x64.tar.gz](https://github.com/hpoenixf/fundlix/releases/download/v2.0.5/fundlix-linux-x64.tar.gz) · [SHA256SUMS](https://github.com/hpoenixf/fundlix/releases/download/v2.0.5/SHA256SUMS)\n\n- 构建提交 / Build commit `939bc18b8d93afe377e2efaf235cb9358f35ee73`\n- SHA-256 `21aaa2df371b10c166804b700d162e97035b568a7b8be4880c7e9059051404d6`",
-  "candidateSha": "939bc18b8d93afe377e2efaf235cb9358f35ee73",
+  "version": "2.0.6",
+  "notes": "## 运行时边界 / Runtime boundaries\n\n- [#704](https://github.com/hpoenixf/fundlix/pull/704) 拆开 Chat 与 Stream 的循环依赖。普通 JSON 请求不加载流式模块，流式请求按需加载。 / Break the Chat–Stream dependency cycle. Non-streaming JSON requests do not load the streaming module; streaming requests load it on demand.\n- [#705](https://github.com/hpoenixf/fundlix/pull/705) 加入静态依赖检查，阻止循环依赖回归。 / Add a static dependency check that prevents this cycle from returning.\n\n## 验证 / Verification\n\n[Verify](https://github.com/hpoenixf/fundlix/actions/runs/50817436762) · [Compose](https://github.com/hpoenixf/fundlix/actions/runs/50817436689) · [Quickstart](https://github.com/hpoenixf/fundlix/actions/runs/50817436779)\n\nStage CLI 发出 / 原答 / 合格 / 未知 · Sent / originals / qualified / unknown — 10 / 10 / 10 / 0\n\n## Linux x64\n\n[fundlix-linux-x64.tar.gz](https://github.com/hpoenixf/fundlix/releases/download/v2.0.6/fundlix-linux-x64.tar.gz) · [SHA256SUMS](https://github.com/hpoenixf/fundlix/releases/download/v2.0.6/SHA256SUMS)\n\n- 构建提交 / Build commit `e9c7d7c4a8011aa9b09aa0d95b8c930c91415869`\n- SHA-256 `de54aee62bc7ae3bd62211d2fc78bd6267f5504a7329bad13dcdc60c0219b239`",
+  "candidateSha": "e9c7d7c4a8011aa9b09aa0d95b8c930c91415869",
   "deploymentAsset": {
-    "artifactId": 17437559607,
-    "sha256": "21aaa2df371b10c166804b700d162e97035b568a7b8be4880c7e9059051404d6"
+    "artifactId": 17445062244,
+    "sha256": "de54aee62bc7ae3bd62211d2fc78bd6267f5504a7329bad13dcdc60c0219b239"
   }
 }
