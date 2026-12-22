@@ -423,3 +423,51 @@ dialog::backdrop{background:#14282480}
 #owner-direct-data [role=status] { font-size: .86rem; overflow-wrap: anywhere; }
 #owner-direct-data p { margin: .3rem 0; }
 #owner-direct-data pre { white-space: pre-wrap; font-size: .75rem; }
+
+
+/* A quiet financial workspace: clear navigation, a single primary action,
+   and consistent focus, density and hierarchy without introducing new surfaces. */
+.masthead{min-height:56px;border-bottom:1px solid var(--line);background:var(--paper)}
+.masthead-start{display:flex;align-items:center;gap:.55rem;min-width:0}
+.masthead .panel-toggle{min-height:44px}
+.workbench-wordmark{font-size:1.03rem;font-weight:750;letter-spacing:-.035em;color:var(--primary);white-space:nowrap}
+.history{padding:1rem .8rem;background:var(--panel)}
+.history header{flex-wrap:wrap;gap:.35rem}
+.history #new{background:var(--primary);border-color:var(--primary);color:#fff;min-height:44px}
+.history #new:hover{background:var(--focus);border-color:var(--focus)}
+.history-tools{display:grid;gap:.2rem;padding-block:.55rem .7rem;border-bottom:1px solid var(--line);margin-bottom:.55rem}
+.history-tools:not(:has(> :not([hidden]))){display:none}
+.history-tools > :is(a,button):not([hidden]){display:flex;align-items:center;min-height:44px;width:100%;padding:.55rem .65rem;border:1px solid transparent;border-radius:.45rem;background:transparent;color:var(--ink);font-size:.875rem;font-weight:550;text-decoration:none;text-align:start;white-space:normal;overflow-wrap:anywhere}
+.history-tools > :is(a,button):hover{background:var(--paper);color:var(--primary)}
+.history-tools a:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.workspace-tools button.secondary{min-height:44px;font-weight:600}
+.workspace-tools button[aria-current="page"]{background:var(--accent);color:var(--primary);box-shadow:inset 0 -2px var(--primary)}
+.intro{margin-block-start:clamp(1.1rem,5dvh,3.35rem)}
+.intro h1{font-size:clamp(1.55rem,3.1vw,2.2rem);font-weight:720;letter-spacing:-.025em;line-height:1.25}
+.intro > p{font-size:1rem;line-height:1.65;max-width:58ch}
+#home-recommendations{margin-block-start:1.6rem}
+#home-recommendations header small{font-size:.875rem;font-weight:650;color:var(--ink)}
+.home-feed-card{border-radius:.65rem;gap:.4rem .6rem;text-align:start}
+.home-feed-card strong{font-size:1rem}
+.home-feed-card small{font-weight:650}
+#chart-skill-toggle{border-color:var(--line);background:var(--base);color:var(--primary);font-weight:650}
+#chart-skill-picker[open] > #chart-skill-toggle{background:var(--accent)}
+.tool-catalog h3{font-size:.94rem}
+.tool-catalog li{padding:.55rem 0;border-bottom:1px solid var(--line)}
+.tool-catalog li:last-child{border-bottom:0}
+.tool-catalog :is(section,li) > small{font-size:.82rem;line-height:1.5}
+.memory-page-list > li,#owner-memory-page [data-memory=editor]{border-radius:.65rem;padding:1rem}
+.memory-page-list .memory-copy{line-height:1.65}
+.memory-page-actions{gap:.5rem}
+@media(max-width:700px){
+  .masthead{min-height:52px}
+  .masthead-start{gap:.25rem}
+  .workbench-wordmark{font-size:.94rem}
+  .workspace-tools{flex:1;gap:.1rem}
+  .workspace-tools button.secondary{padding-inline:.3rem}
+  .intro{margin-block-start:.8rem}
+  .intro > p{font-size:.9375rem}
+  .history{background:var(--panel)}
+}
+@media(max-width:360px){.workbench-wordmark{display:none}}
+@media(max-height:550px){.intro{margin-block-start:.5rem}.masthead{min-height:44px}}

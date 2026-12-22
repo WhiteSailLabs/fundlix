@@ -646,6 +646,12 @@ test('the masthead keeps workspace tools visible, with model mode inside the per
     /<nav[^>]*>[^]*id="owner-memory-link"[^]*id="schedule-management-link"[^]*<\/nav>/
   );
   assert.doesNotMatch(masthead[1], /mode-badge|brand-symbol|subbrand/);
+  assert.match(html, /<title>Fundlix · 财富工作台<\/title>/);
+  assert.match(masthead[1], /class="workbench-wordmark">Fundlix<\/span>/);
+  assert.match(
+    html,
+    /<nav class="history-tools"[^>]*>[^]*id="saved-research-link"[^]*hidden>[^]*id="owner-timeline-link"[^]*hidden>[^]*<\/nav>/
+  );
   assert.match(html, /<details id="mode-disclosure"[\s\S]*?<p id="mode-badge"/);
 });
 
