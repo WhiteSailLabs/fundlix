@@ -155,3 +155,11 @@ bash scripts/acceptance/v124-postgres.sh
 ```
 
 The script creates its own loopback database and accepts no hosted database URL. `engineering/v124-integration-20261203.md` and its receipt distinguish this qualification from the earlier SQLite-only result and from .23 fallback composition or production deployment.
+
+## 一个本地可复核的反例：账本有一条记录，但程序不知道是否写成
+
+`node --test --test-name-pattern='two cold observers of a lost write receipt' test/research-recovery-process.test.mjs`
+
+这个离线实验让真实 Worker 把一条合成备注写进独立的临时账本，再在返回工具回执前用 SIGKILL 结束进程。假账本没有去重功能：重写就会留下第二行。两个新进程都先读到同一笔未完成的调用，才同时放行恢复；两者均报告 `tool-outcome-unknown`。直接运行 Worker 也不补发。测试从账本核对始终只有原来那一行，原有报告和模拟模型调用记录不变。
+
+这证明的是“写入结果未知时不盲目补发”，不是外部系统的 exactly-once 保证。测试只终止进程，不模拟主机断电，没有真实模型、业务账户、外部投递或人工审批。其他断点、撤权、改参、支持幂等查询时的恢复另计。

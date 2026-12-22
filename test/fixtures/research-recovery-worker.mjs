@@ -1,5 +1,6 @@
 import { appendFile, readFile, writeFile, mkdir } from 'node:fs/promises';
 import { writeSync } from 'node:fs';
+import { once } from 'node:events';
 import { join } from 'node:path';
 import { openSession } from '../../src/session/owner.mts';
 import { createSharedAdmission } from '../../src/admission/owner.mts';
@@ -124,6 +125,29 @@ const external = {
     return response;
   }
 };
+// An independent fake sink, deliberately WITHOUT idempotency: a retry
+// appends a second row, so Session's own checkpoints cannot hide a duplicate.
+const note = { operationKey: 'record-note-01', text: 'synthetic review note' };
+const ledgerWrite = {
+  name: 'append_review_note',
+  description: 'Append one synthetic note to an isolated test ledger.',
+  parameters: {
+    type: 'object',
+    additionalProperties: false,
+    properties: { operationKey: { type: 'string' }, text: { type: 'string' } },
+    required: ['operationKey', 'text']
+  },
+  validate(args) {
+    if (args.operationKey !== note.operationKey || args.text !== note.text)
+      throw new Error('INVALID_FIXTURE');
+  },
+  async execute(args) {
+    const row = { runId, operationKey: args.operationKey, text: args.text };
+    await appendFile(join(directory, 'ledger-attempts.jsonl'), JSON.stringify(row) + '\n');
+    if (pause === 'ledger-appended') barrier('barrier', { phase: 'ledger-appended' });
+    return { recorded: true, operationKey: args.operationKey };
+  }
+};
 const forgedSource = {
   sourceId: 'synthetic-fake@1:p1',
   documentId: 'synthetic-fake',
@@ -209,6 +233,8 @@ const rawGateway = {
       });
       return readChatStream(body, {});
     }
+    if (scenario === 'ledger' && !get('append-note'))
+      return tool('append-note', 'append_review_note', note);
     if (scenario === 'external' && !get('external')) return tool('external', 'external_lookup', {});
     if (scenario === 'source-spoof' && !get('spoof'))
       return tool('spoof', 'unregistered_lookup', {});
@@ -304,13 +330,21 @@ const options = {
   publication: true,
   pdfInput: { snapshot },
   documentCatalog: catalog,
-  extensions: [knowledge, chart, external, spoof, delivery],
+  extensions: [
+    knowledge,
+    chart,
+    external,
+    spoof,
+    delivery,
+    ...(scenario === 'ledger' ? [ledgerWrite] : [])
+  ],
   allowedTools: [
     'knowledge_query',
     'read_pdf_page',
     'read_result',
     'render_financial_chart',
     'external_lookup',
+    ...(scenario === 'ledger' ? ['append_review_note'] : []),
     'unregistered_lookup',
     'send_answer_part',
     'save_report'
@@ -381,7 +415,16 @@ try {
       tickets: (await admission.snapshot()).requests
     });
   else if (action === 'resume') {
-    const policy = classifyResearchRecovery(await readRun(), await readParts());
+    const observed = await readRun(),
+      parts = await readParts();
+    if (pause === 'together') {
+      // Both OS processes have observed the same persisted state before either decides.
+      const release = once(process.stdin, 'data');
+      emit({ kind: 'observer-ready', runId, callId: observed.snapshot.inFlight?.callId });
+      await release;
+      process.stdin.pause();
+    }
+    const policy = classifyResearchRecovery(observed, parts);
     if (!policy.canResume)
       emit({
         kind: 'refused',
