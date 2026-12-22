@@ -64,7 +64,7 @@ import {
   runMethodChild
 } from './runner.mts';
 import { readChildSources } from '../artifacts/child-results.mts';
-import { validateRuntimeCheckpoint } from '../composition/runtime.mts';
+import { validateRuntimeCheckpoint } from '../runtime/checkpoint.mts';
 import { createToolHost } from '../tools/host.mts';
 import { sha256, normalizeDocumentCatalog, documentCatalogBinding } from '../artifacts/source.mts';
 const TASK = 'source-check-v1';
