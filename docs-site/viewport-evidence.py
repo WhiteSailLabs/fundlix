@@ -122,6 +122,8 @@ def run(out):
                         return i
                     key('Tab')
                 raise RuntimeError(f'unreachable by Tab: {selector}')
+            cdp('DOM.enable', {})
+            cdp('CSS.enable', {})
             cdp('Network.enable', {})
             cdp('Network.setBlockedURLs', {'urls': ['*://localhost:19876/*', '*://127.0.0.1:19876/*', 'https://*']})
             for width, height in ((360, 800), (390, 844), (1280, 800)):
@@ -132,6 +134,27 @@ def run(out):
                     try:
                         post('/url', {'url': origin + path})
                         row.update(js(METRICS))
+                        if '/zh-CN/' in path:
+                            # Fontconfig coverage alone does not prove this browser painted Chinese.
+                            # Compare actual glyph pixels in the heading's computed font. A missing
+                            # fallback paints the same tofu rectangle for each unrelated character.
+                            glyph = js("""
+const c=document.createElement('canvas'); c.width=96; c.height=96;
+const ctx=c.getContext('2d',{willReadFrequently:true});
+ctx.font='48px '+getComputedStyle(document.querySelector('h1')).fontFamily;
+const samples=Array.from('基金涨跌');
+const masks=samples.map(ch=>{ctx.clearRect(0,0,96,96);ctx.fillText(ch,6,68);
+return Array.from(ctx.getImageData(0,0,96,96).data).filter((_,i)=>i%4===3).join(',');});
+return {sample:samples.join(''),distinctMasks:new Set(masks).size,
+nonblank:masks.every(mask=>/[1-9]/.test(mask))};
+""")
+                            root = cdp('DOM.getDocument', {'depth': 0})['root']['nodeId']
+                            h1 = cdp('DOM.querySelector', {'nodeId': root, 'selector': 'h1'})['nodeId']
+                            faces = cdp('CSS.getPlatformFontsForNode', {'nodeId': h1})['fonts']
+                            glyph['paintedHeadingFonts'] = [f['familyName'] for f in faces if f['glyphCount'] > 0]
+                            row['cjkGlyphProbe'] = glyph
+                            if not glyph['paintedHeadingFonts'] or not glyph['nonblank'] or glyph['distinctMasks'] != 4:
+                                raise ValueError('Chinese glyphs did not render distinctly; screenshot is not visual proof')
                         file = f"{path.strip('/').replace('/', '-')}-{width}.png"
                         png = base64.b64decode(json_api(session + '/screenshot'))
                         (out / file).write_bytes(png)

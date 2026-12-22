@@ -21,6 +21,13 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+      - name: Ensure the runner can render Chinese without missing-glyph boxes
+        run: |
+          if [ -z "$(fc-list ':lang=zh-cn' family)" ]; then
+            sudo apt-get -qq update
+            sudo apt-get -qq install --no-install-recommends fonts-noto-cjk
+          fi
+          fc-match -f '%{family}\n' ':lang=zh-cn'
       - name: Render checked-out static pages with the runner's Chrome and ChromeDriver
         run: python3 docs-site/viewport-evidence.py "$RUNNER_TEMP/fundlix-viewports"
       - name: Save candidate screenshots and measured results
