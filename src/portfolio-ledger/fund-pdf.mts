@@ -34,6 +34,7 @@ const edits = z.strictObject({
     .min(1)
     .max(512)
 });
+export type FundPdfEdits = z.infer<typeof edits>;
 type Fields = z.infer<typeof line>;
 type Row = { page: number; row: number; fields: Fields };
 function amount(value: string) {

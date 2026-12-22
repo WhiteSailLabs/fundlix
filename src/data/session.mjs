@@ -114,6 +114,7 @@ export async function openDataSession(file, approvals = []) {
           ![
             'INVALID_DATA_FILE',
             'OFFICIAL_SDK_UNAVAILABLE',
+            'OFFICIAL_SDK_INCOMPATIBLE',
             'SOURCE_TIMEOUT',
             'SOURCE_UNAVAILABLE',
             'DATA_CATALOG_UNAVAILABLE',
