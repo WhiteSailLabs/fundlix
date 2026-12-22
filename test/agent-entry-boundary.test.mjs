@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { productModules, sharedProjections } from './helpers/agent-product-boundary.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const testRoot = join(root, 'test-output');
@@ -18,12 +19,7 @@ const forbidProduct =
   'data:text/javascript,' +
   encodeURIComponent(`
  import { registerHooks } from 'node:module';
- const sharedProjections = new Set([
-   'research-project/needs-input.mts',
-   'research-project/needs.mts',
-   'research-project/delivery-contract.mts',
-   'research-project/delivery-parts.mts'
- ]);
+ const sharedProjections = new Set(${JSON.stringify(sharedProjections)});
  // The native Session graph currently references pg during import. Don't load
  // its implementation in this test; neither pure CLI path may construct a client.
  const deniedPostgres = 'data:text/javascript,' + encodeURIComponent(
@@ -43,7 +39,7 @@ const forbidProduct =
    if (r.url.includes('/node_modules/pg/') || r.url.includes('/node_modules/pg-pool/'))
      throw Error('PostgreSQL package loaded from pure Agent CLI');
    if (source !== r.url && !sharedProjections.has(source) &&
-       /^(?:gui[/.-]|guest-ui[/]|finance[/]|portfolio[-/]|owner-portfolio|financial-chart|filing-answer|research-(?:project[/])?(?:control|budget)-policy|research-project[/.-]|home-recommendations[/.-]|daily-brief|account[/.-]|schedule-delivery[/]|watch-worker)/.test(source))
+       ${productModules}.test(source))
      throw Error('Business module imported from Agent CLI: ' + source);
    return r;
  }});

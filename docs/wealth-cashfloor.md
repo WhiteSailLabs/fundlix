@@ -26,3 +26,5 @@ npm run wealth:cashfloor -- --input fixtures/wealth-life/cashfloor-opening-fundi
 如有多笔资金，用 `openingCashSnapshot` 替代 `openingLiquidCash`，不要同时填。按同一个月末填报各项人民币余额；从下一个月开始算 12 个完整月。每笔使用独立的 `id`、`amount`、`kind`（`liquid-cash` 或 `restricted`）。受限资金需给出 `availableFrom`（最早可用日期，未知时显式填 `null`）。每笔都附上来源类型（`user-provided`、`source-evidence` 或 `scenario-assumption`）和一行可查找的说明。工具回显提供者声明的来源，不校验账户或凭证，也不建议变现。
 
 `--json` 保留原有结果，并对这种输入额外返回 `openingFunding`：快照日、测算起止月、列示资金总额、计入和排除的金额，以及逐笔来源。列示总额不是家庭净资产。即使锁定期在试算期内结束，也不会自动算到账；只有明确确认的到账才应单列为对应月份的一次性事件。
+
+如果你要查的不是还能存多少，而是追加投资以后实际赚了多少，见[个人资金回报与组合回报的区别](account-returns.md)。

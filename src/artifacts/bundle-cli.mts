@@ -1,9 +1,11 @@
+import { lstat } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
-import { exportReportBundle, verifyReportBundle } from './bundle.mts';
+import { exportReportBundle, readReportBundle, verifyReportBundle } from './bundle.mts';
 
 const usage =
   'Usage: node src/report-bundle-cli.mjs export --project DIR --run ID --out NEW_DIR\n' +
   '       node src/report-bundle-cli.mjs verify --bundle DIR [--expect-manifest SHA256]\n' +
+  '       node src/report-bundle-cli.mjs read --bundle DIR_OR_FILE --expect-manifest SHA256 --revision ID --publication-revision N\n' +
   '       node src/report-bundle-cli.mjs export-recovery --project DIR --run ID --review-body SHA256 --revision ID --out NEW_FILE [--conversation ID --message ID]\n' +
   '       node src/report-bundle-cli.mjs recover --bundle FILE --expect-manifest SHA256 --revision ID [--artifact ID]\n';
 const [action, ...args] = process.argv.slice(2);
@@ -15,11 +17,13 @@ else
         ? ['project', 'run', 'out']
         : action === 'verify'
           ? ['bundle', 'expect-manifest']
-          : action === 'export-recovery'
-            ? ['project', 'run', 'review-body', 'revision', 'out', 'conversation', 'message']
-            : action === 'recover'
-              ? ['bundle', 'expect-manifest', 'revision', 'artifact']
-              : [];
+          : action === 'read'
+            ? ['bundle', 'expect-manifest', 'revision', 'publication-revision']
+            : action === 'export-recovery'
+              ? ['project', 'run', 'review-body', 'revision', 'out', 'conversation', 'message']
+              : action === 'recover'
+                ? ['bundle', 'expect-manifest', 'revision', 'artifact']
+                : [];
     if (!names.length) throw new Error();
     const { values, tokens } = parseArgs({
       args,
@@ -51,6 +55,47 @@ else
         directory: values.bundle!,
         expectedManifest: values['expect-manifest']
       });
+    } else if (action === 'read') {
+      const { bundle, revision } = values;
+      const manifest = values['expect-manifest'];
+      const publication = values['publication-revision'];
+      if (
+        !bundle ||
+        !manifest ||
+        !/^[a-f0-9]{64}$/.test(manifest) ||
+        !revision ||
+        !/^(?:revision:sha256:|publication:)[a-f0-9]{64}$/.test(revision) ||
+        !publication ||
+        !/^[123]$/.test(publication)
+      )
+        throw Object.assign(new Error(), { code: 'REPORT_BUNDLE_IDENTITY_REQUIRED' });
+      const publicationRevision = Number(publication);
+      const entry = await lstat(bundle);
+      if (entry.isDirectory()) {
+        result = await readReportBundle({
+          directory: bundle,
+          expectedManifest: manifest,
+          revision,
+          publicationRevision
+        });
+      } else if (entry.isFile()) {
+        const { recoverReport } = await import('./recovery-bundle.mts');
+        const recovered = await recoverReport({
+          bundle,
+          manifest,
+          revision,
+          expectedPublicationRevision: publicationRevision
+        });
+        result = {
+          verified: recovered.verified,
+          manifestSha256: recovered.manifestSha256,
+          revisionId: recovered.revisionId,
+          publicationRevision: recovered.publicationRevision,
+          body: recovered.body.text
+        };
+      } else {
+        throw Object.assign(new Error(), { code: 'INVALID_BUNDLE_MEMBER' });
+      }
     } else if (action === 'export-recovery') {
       if (
         !values.project ||
@@ -95,6 +140,8 @@ else
       'INVALID_BUNDLE_MANIFEST',
       'MANIFEST_CHECKSUM_MISMATCH',
       'BUNDLE_CHECKSUM_MISMATCH',
+      'REPORT_BUNDLE_IDENTITY_REQUIRED',
+      'REPORT_BUNDLE_IDENTITY_MISMATCH',
       'RECOVERY_AUTHORIZATION_REQUIRED',
       'RECOVERY_COMPLETED_PUBLIC_RESULT_REQUIRED',
       'RECOVERY_BUNDLE_INVALID',

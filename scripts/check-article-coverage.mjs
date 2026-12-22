@@ -110,7 +110,7 @@ export function renderTable(m, commit, versions, language = 'zh', locale) {
       const status=language==='en' && slice.status==='无公开对应'?'no public counterpart':slice.status;
       return {since,link:link+'<br>'+scope,status};
     });
-    return `| [${display.title}](https://hpoenixf.com/eff-agent-article/${translated?'en/':''}articles/${a.slug})${suffix} | ${pieces.map(p=>p.since).join('<br>')} | ${pieces.map(p=>p.link).join('<br><br>')} | ${pieces.map(p=>p.status).join('<br>')} |`;
+    return `| [${display.title}](https://hpoenixf.com/fundlix-article/${translated?'en/':''}articles/${a.slug})${suffix} | ${pieces.map(p=>p.since).join('<br>')} | ${pieces.map(p=>p.link).join('<br><br>')} | ${pieces.map(p=>p.status).join('<br>')} |`;
   });
   const header = language === 'en' ? '| Article | since · introduced in | verifiedAt · fixed commit + case | Status |' : '| 文章 | since · 引入版本 | verifiedAt · 固定 commit + case | 状态 |';
   return [BEGIN, header, '| --- | --- | --- | --- |', ...rows, END].join('\n');

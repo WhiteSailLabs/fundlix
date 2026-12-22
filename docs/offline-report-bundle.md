@@ -17,6 +17,17 @@ node src/report-bundle-cli.mjs verify --bundle ./portable-report --expect-manife
 
 The offline check reads only the bundle. It checks integrity of the stored bytes and does not visit citations or assess the research. The destination must be a new directory. The manifest is written last, so an interrupted export without a manifest fails verification. Retry into a new directory.
 
+## Read the body of one exact publication
+
+`verify` checks integrity, not which publication you meant to read. Before transfer, record the export's manifest digest and the artifact revision ID and publication revision number from the trusted original publication. A verified copy's own metadata must not be your only reference. A single artifact revision can appear in different publications, so the sequence matters even when the body is identical.
+
+```sh
+node src/report-bundle-cli.mjs read --bundle ./portable-report \
+  --expect-manifest SAVED_SHA256 --revision ORIGINAL_REVISION_ID --publication-revision 1
+```
+
+Use the actual publication revision number in place of `1`. The command also accepts a single recovery JSON file and returns one JSON record containing the original Markdown `body` plus the verified identifiers. It checks all three expected identifiers before returning body text from the validated bytes; a mismatch, missing identifier, missing version metadata or altered member produces an error and no body. The existing `verify` and `recover` commands keep their original behavior. This read-only command does not restore attachments, regenerate a report, create a Run, or open a project.
+
 Existing reports retain their storage and permissions. A Run with an unverifiable save record or without a committed publication cannot be exported. Reverting the candidate removes the CLI, and the original reports and created bundles remain readable as ordinary text and JSON.
 
 For a reproducible example containing both public and local references, run `node --test test/report-bundle.test.mjs`. The example uses synthetic data, calls the real readback and CLI, and verifies a copy after removing the synthetic project.

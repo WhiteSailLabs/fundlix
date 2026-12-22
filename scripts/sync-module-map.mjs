@@ -3,12 +3,12 @@ import {readFile,writeFile,mkdir,lstat} from 'node:fs/promises';
 import {resolve,dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
 const ROOT=resolve(dirname(fileURLToPath(import.meta.url)),'..');
-export const articleUrl=(c,lang)=>`https://hpoenixf.com/eff-agent-article/${lang==='en'?'en/':''}articles/${c.article.slug}`;
+export const articleUrl=(c,lang)=>`https://hpoenixf.com/fundlix-article/${lang==='en'?'en/':''}articles/${c.article.slug}`;
 const begin='<!-- module-map:start -->',end='<!-- module-map:end -->';
 const xml=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 export function validate(m,version){
  if(m.schemaVersion!==2||m.reviewedVersion!==version)throw Error('Module map needs scope review for package version '+version);
- if(!/^[a-f0-9]{40}$/.test(m.reviewedSource)||!/^https:\/\/github.com\/hpoenixf\/eff-agent-article\/blob\/[a-f0-9]{40}\//.test(m.articleSource))throw Error('Fixed public source required');
+ if(!/^[a-f0-9]{40}$/.test(m.reviewedSource)||!/^https:\/\/github.com\/hpoenixf\/fundlix-article\/blob\/[a-f0-9]{40}\//.test(m.articleSource))throw Error('Fixed public source required');
  if(m.layers?.map(x=>x.id).join(',')!=='L1,L2,L3,L4,L5,L6')throw Error('Exactly six unique ordered layers required');
  for(const l of m.layers){
   for(const key of ['title','guide'])for(const lang of ['en','zh'])if(typeof l[key]?.[lang]!=='string'||!l[key][lang]||/[\r\n]/.test(l[key][lang]))throw Error('Missing bilingual '+key);
@@ -46,7 +46,7 @@ export function flowSvg(lang){
 }
 export function block(m,lang){
  const zh=lang==='zh',suffix=zh?'.zh-CN':'';
- return `${begin}\n<a id="module-map"></a>\n## ${zh?'现在有哪些模块，做到哪了？':'What is here, and how far does it go?'}\n\n**${zh?'审阅版本':'Reviewed version'}: v${m.reviewedVersion}** · [${zh?'模块、源码与证据':'Modules, source & evidence'}](docs/module-status${suffix}.md) · [${zh?'交互地图':'Interactive map'}](https://hpoenixf.com/eff-agent-article/${zh?'':'en/'}open-etf-agent#module-map) · [${zh?'完整矩阵':'Full matrix'}](docs/assets/module-map${suffix}.svg) · [${zh?'六层文章原文':'Six-layer article'}](${m.articleSource}) · [${zh?'各版验证':'Version evidence'}](docs/verification/README.md)\n\n${zh?'六层图展示公开实现范围，并非功能完成率。':'These six layers map the public implementation, not a completion percentage.'}\n${end}`;
+ return `${begin}\n<a id="module-map"></a>\n## ${zh?'现在有哪些模块，做到哪了？':'What is here, and how far does it go?'}\n\n**${zh?'审阅版本':'Reviewed version'}: v${m.reviewedVersion}** · [${zh?'模块、源码与证据':'Modules, source & evidence'}](docs/module-status${suffix}.md) · [${zh?'交互地图':'Interactive map'}](https://hpoenixf.com/fundlix-article/${zh?'':'en/'}open-etf-agent#module-map) · [${zh?'完整矩阵':'Full matrix'}](docs/assets/module-map${suffix}.svg) · [${zh?'六层文章原文':'Six-layer article'}](${m.articleSource}) · [${zh?'各版验证':'Version evidence'}](docs/verification/README${suffix}.md)\n\n${zh?'六层图展示公开实现范围，并非功能完成率。':'These six layers map the public implementation, not a completion percentage.'}\n${end}`;
 }
 export async function sync({check=false,root=ROOT}={}){
  const safe=async p=>{let current=root;for(const part of p.split('/')){current=resolve(current,part);try{if((await lstat(current)).isSymbolicLink())throw Error('Refuse symlink: '+p);}catch(e){if(e.code==='ENOENT')break;throw e;}}};

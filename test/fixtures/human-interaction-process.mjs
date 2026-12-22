@@ -2,9 +2,11 @@ import { join } from 'node:path';
 import { openSession } from '../../src/session/owner.mts';
 import { run } from '../../src/composition/runtime.mts';
 import { INTERACTION_PROFILE, INTERACTION_BINDING } from '../../src/human/interaction.mts';
-const [directory, runId, stopPhase] = process.argv.slice(2);
+const [directory, runId, stopPhase, timestamp] = process.argv.slice(2);
+const now = Number(timestamp);
+if (!Number.isSafeInteger(now) || now <= 0) throw Error('Invalid fixture lease clock');
 let models = 0;
-const store = await openSession({ directory, profile: INTERACTION_PROFILE });
+const store = await openSession({ directory, profile: INTERACTION_PROFILE, clock: () => now });
 try {
   const outcome = await run({
     question: 'Synthetic two-step clarification.',

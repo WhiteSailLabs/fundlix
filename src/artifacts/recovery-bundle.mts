@@ -21,7 +21,13 @@ type PublicCitation = {
   sha256: string;
   text: string;
 };
-type VerifyRequest = { bundle: string; manifest: string; revision: string; artifact?: string };
+type VerifyRequest = {
+  bundle: string;
+  manifest: string;
+  revision: string;
+  artifact?: string;
+  expectedPublicationRevision?: number;
+};
 type ExportRequest = {
   projectDir: string;
   runId: string;
@@ -269,8 +275,18 @@ async function boundedRead(path: string) {
     await fh.close();
   }
 }
-export async function recoverReport({ bundle, manifest, revision, artifact }: VerifyRequest) {
-  if (!digest(manifest) || !acceptRevision(revision))
+export async function recoverReport({
+  bundle,
+  manifest,
+  revision,
+  artifact,
+  expectedPublicationRevision
+}: VerifyRequest) {
+  if (
+    !digest(manifest) ||
+    !acceptRevision(revision) ||
+    (expectedPublicationRevision !== undefined && !version(expectedPublicationRevision))
+  )
     return fail('RECOVERY_AUTHORIZATION_REQUIRED');
   const data = await boundedRead(resolve(bundle));
   const hash = sha256(data);
@@ -278,6 +294,11 @@ export async function recoverReport({ bundle, manifest, revision, artifact }: Ve
   const raw: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(data));
   if (!data.equals(bytes(raw))) return fail();
   const view = inspect(raw, revision);
+  if (
+    expectedPublicationRevision !== undefined &&
+    (raw as Wire).publicationRevision !== expectedPublicationRevision
+  )
+    return fail('REPORT_BUNDLE_IDENTITY_MISMATCH');
   const item = artifact ? view.artifacts.get(artifact) : undefined;
   if (artifact && !item) return fail('RECOVERY_ATTACHMENT_UNAVAILABLE');
   return {

@@ -36,7 +36,7 @@ test('map and linked details retain accessible text, fixed source and scope limi
     assert.match(s, /<desc id="desc">/);
     assert.equal((s.match(/<a href=/g) || []).length, manifest.cards.length);
     assert.ok(b.includes(manifest.articleSource));
-    assert.ok(b.includes('docs/verification/README.md'));
+    assert.ok(b.includes(`](docs/verification/README${lang === 'zh' ? '.zh-CN' : ''}.md)`));
     assert.ok(b.includes(`](${path})`));
     assert.ok(details.includes(manifest.reviewedSource));
     assert.ok(!s.includes('<script'));
