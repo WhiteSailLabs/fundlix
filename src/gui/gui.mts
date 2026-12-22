@@ -4,6 +4,7 @@ import type { AnswerReference } from '../conversation/answer-reference.mts';
 import type { EffortReceipt } from '../gui-host/progress.mts';
 import type { readConversationProgress } from '../conversation/progress.mts';
 import {
+  scheduleFromChat,
   mountScheduleManagementPage,
   readScheduleManagement
 } from './schedule-management-page.mts';
@@ -178,6 +179,8 @@ type TurnHistory = {
 };
 type ScheduleResult = Awaited<ReturnType<typeof readScheduleManagement>>;
 type ScheduleEditor = {
+  fromChat?: string;
+  onceOn?: string;
   homeRef?: RecommendationRef;
   kind: 'daily-watch' | 'daily-digest';
   id?: string | null;
@@ -1514,16 +1517,44 @@ async function stopCurrentRun() {
     scheduleRefresh();
   } // Keep the pending state until a fresh Run view, not the POST alone.
 }
+function explainUnavailable(tool: 'memory' | 'schedule') {
+  const title = tool === 'memory' ? '记忆管理' : '定时任务';
+  const reason =
+    tool === 'memory'
+      ? '当前工作台未提供长期记忆服务，无法查看或修改记忆。你仍可按标题查找以前的会话。'
+      : '当前工作台未提供定时任务服务，暂时无法查看或新建任务。';
+  const dialog = make('dialog');
+  dialog.setAttribute('aria-label', title);
+  const close = make('button', '返回');
+  close.onclick = () => dialog.close();
+  dialog.onclose = () => dialog.remove();
+  dialog.append(make('h2', title), make('p', reason));
+  if (tool === 'memory') {
+    const search = make('button', '搜索会话标题', 'secondary');
+    search.onclick = () => {
+      dialog.close();
+      setHistoryOpen(true);
+      byId('history-search').focus();
+    };
+    dialog.append(search);
+  }
+  dialog.append(close);
+  document.body.append(dialog);
+  dialog.showModal();
+}
+const accountTools = () => ownerMode() && Boolean(state.workspace?.usageScope);
 const memoryLink = byId('owner-memory-link');
 let memoryScrollTop = 0;
 const memoryView = mountOwnerMemory({
   root: byId('owner-memory-page'),
-  ...(timelineOriginalScope
-    ? {
-        request: (method, path, payload) =>
-          requestOwnerMemory(method, path, payload, workspaceFetch)
-      }
-    : {}),
+  request: (method, path, payload) => {
+    const scope = state.workspace?.usageScope;
+    return requestOwnerMemory(method, path, payload, (url, options) => {
+      const headers = new Headers(options.headers);
+      if (scope) headers.set('x-owner-timeline-workspace', scope);
+      return workspaceFetch(url, { ...options, headers });
+    });
+  },
   navigate(open) {
     const main = byId('main'),
       pane = byId('reading-pane');
@@ -1543,12 +1574,16 @@ const memoryView = mountOwnerMemory({
 });
 memoryLink.addEventListener('click', () => {
   if (scheduleSaving) return;
+  if (!state.workspace?.capabilities.includes('owner-memory')) {
+    explainUnavailable('memory');
+    return;
+  }
   leaveSchedule();
   memoryView.show();
 });
 function syncOwnerMemory() {
   const available = ownerMode() && state.workspace?.capabilities?.includes('owner-memory');
-  memoryLink.hidden = !available;
+  memoryLink.hidden = !available && !accountTools();
   memoryLink.disabled = Boolean(state.submitting);
   memoryView.setScope(available ? activeWorkspace().projectId : null);
 }
@@ -2933,11 +2968,11 @@ async function load() {
   const portfolioScope = workspace.usageScope;
   document.getElementById('planning-link')?.remove();
   if (portfolioScope && workspace.capabilities.includes('owner-planning')) {
-    const button = make('button', '财富与人生试算', 'secondary');
+    const button = make('button', '养老试算', 'secondary');
     button.id = 'planning-link';
     button.onclick = () =>
       planningPanel((body) => api('/api/owner/planning', body, 15000, portfolioScope));
-    byId('owner-timeline-link').after(button);
+    byId('schedule-management-link').after(button);
   }
   if (
     portfolioScope &&
@@ -3103,6 +3138,9 @@ const canManageSchedules = () =>
 const scheduleManagement = mountScheduleManagementPage({
   root: byId('schedule-management-pane'),
   mayCreate: canEditDaily,
+  async cancelOnce(id) {
+    await api('/api/daily-watch/' + encodeURIComponent(id) + '/cancel-once', {});
+  },
   async read() {
     const revision = ++scheduleRead;
     const current = () => revision === scheduleRead && scheduleMode() === 'manage';
@@ -3135,7 +3173,7 @@ const scheduleManagement = mountScheduleManagementPage({
   },
   back() {
     leaveSchedule();
-    byId('history-toggle').focus();
+    scheduleNav.focus();
   }
 });
 function scheduleMode() {
@@ -3190,16 +3228,22 @@ function closeScheduleEditor() {
   else openScheduleManagement();
 }
 
-scheduleNav.addEventListener('click', openScheduleManagement);
+scheduleNav.addEventListener('click', () => {
+  if (!canManageSchedules()) {
+    explainUnavailable('schedule');
+    return;
+  }
+  openScheduleManagement();
+});
 scheduleCancel.addEventListener('click', closeScheduleEditor);
 byId('schedule-digest-link').addEventListener(
   'click',
   () => void openScheduleEditor({ mode: 'edit', item: { kind: 'daily-digest' } })
 );
 function syncScheduleManagement() {
-  scheduleNav.hidden = !canManageSchedules();
+  scheduleNav.hidden = !canManageSchedules() && !accountTools();
   scheduleNav.disabled = Boolean(state.submitting || scheduleSaving);
-  if (scheduleNav.hidden) leaveSchedule();
+  if (!canManageSchedules()) leaveSchedule();
 }
 function showScheduleHistory(rows?: ScheduleHistory[]) {
   if (!rows?.length) return;
@@ -3232,8 +3276,10 @@ function showScheduleHistory(rows?: ScheduleHistory[]) {
 async function openScheduleEditor({
   mode,
   item,
+  chat,
   homeAction
 }: {
+  chat?: NonNullable<ReturnType<typeof scheduleFromChat>>;
   homeAction?: { prompt: string; ref: RecommendationRef };
   mode: 'create' | 'edit';
   item?: { kind: string; id?: string };
@@ -3245,6 +3291,8 @@ async function openScheduleEditor({
   const editor: ScheduleEditor = {
     kind,
     id: mode === 'edit' ? item?.id : null,
+    fromChat: chat ? byId('question').value : undefined,
+    onceOn: chat?.onceOn,
     homeRef: homeAction?.ref
   };
   scheduleEditor = editor;
@@ -3262,7 +3310,15 @@ async function openScheduleEditor({
   byId('schedule-note').textContent = isDigest
     ? '设置发送摘要的北京时间。邮件摘要不会启动研究。'
     : '核对追踪问题与北京时间。只有保存后才会创建或更新任务。';
-  byId('daily-question').value = homeAction?.prompt ?? '';
+  byId('daily-question').value = chat?.question ?? homeAction?.prompt ?? '';
+  byId('daily-enabled').disabled = !!chat?.onceOn;
+  if (chat) {
+    byId('daily-time').value = chat.localTime;
+    byId('schedule-note').textContent =
+      (chat.onceOn ? chat.onceOn + ' 仅执行一次' : '每天执行') +
+      '，北京时间。保存后生效，结果在工作台查看。';
+    byId('schedule-title').textContent = chat.onceOn ? '新建单次任务' : '新建每日任务';
+  }
   byId('daily-question').readOnly = !!homeAction;
   byId('daily-enabled').checked = true;
   byId('daily-email-choice').hidden = true;
@@ -3270,6 +3326,7 @@ async function openScheduleEditor({
   const slot = byId('schedule-form-slot'),
     form = isDigest ? digestView : dailyForm;
   slot.replaceChildren(form);
+  slot.hidden = true;
   form.hidden = false;
   save.disabled = true;
   enterSchedule('editor');
@@ -3297,11 +3354,11 @@ async function openScheduleEditor({
         )
       );
     } else {
-      byId('daily-email-choice').hidden = !data.emailAvailable;
+      byId('daily-email-choice').hidden = !!editor.onceOn || !data.emailAvailable;
       byId('daily-email-target').textContent =
         (data.emailContentMode === 'full-report' ? '（包含完整正文）' : '') +
         (data.emailPreview ? '（' + data.emailPreview + '）' : '');
-      byId('daily-digest-watch-choice').hidden = !data.digest?.available;
+      byId('daily-digest-watch-choice').hidden = !!editor.onceOn || !data.digest?.available;
       if (editor.id) {
         const watch = data.items.find((row) => row.id === editor.id);
         if (!watch) throw Error('WATCH_MISSING');
@@ -3315,6 +3372,7 @@ async function openScheduleEditor({
     }
     scheduleStatus.textContent =
       !isDigest && data.autorun === false ? '定时服务尚未开启，可先保存。' : '';
+    slot.hidden = false;
     save.disabled = false;
     byId(isDigest ? 'daily-digest-time' : 'daily-question').focus();
   } catch {
@@ -3339,6 +3397,10 @@ function saveSchedule(
     syncScheduleManagement();
     try {
       await write(editor);
+      if (editor.fromChat && byId('question').value === editor.fromChat) {
+        byId('question').value = '';
+        saveDraft();
+      }
       scheduleSaving = false;
       closeScheduleEditor();
       if (editor.homeRef) {
@@ -3350,9 +3412,11 @@ function saveSchedule(
       notice.hidden = false;
     } catch (error) {
       scheduleStatus.textContent =
-        error instanceof Error && error.message === 'HOME_SCHEDULE_RECOMMENDATION_STALE'
-          ? '推荐已过期或已有任务发生变更，未创建重复任务。请先核对定时任务。'
-          : '未确认保存，请先刷新状态。';
+        error instanceof Error && error.message === 'GUI_ONCE_TIME_INVALID'
+          ? '该时间已过，请选择未来的时间。'
+          : error instanceof Error && error.message === 'HOME_SCHEDULE_RECOMMENDATION_STALE'
+            ? '推荐已过期或已有任务发生变更，未创建重复任务。请先核对定时任务。'
+            : '未确认保存，请先刷新状态。';
     } finally {
       scheduleSaving = false;
       scheduleCancel.disabled = false;
@@ -3368,6 +3432,7 @@ saveSchedule(dailyForm, 'daily-save', 'daily-watch', async (editor) => {
     '/api/daily-watch' + (editor.id ? '/' + encodeURIComponent(editor.id) : ''),
     {
       ...(editor.id ? {} : { requestId: expected }),
+      ...(editor.onceOn ? { onceOn: editor.onceOn } : {}),
       ...(editor.homeRef ? { homeRecommendation: editor.homeRef } : {}),
 
       question: byId('daily-question').value,
@@ -3570,6 +3635,20 @@ byId('composer').addEventListener('submit', async (e) => {
     return;
   const q = byId('question');
   if (!q.value.trim() && !state.pending) return;
+  if (
+    !state.pending &&
+    !selectedAnswer &&
+    !homeChat &&
+    !byId('pdf-file').files?.length &&
+    canEditDaily() &&
+    state.workspace?.capabilities.includes('schedule-management')
+  ) {
+    const chat = scheduleFromChat(q.value);
+    if (chat) {
+      await openScheduleEditor({ mode: 'create', chat });
+      return;
+    }
+  }
   const portfolioScope = state.workspace?.usageScope;
   if (!state.pending && portfolioScope && privateHoldingIntent(q.value)) {
     state.submitting = true;

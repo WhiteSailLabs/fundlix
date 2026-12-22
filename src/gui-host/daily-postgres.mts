@@ -1,7 +1,7 @@
 // A project-level ledger shared by Web, Worker and combined. A scheduler's
 // advisory lease is NOT evidence of an occurrence or of mail delivery.
 import { watchSnapshot, type WatchGuard, type WatchDefinition } from '../schedule/daily-watch.mts';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
@@ -12,6 +12,8 @@ import { postgresOwnerScope } from '../postgres/owner-scope.mts';
 import { dailyTables } from '../postgres/schema.mts';
 import {
   dailySlot,
+  onceDay,
+  watchVersion,
   dueWatch,
   occurrence,
   watchEmail,
@@ -141,6 +143,32 @@ export async function openPostgresDailyWatch(
   };
   return {
     scheduleSnapshot: () => perform(true, definitions),
+    workerActive: () =>
+      perform(true, async (tx) => {
+        const key = createHash('sha256')
+          .update('open-etf:daily-scheduler:v1:' + db.workspace)
+          .digest();
+        const { rows } = await tx.query<{ active: boolean }>(
+          `SELECT EXISTS (
+       SELECT 1 FROM pg_catalog.pg_locks l JOIN pg_catalog.pg_stat_activity a ON a.pid=l.pid
+       WHERE l.locktype='advisory' AND l.granted AND l.objsubid=2 AND a.datname=current_database()
+       AND a.application_name='open-etf-daily-fence' AND l.classid=$1::bigint::oid AND l.objid=$2::bigint::oid
+      ) AS active`,
+          [key.readUInt32BE(0), key.readUInt32BE(4)]
+        );
+        return rows[0].active;
+      }),
+    cancelOnce: (id: string) =>
+      perform(false, async (tx) => {
+        const { rows } = await tx.query<WatchRow>(
+          `UPDATE daily_watch w SET enabled=0
+        WHERE w.id=$1 AND w.config_version LIKE 'once@1:%'
+        AND NOT EXISTS (SELECT 1 FROM daily_occurrence o WHERE o.watch_id=w.id) RETURNING *`,
+          [id]
+        );
+        if (!rows[0]) reject(409, 'GUI_ONCE_ALREADY_CLAIMED');
+        return show(rows[0]);
+      }),
     close() {
       /* Each operation closes its connection. */
     },
@@ -179,6 +207,10 @@ export async function openPostgresDailyWatch(
         if (id !== undefined && data.requestId !== undefined)
           reject(400, 'GUI_DAILY_WATCH_INVALID');
         if (id !== undefined && !old) reject(404, 'NOT_FOUND');
+        if (id && old && onceDay(old)) reject(409, 'GUI_ONCE_IMMUTABLE');
+        if (data.onceOn && (id || !configVersion || guard || !data.enabled))
+          reject(400, 'GUI_ONCE_INVALID');
+        const bindingVersion = watchVersion(configVersion, data.onceOn);
         const preserve = id !== undefined && data.emailEnabled === undefined;
         const mail = preserve ? old.email_enabled : Number(data.emailEnabled === true);
         const recipient = preserve ? old.email_version : mail ? emailVersion : null;
@@ -196,11 +228,20 @@ export async function openPostgresDailyWatch(
             old.enabled !== enabled ||
             old.email_enabled !== mail ||
             old.email_version !== recipient ||
-            old.config_version !== configVersion ||
+            old.config_version !== bindingVersion ||
             old.digest_version !== digest
           )
             reject(409, 'GUI_DAILY_ID_CONFLICT');
           return show(old);
+        }
+        if (data.onceOn) {
+          const at = Date.parse(data.onceOn + 'T' + data.localTime + ':00+08:00');
+          if (
+            !Number.isFinite(at) ||
+            at <= time ||
+            dailySlot(at, data.localTime).date !== data.onceOn
+          )
+            reject(400, 'GUI_ONCE_TIME_INVALID');
         }
         // The native daily writer already holds POSTGRES_SCOPE_LOCK. Check
         // after exact replay detection and before any insert, in the same transaction.
@@ -216,7 +257,7 @@ export async function openPostgresDailyWatch(
           old.question !== data.question ||
           old.local_time !== data.localTime ||
           old.enabled !== enabled ||
-          old.config_version !== configVersion;
+          old.config_version !== bindingVersion;
         const confirmed = preserve
           ? old.email_confirmed_at_ms
           : fullWatchEmail && recipient && mail
@@ -232,7 +273,7 @@ export async function openPostgresDailyWatch(
           changed ? time : old.after_ms,
           mail,
           recipient,
-          configVersion,
+          bindingVersion,
           digest,
           confirmed,
           old ? old.question_revision + Number(old.question !== data.question) : 1

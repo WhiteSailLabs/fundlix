@@ -67,7 +67,8 @@ test(
               file.split('.').pop()
             ] + '; charset=utf-8'
           );
-          return res.end(await readFile(new URL('../src/gui/' + file, import.meta.url)));
+          const base = file.endsWith('.mjs') ? '../dist/browser/' : '../src/gui/';
+          return res.end(await readFile(new URL(base + file, import.meta.url)));
         }
         const json = (status, data) => {
           res.statusCode = status;
@@ -156,7 +157,7 @@ test(
         !document.getElementById('owner-memory-link').hidden
     );
     assert.equal(calls.length, 0);
-    await page.click('#history-toggle');
+    await page.waitForSelector('#owner-memory-link', { visible: true });
     await page.click('#owner-memory-link');
     await waitText(status, '暂时读不到');
     assert.equal(await page.$eval('#history', (x) => x.hidden), true);
@@ -169,7 +170,7 @@ test(
     await page.type('#owner-memory-body', text);
     await click('back');
     assert.equal(calls.filter((c) => c.method !== 'GET').length, 0);
-    await page.click('#history-toggle');
+    await page.waitForSelector('#owner-memory-link', { visible: true });
     await page.click('#owner-memory-link');
     assert.equal(await page.$eval('#owner-memory-body', (x) => x.value), text);
     await click('save');
@@ -209,7 +210,7 @@ test(
     assert.equal(stores.get('owner-a').size, 0);
     await page.setCookie({ name: 'testIdentity', value: 'owner-b', url: origin });
     await page.goto(origin);
-    await page.click('#history-toggle');
+    await page.waitForSelector('#owner-memory-link', { visible: true });
     await page.click('#owner-memory-link');
     await waitText(entry, '只属于另一个');
     assert.equal(

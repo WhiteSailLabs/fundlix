@@ -15,6 +15,10 @@
       <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="4" width="14" height="12" rx="2"/><path d="M8 4v12"/></svg>
       <span>会话</span>
     </button>
+    <nav class="workspace-tools" aria-label="工作台工具">
+      <button id="owner-memory-link" class="secondary memory-nav" type="button" aria-controls="owner-memory-page" hidden>记忆管理</button>
+      <button id="schedule-management-link" type="button" class="secondary schedule-nav" aria-controls="schedule-management-page" hidden>定时任务</button>
+    </nav>
     <button id="evidence-toggle" type="button" class="panel-toggle" aria-label="来源与核对" aria-controls="desktop-evidence" aria-expanded="false">
       <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="4" width="14" height="12" rx="2"/><path d="M12 4v12"/></svg>
       <span>来源</span>
@@ -23,8 +27,6 @@
   <div id="workspace" class="workspace" data-history="true" data-evidence="false">
     <aside id="history" class="history" aria-label="会话历史">
       <header><h2>会话</h2><button id="new" type="button" class="secondary">＋ 新会话</button></header>
-      <button id="owner-memory-link" class="secondary memory-nav" type="button" aria-controls="owner-memory-page" hidden>记忆管理</button>
-      <button id="schedule-management-link" type="button" class="secondary schedule-nav" aria-controls="schedule-management-page" hidden>定时任务</button>
       <a id="saved-research-link" href="/saved-research" hidden>研究成果</a>
       <a id="owner-timeline-link" href="/timeline" hidden>对话时间线</a>
       <label for="history-search" class="visually-hidden">搜索会话</label>

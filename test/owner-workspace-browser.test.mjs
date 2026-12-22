@@ -32,7 +32,7 @@ test(
         );
       });
     const pick = async (key) => {
-      if (await page.$eval('#history', (node) => node.hidden)) await page.click('#history-toggle');
+      assert.ok(await visiblePrimary(key));
       await page.click(key);
     };
     const waitText = (selector, text) =>

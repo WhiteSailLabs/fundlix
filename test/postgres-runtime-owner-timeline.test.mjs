@@ -4,6 +4,8 @@ import { request } from 'node:http';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import pg from 'pg';
+import { withPostgresRuntimeScope } from '../src/postgres/async-transaction.mts';
+import { createHash } from 'node:crypto';
 import { openNativePostgresSession } from '../src/session/owner.mts';
 import { inspectResearchRecovery } from '../src/research-project/recovery.mts';
 import { accountProjectBasename, startAccountSite } from '../src/account/site.mts';
@@ -41,7 +43,7 @@ function http(app, path, { subject, method = 'GET', body, headers = {} } = {}) {
         headers: {
           Host: new URL(origin).host,
           ...(subject ? { Cookie: cookie(subject) } : {}),
-          ...(method === 'POST' ? { Origin: origin } : {}),
+          ...(['POST', 'PATCH', 'DELETE'].includes(method) ? { Origin: origin } : {}),
           ...(bytes ? { 'Content-Type': 'application/json', 'Content-Length': bytes.length } : {}),
           ...headers
         }
@@ -2207,6 +2209,179 @@ test(
 );
 
 test(
+  'account management keeps daily watches scoped without a separate schedule host',
+  { skip: !postgres },
+  async (t) => {
+    const f = await fixture(t);
+    const path = '/api/schedule-management';
+    assert.ok((await f.read('/api/workspace')).body.capabilities.includes('schedule-management'));
+    assert.notEqual((await f.read(path, null)).status, 200);
+    const created = await f.request('/api/daily-watch', {
+      subject: subjects[0],
+      method: 'POST',
+      body: { question: '合成追踪', localTime: '09:30', enabled: false }
+    });
+    assert.ok(created.status < 300, String(created.status));
+    const a = await f.read(path);
+    assert.equal(a.status, 200);
+    assert.equal(a.body.items[0].state, 'paused');
+    assert.equal(a.body.items[0].localTime, '09:30');
+    assert.deepEqual((await f.read(path, subjects[1])).body.items, []);
+    assert.equal(f.modelCalls(), 0);
+  }
+);
+test(
+  'account memory uses the pinned workspace, rejects stale tabs and erases revisions',
+  { skip: !postgres },
+  async (t) => {
+    const f = await fixture(t);
+    const a = (await f.read('/api/workspace')).body;
+    if (!a.capabilities.includes('owner-memory')) {
+      assert.equal((await f.read('/api/owner/memories')).status, 404);
+      if (process.env.OPEN_ETF_TEST_ACCOUNT_MEMORY) assert.fail('missing account memory');
+      return;
+    }
+    const b = (await f.read('/api/workspace', subjects[1])).body;
+    const path = '/api/owner/memories';
+    const call = (
+      method,
+      suffix = '',
+      body,
+      subject = subjects[0],
+      scope = a.usageScope,
+      headers = {}
+    ) =>
+      f.request(path + suffix, {
+        subject,
+        method,
+        body,
+        headers: { [scopeHeader]: scope, ...headers }
+      });
+    assert.equal((await f.read(path)).status, 412);
+    assert.equal((await call('GET', '', undefined, null)).status, 401);
+    assert.equal((await call('POST', '', { body: 'old tab' }, subjects[1])).status, 412);
+    const created = await call('POST', '', { body: '合成记忆' });
+    assert.equal(created.status, 201);
+    const key = '/' + created.body.id;
+    assert.equal((await call('GET', key, undefined, subjects[1], b.usageScope)).status, 404);
+    assert.equal(
+      (await call('DELETE', key, { version: 1 }, subjects[1], b.usageScope)).status,
+      409
+    );
+    assert.equal(
+      (
+        await call('PATCH', key, { version: 1, enabled: false }, subjects[0], a.usageScope, {
+          Origin: 'https://other.example'
+        })
+      ).status,
+      403
+    );
+    assert.equal((await call('PATCH', key, { version: 1, enabled: false })).body.enabled, false);
+    assert.equal((await call('DELETE', key, { version: 1 })).status, 409);
+    assert.equal((await call('GET', key + '/revisions')).body.revisions.length, 2);
+    assert.equal((await call('DELETE', key, { version: 2 })).status, 204);
+    assert.equal((await call('GET', key + '/revisions')).status, 404);
+    const scope = createHash('sha256')
+      .update(JSON.stringify(['account-memory@1', a.projectId]))
+      .digest('hex');
+    await withPostgresRuntimeScope(postgres, { scope, readOnly: true }, async (tx) => {
+      const revisions = await tx.query(
+        'SELECT body,source FROM owner_memory_revisions WHERE id=$1',
+        [created.body.id]
+      );
+      assert.equal(revisions.rows.length, 3);
+      assert.ok(revisions.rows.every((row) => row.body === null && row.source === null));
+    });
+    assert.deepEqual((await call('GET')).body.memories, []);
+    assert.equal(f.modelCalls(), 0);
+  }
+);
+
+test(
+  'account memory survives reload and supports editing, disabling and deleting in Chrome',
+  { skip: !postgres || !playwright, timeout: 30000 },
+  async (t) => {
+    const f = await fixture(t);
+    if (!(await f.read('/api/workspace')).body.capabilities.includes('owner-memory')) {
+      if (process.env.OPEN_ETF_TEST_ACCOUNT_MEMORY) assert.fail('missing account memory');
+      const { page } = await ownerBrowser(t, f, subjects[0]);
+      await page.goto(origin + '/');
+      await page.locator('#owner-memory-link').click();
+      const dialog = page.getByRole('dialog', { name: '记忆管理' });
+      await dialog.getByText(/未提供长期记忆服务/).waitFor();
+      assert.equal(await dialog.locator('[data-memory=add]').count(), 0);
+      assert.equal(f.modelCalls(), 0);
+      return;
+    }
+    const { page } = await ownerBrowser(t, f, subjects[0]);
+    await page.goto(origin + '/');
+    const open = () => page.locator('#owner-memory-link').click();
+    const action = (key) => page.locator('[data-memory="' + key + '"]').click();
+    const entry = page.locator('#owner-memory-body');
+    await open();
+    await action('add');
+    await entry.fill('合成偏好：先列数据来源');
+    await action('save');
+    await page.getByText('已新增记忆。').waitFor();
+    await page.reload();
+    await open();
+    await page.getByText('合成偏好：先列数据来源').waitFor();
+    await page.getByText('编辑', { exact: true }).click();
+    await entry.fill('合成偏好：先列来源，再列日期');
+    await page.locator('[data-memory="enabled"]').uncheck();
+    await action('save');
+    await page.getByText('已更新记忆。').waitFor();
+    await page.reload();
+    await open();
+    await page.getByText('已停用', { exact: true }).waitFor();
+    await page.getByText('合成偏好：先列来源，再列日期').waitFor();
+    if (process.env.DESK_SCREENSHOTS)
+      await page.screenshot({ path: join(process.env.DESK_SCREENSHOTS, 'account-memory.png') });
+    page.once('dialog', (d) => d.accept());
+    await page.getByText('删除', { exact: true }).click();
+    await page.getByText(/已删除记忆/).waitFor();
+    await page.reload();
+    await open();
+    await page.getByText('还没有保存的记忆。').waitFor();
+    assert.equal(f.modelCalls(), 0);
+  }
+);
+
+test(
+  'account toolbar opens without history and reloads saved daily watches',
+  { skip: !postgres || !playwright, timeout: 30000 },
+  async (t) => {
+    const f = await fixture(t);
+    const { page } = await ownerBrowser(t, f, subjects[0]);
+    await page.goto(origin + '/');
+    assert.equal(await page.locator('#history').isVisible(), false);
+    if (!(await f.read('/api/workspace')).body.capabilities.includes('owner-memory')) {
+      await page.locator('#owner-memory-link').click();
+      const dialog = page.getByRole('dialog', { name: '记忆管理' });
+      await dialog.getByText(/未提供长期记忆服务/).waitFor();
+      await dialog.getByText('搜索会话标题').click();
+      assert.ok(
+        await page.locator('#history-search').evaluate((el) => document.activeElement === el)
+      );
+    }
+    await page.locator('#schedule-management-link').click();
+    await page.getByText('还没有定时任务。').waitFor();
+    await page.getByText('新建定时任务', { exact: true }).click();
+    await page.locator('#daily-question').fill('合成账户追踪');
+    await page.locator('#daily-time').fill('12:30');
+    await page.locator('#daily-enabled').uncheck();
+    await page.locator('#daily-save').click();
+    await page.getByRole('heading', { name: '合成账户追踪' }).waitFor();
+    await page.reload();
+    await page.locator('#schedule-management-link').click();
+    await page.getByText('已暂停', { exact: true }).waitFor();
+    await page.getByText('编辑', { exact: true }).click();
+    await page.locator('#daily-question').waitFor();
+    assert.equal(await page.locator('#daily-question').inputValue(), '合成账户追踪');
+    assert.equal(f.modelCalls(), 0);
+  }
+);
+test(
   'retirement workbench binds a transient calculation to only the signed-in workspace',
   { skip: !postgres && 'requires disposable PostgreSQL' },
   async (t) => {
@@ -2245,7 +2420,7 @@ test(
   }
 );
 test(
-  'retirement workbench shares one baseline between two views and discards private notes',
+  'retirement workbench compares scenarios on one form and discards private notes',
   { skip: !postgres || !playwright, timeout: 60000 },
   async (t) => {
     const f = await fixture(t);
@@ -2255,23 +2430,26 @@ test(
       await page.goto(origin + '/');
       const open = async () => {
         const entry = page.locator('#planning-link');
-        await entry.waitFor({ state: 'attached' });
-        if (!(await entry.isVisible())) await page.locator('#history-toggle').click();
+        await entry.waitFor({ state: 'visible' });
         await entry.click();
       };
       await open();
       const dialog = page.locator('#planning-panel');
       const click = (text) => dialog.getByRole('button', { name: text, exact: true }).click();
-      await click('人生');
+      if (process.env.DESK_SCREENSHOTS)
+        await page.screenshot({
+          path: join(process.env.DESK_SCREENSHOTS, 'start-' + width + '.png')
+        });
+      await click('计算养老缺口');
+      await dialog.getByRole('alert').waitFor();
+      await click('用示例算一遍');
+      await dialog.getByText('退休时还差 240,000 元').waitFor();
+      await click('比较停存一年');
       await dialog.locator('textarea').fill('synthetic-private-note');
-      await click('财富');
-      await click('载入 50 万元合成家庭');
-      await dialog.getByText('原方案缺口 240,000 元').waitFor();
-      await click('人生');
-      await click('停存一年');
-      await dialog.getByText('调整后缺口 276,000 元，增加 36,000 元').waitFor();
-      await click('财富');
-      await dialog.getByText('逐月核对第 1–12 月').click();
+      await dialog
+        .getByText('每月少存 3,000 元，一年后恢复，退休缺口 276,000 元，增加 36,000 元')
+        .waitFor();
+      await dialog.getByText('查看前 12 个月的储蓄变化').click();
       await dialog.getByText('第 12 月 3,000 元 → 0 元', { exact: true }).waitFor();
       assert.ok(await dialog.evaluate((e) => e.scrollWidth <= e.clientWidth + 1));
       if (process.env.DESK_SCREENSHOTS)
@@ -2279,14 +2457,14 @@ test(
           path: join(process.env.DESK_SCREENSHOTS, 'plan-' + width + '.png')
         });
       await click('恢复原方案');
-      await dialog.getByText('原方案缺口 240,000 元').waitFor();
-      assert.equal(await dialog.getByText(/调整后缺口/).count(), 0);
+      await dialog.getByText('退休时还差 240,000 元').waitFor();
+      assert.equal(await dialog.getByText(/一年后恢复，退休缺口/).count(), 0);
       await dialog.getByText('为什么不能拿全部资产做养老本金？').click();
       await dialog.getByText(/1500.00 元/).waitFor();
       await click('关闭并清空');
       await open();
       assert.equal(await dialog.locator('textarea').inputValue(), '');
-      assert.equal(await dialog.getByLabel('养老可用本金（元）').inputValue(), '');
+      assert.equal(await dialog.getByLabel('已存的养老钱（元）').inputValue(), '');
       await click('关闭并清空');
     }
     assert.ok(writes.length >= 8 && writes.every((path) => path === '/api/owner/planning'));
@@ -2294,6 +2472,120 @@ test(
       JSON.stringify(responses.map((r) => r.requestBody)),
       /synthetic-private-note/
     );
+    assert.equal(f.modelCalls(), 0);
+  }
+);
+
+test(
+  'account chat schedules a single run from the composer and persists manual memory',
+  { skip: !postgres || !playwright, timeout: 35000 },
+  async (t) => {
+    const f = await fixture(t);
+    const { page } = await ownerBrowser(t, f, subjects[0]);
+    await page.goto(origin + '/');
+    await page.locator('#question').fill('创建定时任务6pm告诉我 1+1等于多少');
+    await page.locator('#send').click();
+    await page.getByText('新建单次任务', { exact: true }).waitFor();
+    assert.equal(await page.locator('#daily-time').inputValue(), '18:00');
+    assert.equal(await page.locator('#daily-question').inputValue(), '1+1等于多少');
+    await page.locator('#daily-save').click();
+    await page.getByRole('heading', { name: '1+1等于多少' }).waitFor();
+    await page.reload();
+    await page.locator('#schedule-management-link').click();
+    await page.getByRole('heading', { name: '1+1等于多少' }).waitFor();
+    page.on('dialog', (d) => d.accept());
+    await page.getByText('取消任务', { exact: true }).click();
+    await page.getByText('已取消', { exact: true }).waitFor();
+    assert.equal(f.modelCalls(), 0);
+    if (!(await f.read('/api/workspace')).body.capabilities.includes('owner-memory')) {
+      assert.equal((await f.read('/api/owner/memories')).status, 404);
+      return;
+    }
+    await page.locator('#owner-memory-link').click();
+    await page.locator('[data-memory=add]').click();
+    await page.locator('#owner-memory-body').fill('合成账户记忆');
+    await page.locator('[data-memory=save]').click();
+    await page.getByText('合成账户记忆', { exact: true }).waitFor();
+    await page.reload();
+    await page.locator('#owner-memory-link').click();
+    await page.getByText('合成账户记忆', { exact: true }).waitFor();
+    await page.locator('#owner-memory-page').getByText('编辑', { exact: true }).click();
+    await page.locator('#owner-memory-body').fill('修改后的合成偏好');
+    await page.locator('[data-memory=save]').click();
+    await page.getByText('修改后的合成偏好', { exact: true }).waitFor();
+    await page.locator('#owner-memory-page').getByText('删除', { exact: true }).click();
+    await page.getByText(/已删除记忆/).waitFor();
+    const { usageScope } = (await f.read('/api/workspace')).body;
+    const empty = await f.request('/api/owner/memories', {
+      method: 'GET',
+      subject: subjects[0],
+      headers: { [scopeHeader]: usageScope }
+    });
+    assert.equal(empty.status, 200);
+    assert.deepEqual(empty.body.memories, []);
+    assert.equal(f.modelCalls(), 0);
+  }
+);
+
+test(
+  'account one-time Watch is idempotent, scoped and never claimed the next day',
+  { skip: !postgres },
+  async (t) => {
+    const f = await fixture(t);
+    const dir = f.projectDir(subjects[0]);
+    const project = await inspectResearchProject({ projectDir: dir });
+    const { openPostgresDailyWatch } = await import('../src/gui-host/daily-postgres.mts');
+    let now = Date.parse('2027-03-04T17:00:00+08:00');
+    const db = await openPostgresDailyWatch(
+      dir,
+      { workspace: project.projectId, connectionString: postgres },
+      false,
+      () => now
+    );
+    const value = {
+      question: '合成单次任务',
+      localTime: '18:00',
+      enabled: true,
+      onceOn: '2027-03-04',
+      requestId: 'w123456789abcdef012345678'
+    };
+    const version = project.configSha256;
+    const save = () => db.save(value, undefined, { configVersion: version });
+    assert.deepEqual(await save(), await save());
+    assert.equal(await db.claim(version), null);
+    let calls = 0;
+    const { startLocalScheduledWorker } = await import('../src/gui-host/server.mts');
+    const config = options(dir);
+    const worker = await startLocalScheduledWorker({
+      ...config,
+      expectedExistingProjectId: project.projectId,
+      env: { ...config.env, ETF_GUI_DAILY_AUTORUN: '1' },
+      dailyClock: () => now,
+      async fetchImpl() {
+        calls++;
+        return Response.json({
+          choices: [
+            {
+              message: { role: 'assistant', content: 'Synthetic scheduled answer.' },
+              finish_reason: 'stop'
+            }
+          ]
+        });
+      }
+    });
+    t.after(() => worker.close());
+    assert.equal((await f.read('/api/daily-watch')).body.autorun, true);
+    now += 3600000;
+    await worker.sweepDaily();
+    assert.equal(calls, 1);
+    assert.equal((await f.read('/api/daily-watch')).body.items[0].history[0].status, 'completed');
+    await assert.rejects(db.cancelOnce(value.requestId), { code: 'GUI_ONCE_ALREADY_CLAIMED' });
+    assert.equal(await db.claim(version), null);
+    now += 86400000;
+    await worker.sweepDaily();
+    assert.equal(calls, 1);
+    assert.equal(await db.claim(version), null);
+    assert.deepEqual((await f.read('/api/schedule-management', subjects[1])).body.items, []);
     assert.equal(f.modelCalls(), 0);
   }
 );
