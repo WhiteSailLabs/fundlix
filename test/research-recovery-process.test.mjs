@@ -20,7 +20,7 @@ function launch(directory, action, scenario = 'normal', pause = '') {
     process.execPath,
     [worker.pathname, directory, action, scenario, pause, String(clocks.get(directory))],
     {
-      stdio: ['ignore', 'pipe', 'pipe']
+      stdio: [pause === 'together' ? 'pipe' : 'ignore', 'pipe', 'pipe']
     }
   );
   const messages = [];
@@ -225,6 +225,49 @@ test('a successful external tool whose result was not committed is unknown after
   assert.deepEqual(settled.parts, before.parts);
   assert.equal((await attempts(directory, 'external')).length, 1);
   assert.equal((await attempts(directory)).length, modelCount);
+});
+
+test('two cold observers of a lost write receipt do not append the note twice', async (t) => {
+  const directory = await setup(t, 'ledger');
+  const killed = await killAt(directory, 'ledger', 'ledger-appended');
+  const before = await inspect(directory, 'ledger');
+  assert.equal(before.run.snapshot.phase, 'tool-dispatched');
+  assert.equal(before.run.snapshot.inFlight.callId, 'append-note');
+  const ledger = () => attempts(directory, 'ledger');
+  const written = [
+    { runId: 'research-ledger', operationKey: 'record-note-01', text: 'synthetic review note' }
+  ];
+  assert.deepEqual(await ledger(), written);
+  const originalAttempts = await attempts(directory);
+  const workers = [
+    launch(directory, 'resume', 'ledger', 'together'),
+    launch(directory, 'resume', 'ledger', 'together')
+  ];
+  try {
+    const ready = await Promise.all(workers.map((w) => w.wait('observer-ready')));
+    assert.equal(new Set([killed.pid, ...ready.map((r) => r.pid)]).size, 3);
+    assert.ok(ready.every((r) => r.runId === 'research-ledger' && r.callId === 'append-note'));
+    for (const worker of workers) worker.child.stdin.end('go');
+    for (const [i, refused] of (
+      await Promise.all(workers.map((w) => w.wait('refused')))
+    ).entries()) {
+      assert.equal((await workers[i].exited).code, 0, workers[i].stderr);
+      assert.equal(refused.policy.reason, 'tool-outcome-unknown');
+      assert.deepEqual(refused.run.rootUsage, before.run.rootUsage);
+      assert.deepEqual(refused.parts, before.parts);
+    }
+  } finally {
+    await Promise.all(workers.map((w) => w.stop()));
+  }
+  // The direct worker entry also preserves uncertainty rather than redispatching.
+  const settled = await run(directory, 'work', 'ledger');
+  assert.equal(settled.result.run.snapshot.code, 'TOOL_OUTCOME_UNKNOWN');
+  assert.deepEqual(
+    settled.result.run.snapshot.unknownEffects.map((e) => e.callId),
+    ['append-note']
+  );
+  assert.deepEqual(await ledger(), written);
+  assert.deepEqual(await attempts(directory), originalAttempts);
 });
 
 test('a truncated provider stream retains prior delivery, original unknown ticket and debit across two fresh processes', async (t) => {
