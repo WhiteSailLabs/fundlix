@@ -5,6 +5,7 @@ const kindNames = {
 };
 const stateNames = {
   confirmed: '待执行',
+  missed: '已错过',
   enabled: '已启用',
   running: '执行中',
   submitted: '已提交',
@@ -46,6 +47,7 @@ type ManagementOptions = {
   root: HTMLElement;
   read: () => Promise<ScheduleView | null>;
   openEditor: (action: { mode: 'create' } | { mode: 'edit'; item: ScheduleItem }) => void;
+  cancelOnce?: (id: string) => Promise<void>;
   mayCreate?: () => boolean;
   back: () => void;
 };
@@ -83,6 +85,7 @@ export function mountScheduleManagementPage({
   read,
   openEditor,
   back,
+  cancelOnce,
   mayCreate = () => true
 }: ManagementOptions) {
   const doc = root.ownerDocument;
@@ -147,6 +150,27 @@ export function mountScheduleManagementPage({
         if (item.capabilities?.edit === true) {
           actions.append(button('编辑', () => openEditor({ mode: 'edit', item })));
         }
+        if (
+          item.kind === 'once' &&
+          item.capabilities?.cancel &&
+          cancelOnce &&
+          /^w[0-9a-f]{24}$/.test(item.id)
+        ) {
+          const cancel = button('取消任务', async () => {
+            if (!window.confirm('取消这次定时任务？')) return;
+            cancel.disabled = true;
+            try {
+              await cancelOnce(item.id);
+              if (latest === revision) await refresh();
+            } catch {
+              if (latest === revision) {
+                status.textContent = '未确认取消，请重新加载任务。';
+                retry.hidden = false;
+              }
+            }
+          });
+          actions.append(cancel);
+        }
         row.append(detail, actions);
         rows.append(row);
       }
@@ -188,7 +212,7 @@ export async function readScheduleManagement({
       data: {
         ...data,
         items: data.items.map((item) =>
-          item.kind === 'daily-watch' && labels.has(item.id)
+          (item.kind === 'daily-watch' || item.kind === 'once') && labels.has(item.id)
             ? { ...item, title: labels.get(item.id) }
             : item
         )
@@ -201,4 +225,42 @@ export async function readScheduleManagement({
       digestAvailable: false
     };
   }
+}
+
+// Interpret only an explicit creation request. The normal editor shows the
+// resolved date and time before the user saves. Never send a draft to a model.
+export function scheduleFromChat(text: string, now = Date.now()) {
+  const command =
+    /^(?:请)?(?:帮我)?(?:创建|设置|新建|添加)(?:一个)?定时任务[：:，,\s]*(今天|明天|每天|每日)?\s*(上午|下午|晚上|早上|中午)?\s*/u.exec(
+      text.trim()
+    );
+  if (!command) return;
+  const [, day, period] = command;
+  const clock =
+    /^(\d{1,2})(?:(?:[:：]([0-5]\d)\s*(am|pm)?)|(?:点|时)(?:([0-5]?\d)分|(半))?|\s*(am|pm))/iu.exec(
+      text.trim().slice(command[0].length)
+    );
+  if (!clock) return;
+  const [, h, minutes, suffix, cnMinutes, half, meridiem] = clock;
+  const ampm = suffix || meridiem;
+  let hour = Number(h);
+  if (hour > 23 || ((period || ampm) && (hour < 1 || hour > 12)) || (period && ampm)) return;
+  const rest = text.trim().slice(command[0].length + clock[0].length);
+  if (/^[:：]|^\d+分/.test(rest)) return;
+  const question = rest.replace(/^[，,\s]*(?:提醒我|告诉我)?[：:，,\s]*/u, '').trim();
+  if (!question || question.length > 3000 || /[\r\n]/.test(question)) return;
+  if (period || ampm) hour = (hour % 12) + (/^(下午|晚上|中午|pm)$/i.test(period || ampm) ? 12 : 0);
+  const localTime =
+    String(hour).padStart(2, '0') +
+    ':' +
+    (minutes ?? cnMinutes ?? (half ? '30' : '00')).padStart(2, '0');
+  if (day === '每天' || day === '每日') return { question, localTime };
+  const date = (ms: number) => new Date(ms + 8 * 3600000).toISOString().slice(0, 10);
+  const today = date(now);
+  const past = Date.parse(today + 'T' + localTime + ':00+08:00') <= now;
+  return {
+    question,
+    localTime,
+    onceOn: day === '明天' || (!day && past) ? date(now + 86400000) : today
+  };
 }

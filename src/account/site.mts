@@ -126,10 +126,13 @@ function checkRequest(req: IncomingMessage, canonical: URL) {
     (req.headers.origin && req.headers.origin !== canonical.origin)
   )
     throw err(403, 'ACCOUNT_ORIGIN_REQUIRED');
-  if (!req.method || !['GET', 'HEAD', 'POST'].includes(req.method))
+  const memoryEdit =
+    (req.method === 'PATCH' || req.method === 'DELETE') &&
+    /^\/api\/owner\/memories\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(req.url ?? '');
+  if (!req.method || (!memoryEdit && !['GET', 'HEAD', 'POST'].includes(req.method)))
     throw err(405, 'ACCOUNT_METHOD');
   if (
-    req.method === 'POST' &&
+    (req.method === 'POST' || memoryEdit) &&
     (req.headers.origin !== canonical.origin || req.headers['sec-fetch-site'] === 'cross-site')
   )
     throw err(403, 'ACCOUNT_ORIGIN_REQUIRED');

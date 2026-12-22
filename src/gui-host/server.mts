@@ -1,3 +1,5 @@
+import { accountMemory } from '../owner-memory/account.mts';
+import { scheduleManagementView } from '../schedule/management-view.mts';
 import { ownerCatalog, ownerDirectRead } from '../data/owner-readonly.mjs';
 import {
   PROFILE as PUBLIC_SOFR_PROFILE,
@@ -130,6 +132,7 @@ import {
 } from '../schedule/report-email.mts';
 import { openPostgresDailyWatch } from './daily-postgres.mts';
 import { DAILY_TIME_ZONE, dailySlot } from './daily-watch.mts';
+import type { ScheduledWatchRunBinding } from './daily-scheduled-grant-binding.mts';
 import {
   dailyBriefDiagnostics,
   dailyBriefSchedulerDiagnostics,
@@ -161,7 +164,7 @@ import {
 import { ownerAnswerFeedback } from '../feedback/workspace.mts';
 import { sha256 } from '../artifacts/source.mts';
 import { verifiedPostgresTables } from '../postgres/async-transaction.mts';
-import { dailyTables } from '../postgres/schema.mts';
+import { dailyTables, memoryTables } from '../postgres/schema.mts';
 import { acquirePostgresScheduledWorker } from '../postgres/scheduled-worker.mts';
 
 type Config = ReturnType<typeof validateResearchConfig>;
@@ -344,6 +347,7 @@ const pagedConversationPath = new RegExp(
 const pdfPath = new RegExp('^/api/conversations/(' + routeId + ')/pdf$');
 const pdfId = /^[a-f0-9]{64}$/;
 const dailyPath = new RegExp('^/api/daily-watch(?:/(w[a-f0-9]{24}))?$');
+const dailyGrantPath = /^\/api\/daily-watch\/(w[a-f0-9]{24})\/research-grant$/;
 const progressPath = new RegExp(
   '^/api/conversations/(' + routeId + ')/messages/(' + routeId + ')/progress$'
 );
@@ -893,6 +897,18 @@ async function openWorkspace(
   const daily = dailyDatabase
     ? await openPostgresDailyWatch(projectDir, dailyDatabase, demo.created, dailyClock)
     : null;
+  const scheduledGrantRoute =
+    env.ETF_GUI_DAILY_WATCH_RESEARCH_GRANTS === '1' &&
+    primaryOwner &&
+    daily &&
+    dailyConfigVersion === demo.configSha256 &&
+    !isolatedDailyOpenAITrial &&
+    !dailyBriefHarness &&
+    expectedConfig.limits.model === 1 &&
+    !Object.values(connectivity).some(Boolean)
+      ? { route: 'owner-responses@1' as const, model: expectedConfig.gateway.model }
+      : undefined;
+  const scheduledGrantConsent = authenticatedMount && scheduledGrantRoute ? randomUUID() : null;
   const home =
     homeRecommendations && daily && live
       ? bindHome(homeRecommendations, demo.projectId, projectDir, daily)
@@ -1354,7 +1370,8 @@ async function openWorkspace(
     memoryRecall?: Awaited<ReturnType<typeof bindOwnerMemoryRecall>>,
     confirmDailyOpenAI?: (binding: DailyOpenAIBinding, ordinal: number) => Promise<void>,
     observeDailyTransport?: (fact: unknown) => void,
-    dailyPublisherPass?: DailyPublisherPass
+    dailyPublisherPass?: DailyPublisherPass,
+    confirmScheduledWatch?: (binding: ScheduledWatchRunBinding, runId: string) => Promise<boolean>
   ) {
     const key = workKey(conversationId, messageId);
     if (working.has(key)) return;
@@ -1394,6 +1411,7 @@ async function openWorkspace(
               ownerRecentContext: attachedContext,
               ownerMemoryRecall: memoryRecall,
               confirmDailyOpenAI,
+              confirmScheduledWatch,
               observeGuiRun: observeDailyTransport
                 ? (fact: unknown) => {
                     observeDailyTransport(fact);
@@ -1698,6 +1716,7 @@ async function openWorkspace(
       let occurrence;
       try {
         occurrence = await daily.claim(dailyConfigVersion, {
+          scheduledGrantRoute,
           perWatchEmail: !digestProfile && !isolatedDailyOpenAITrial,
           fullWatchEmail: !!fullWatch,
           emailVersion,
@@ -1724,6 +1743,22 @@ async function openWorkspace(
       if (!occurrence) return;
       phase = 'after-claim';
       const { conversationId, messageId, question } = occurrence;
+      const scheduledWatchRun: ScheduledWatchRunBinding | undefined =
+        occurrence.scheduledGrant && scheduledGrantRoute && dailyConfigVersion
+          ? {
+              grantId: occurrence.scheduledGrant.grantId,
+              ordinal: occurrence.scheduledGrant.ordinal,
+              watchId: occurrence.watchId,
+              watchDate: occurrence.date,
+              scheduledAt: Date.parse(occurrence.scheduledAt),
+              configRevision: dailyConfigVersion,
+              ...scheduledGrantRoute
+            }
+          : undefined;
+      if (occurrence.scheduledGrant && !scheduledWatchRun) {
+        await daily.settlement(occurrence, 'unknown');
+        return;
+      }
       const slot = dailyBriefLabel(question);
       const configuredModel = trial?.model ?? expectedConfig.gateway.model;
       const containsKey = [live?.apiKey, live?.openAIKey, live?.geminiFreeKey].some(
@@ -1747,7 +1782,7 @@ async function openWorkspace(
         await createConversation({ projectDir, conversationId });
         let baseline = null;
         // Morning and evening briefs use fresh evidence only.
-        for (const candidate of dailyBriefLabel(question)
+        for (const candidate of scheduledWatchRun || dailyBriefLabel(question)
           ? []
           : await daily.baselineCandidates(occurrence)) {
           try {
@@ -1776,7 +1811,7 @@ async function openWorkspace(
           return;
         }
         let followUps: DueFollowUp[] | undefined;
-        if (slot && dailyFollowUpRead && !trial && dailyDatabase) {
+        if (slot && dailyFollowUpRead && !trial && !scheduledWatchRun && dailyDatabase) {
           try {
             const { readDueFollowUps } = await import('../research-project/follow-ups.mts');
             followUps = await readDueFollowUps(
@@ -1794,7 +1829,7 @@ async function openWorkspace(
           }
         }
         const dailyBrief =
-          dailyBriefSkill && (!labeledDailyBriefOnly || slot)
+          !scheduledWatchRun && dailyBriefSkill && (!labeledDailyBriefOnly || slot)
             ? {
                 skill: dailyBriefSkill,
                 asOf: new Date((dailyClock ?? Date.now)()).toISOString(),
@@ -1831,7 +1866,8 @@ async function openWorkspace(
             providerApproved: true,
             dataApproved: true,
             costApproved: true,
-            ...(trial ? { openAIApproved: true, dailyOpenAIPrimary: trial } : {})
+            ...(trial ? { openAIApproved: true, dailyOpenAIPrimary: trial } : {}),
+            ...(scheduledWatchRun ? { scheduledWatchRun } : {})
           }
         });
         runId = turn.runId;
@@ -1872,7 +1908,30 @@ async function openWorkspace(
                 }
               : undefined,
             diagnostic?.observeTransport,
-            dailyPublisherPass
+            dailyPublisherPass,
+            scheduledWatchRun
+              ? async (frozen, originalRunId) => {
+                  if (
+                    hostSignal.signal.aborted ||
+                    originalRunId !== runId ||
+                    !isDeepStrictEqual(frozen, scheduledWatchRun) ||
+                    !(await holdsDailyFence())
+                  )
+                    return false;
+                  return daily.authorizeScheduledDispatch(
+                    {
+                      watchId: frozen.watchId,
+                      date: frozen.watchDate,
+                      scheduledAt: frozen.scheduledAt,
+                      grantId: frozen.grantId,
+                      ordinal: frozen.ordinal,
+                      runId: originalRunId
+                    },
+                    { route: frozen.route, model: frozen.model },
+                    frozen.configRevision
+                  );
+                }
+              : undefined
           );
       } catch {
         await settleUnknown(runId);
@@ -1913,7 +1972,19 @@ async function openWorkspace(
       if (dailyFlight === work) dailyFlight = null;
     }
   }
+  const builtinMemory =
+    authenticatedOwnerResearch &&
+    !ownerMemoryManagement &&
+    !ownerMemoryRecall &&
+    !resolveOwnerMemoryCapture &&
+    postgresUrl &&
+    mountOrigin &&
+    timelineScope &&
+    memoryTables.every((table) => qualifiedTables.includes(table))
+      ? accountMemory(postgresUrl, mountOrigin, demo.projectId)
+      : undefined;
   async function memoryAvailable(req: IncomingMessage) {
+    if (builtinMemory) return true;
     if (!live || !ownerMemoryManagement || processRole === 'scheduled-worker') return false;
     try {
       return (await ownerMemoryManagement.available(req)) === true;
@@ -1921,7 +1992,11 @@ async function openWorkspace(
       return false;
     }
   }
+  // Account mounts already own their daily watches. Never fall back around a
+  // host-supplied management endpoint that declined the current request.
+  const accountDaily = authenticatedOwnerResearch && !scheduleManagement ? daily : null;
   async function scheduleManagementAvailable(req: IncomingMessage) {
+    if (accountDaily) return true;
     if (!live || !scheduleManagement || processRole === 'scheduled-worker') return false;
     try {
       return (await scheduleManagement.available(req)) === true;
@@ -2031,6 +2106,50 @@ async function openWorkspace(
         );
       }
       if (pathname === '/api/schedule-management') {
+        if (accountDaily) {
+          if (req.method !== 'GET') reject(405, 'METHOD_NOT_ALLOWED');
+          const items = await accountDaily.list({
+            emailVersion,
+            configVersion: dailyConfigVersion,
+            digestVersion
+          });
+          const digest = await accountDaily.digest.describe(digestVersion);
+          const view = scheduleManagementView({
+            once: { items: [] },
+            watch: {
+              items: items.filter((item) => !item.onceOn),
+              autorun: await accountDaily.workerActive(),
+              timeZone: DAILY_TIME_ZONE,
+              digest: { ...digest, available: !!digestProfile }
+            }
+          });
+          const today = dailySlot(Date.now(), '00:00').date;
+          for (const item of items) {
+            if (!item.onceOn) continue;
+            const last = item.history[0];
+            view.items.push({
+              kind: 'once',
+              id: item.id,
+              timeZone: item.timeZone,
+              scheduledAt: item.onceOn + ' ' + item.localTime,
+              state:
+                last?.status ??
+                (!item.enabled
+                  ? 'cancelled'
+                  : item.requiresReview
+                    ? 'needs-review'
+                    : item.onceOn < today
+                      ? 'missed'
+                      : 'confirmed'),
+              email: 'not-configured',
+              capabilities: { cancel: item.enabled && !last && item.onceOn >= today }
+            });
+          }
+          return send(200, view, undefined, {
+            'cache-control': 'private, no-store',
+            vary: 'Cookie'
+          });
+        }
         if (!scheduleManagement || !(await scheduleManagementAvailable(req)))
           reject(404, 'NOT_FOUND');
         if (req.method !== 'GET') reject(405, 'METHOD_NOT_ALLOWED');
@@ -2054,7 +2173,16 @@ async function openWorkspace(
       const memoryPath =
         pathname === '/api/owner/memories' || pathname.startsWith('/api/owner/memories/');
       if (memoryPath) {
-        if (!ownerMemoryManagement || !(await memoryAvailable(req))) reject(404, 'NOT_FOUND');
+        const handleMemory =
+          builtinMemory ?? ownerMemoryManagement?.handle.bind(ownerMemoryManagement);
+        if (!handleMemory || !(await memoryAvailable(req))) reject(404, 'NOT_FOUND');
+        if (builtinMemory && requestedTimelineScope !== timelineScope)
+          return send(
+            412,
+            { error: 'OWNER_TIMELINE_WORKSPACE_CHANGED' },
+            undefined,
+            timelineHeaders
+          );
         if (!['GET', 'POST', 'PATCH', 'DELETE'].includes(req.method ?? ''))
           reject(405, 'METHOD_NOT_ALLOWED');
         if (req.method !== 'GET' && req.headers.origin !== origin)
@@ -2069,7 +2197,7 @@ async function openWorkspace(
           req.method === 'GET'
             ? undefined
             : new Uint8Array(await readBody(req, OWNER_MEMORY_JSON_LIMIT));
-        const result = await ownerMemoryManagement.handle(
+        const result = await handleMemory(
           new Request(new URL(target, origin), {
             method: req.method,
             headers: requestHeaders,
@@ -2327,10 +2455,18 @@ async function openWorkspace(
             conversations: await list({ titles: true }),
             sources: publicSources
           });
+        const dailyGrant = dailyGrantPath.exec(target);
+        if (dailyGrant && daily && scheduledGrantRoute && scheduledGrantConsent)
+          return send(200, {
+            ...(await daily.scheduledGrantStatus(dailyGrant[1])),
+            consentToken: scheduledGrantConsent,
+            delivery: 'research-only',
+            route: scheduledGrantRoute
+          });
         if (req.url === '/api/daily-watch' && daily)
           return send(200, {
             timeZone: DAILY_TIME_ZONE,
-            autorun: dailyAutorun,
+            autorun: accountDaily ? await accountDaily.workerActive() : dailyAutorun,
             emailAvailable: !digestProfile && !!emailConsentToken,
             ...(!digestProfile && emailConsentToken ? { emailConsentToken } : {}),
             ...(!digestProfile && emailPreview ? { emailPreview } : {}),
@@ -2508,6 +2644,38 @@ async function openWorkspace(
         if (input && Object.hasOwn(input, 'consentToken')) delete input.consentToken;
         return send(200, await daily.digest.save(input, digestVersion));
       }
+      const grantMatch = dailyGrantPath.exec(target);
+      if (
+        grantMatch &&
+        daily &&
+        scheduledGrantRoute &&
+        scheduledGrantConsent &&
+        dailyConfigVersion
+      ) {
+        const input = await inputFor(req);
+        if (
+          !input ||
+          !exact(input, ['consentToken', 'watchRevision', 'activeGrantId', 'approval']) ||
+          input.consentToken !== scheduledGrantConsent ||
+          typeof input.watchRevision !== 'string' ||
+          !(input.activeGrantId === null || typeof input.activeGrantId === 'string')
+        )
+          reject(409, 'DAILY_SCHEDULED_GRANT_RECONFIRM');
+        const activeGrantId = await daily.updateScheduledGrant(
+          grantMatch[1],
+          scheduledGrantRoute,
+          dailyConfigVersion,
+          { watchRevision: input.watchRevision, activeGrantId: input.activeGrantId },
+          input.approval,
+          30
+        );
+        return send(200, { activeGrantId, delivery: 'research-only' });
+      }
+      const cancelOnce = /^\/api\/daily-watch\/(w[0-9a-f]{24})\/cancel-once$/.exec(target);
+      if (cancelOnce && accountDaily) {
+        if (!exact(await inputFor(req), [])) reject(400, 'GUI_DAILY_WATCH_INVALID');
+        return send(200, await accountDaily.cancelOnce(cancelOnce[1]));
+      }
       const dailyMatch = dailyPath.exec(target);
       if (dailyMatch && daily) {
         const input = await inputFor(req);
@@ -2517,6 +2685,7 @@ async function openWorkspace(
         )
           reject(409, 'GUI_DIGEST_RECONFIRM');
         if (input && Object.hasOwn(input, 'digestConsentToken')) delete input.digestConsentToken;
+        if (input?.onceOn !== undefined && !accountDaily) reject(400, 'GUI_ONCE_INVALID');
         if (input?.emailEnabled === true && (digestProfile || !emailConsentToken))
           reject(400, 'GUI_DAILY_EMAIL_NOT_CONFIGURED');
         if (input?.emailEnabled === true && input?.emailConsentToken !== emailConsentToken)

@@ -44,6 +44,121 @@ const read = async (web) => {
   assert.equal(response.status, 200);
   return response.json();
 };
+
+test(
+  'scheduled Watch grants preserve a once-only research claim across cold workers',
+  limits,
+  async (t) => {
+    const { projectDir } = await fixture(t);
+    const db = {
+      workspace: (await inspectResearchProject({ projectDir })).projectId,
+      connectionString
+    };
+    await initializeEmptyDaily(projectDir);
+    let now = start;
+    const open = () => openPostgresDailyWatch(projectDir, db, false, () => now);
+    const web = await open();
+    const configVersion = 'fixture-config';
+    const route = { route: 'responses/fixture', model: 'fixture/one' };
+    const dayMs = 86_400_000;
+    const digest = 'fixture-digest';
+    await web.digest.save({ enabled: true, localTime: '09:30' }, digest);
+    const watch = await web.save(question, undefined, { configVersion });
+    const approval = {
+      grantId: 'fixture-grant-one',
+      startsAtMs: start + 60_000,
+      expiresAtMs: start + 3 * dayMs,
+      maxCalls: 2
+    };
+    const expected = await web.scheduledGrantStatus(watch.id);
+    assert.equal(expected.activeGrantId, null);
+    assert.equal(
+      await web.updateScheduledGrant(watch.id, route, configVersion, expected, approval, 2),
+      approval.grantId
+    );
+    await assert.rejects(
+      web.updateScheduledGrant(watch.id, route, configVersion, expected, approval, 2),
+      /DAILY_SCHEDULED_GRANT_CHANGED/
+    );
+
+    now = at;
+    assert.equal(await web.claim(configVersion), null);
+    const oldInsert = await dailyTransaction(db, false, (tx) =>
+      tx.query(
+        `INSERT INTO daily_occurrence(watch_id,day,instant,question,conversation_id,message_id,status,email_state,question_revision)
+       VALUES($1,'2027-02-04',$2,$3,'synthetic-conversation','synthetic-message','claimed','off',1)`,
+        [watch.id, at, question.question]
+      )
+    );
+    assert.equal(oldInsert.rowCount, 0);
+    const a = await open();
+    const b = await open();
+    const claims = await Promise.all([
+      a.claim(configVersion, { scheduledGrantRoute: route }),
+      b.claim(configVersion, { scheduledGrantRoute: route })
+    ]);
+    assert.equal(claims.filter(Boolean).length, 1);
+    const first = claims.find(Boolean);
+    assert.deepEqual(first.scheduledGrant, { grantId: approval.grantId, ordinal: 1 });
+    assert.equal(first.emailPending, false);
+    await a.settlement(first, 'submitted', 'synthetic-run');
+    const dispatch = {
+      watchId: first.watchId,
+      date: first.date,
+      runId: 'synthetic-run',
+      scheduledAt: Date.parse(first.scheduledAt),
+      ...first.scheduledGrant
+    };
+    assert.equal(
+      await b.authorizeScheduledDispatch(dispatch, { ...route, model: 'other' }, configVersion),
+      false
+    );
+    const decisions = await Promise.all([
+      a.authorizeScheduledDispatch(dispatch, route, configVersion),
+      b.authorizeScheduledDispatch(dispatch, route, configVersion)
+    ]);
+    assert.equal(decisions.filter(Boolean).length, 1);
+    const cold = await open();
+    assert.equal(await cold.authorizeScheduledDispatch(dispatch, route, configVersion), false);
+    await cold.settlement(first, 'completed', 'synthetic-run');
+    assert.deepEqual(await cold.pendingEmail(), []);
+    assert.equal((await cold.list())[0].history[0].status, 'completed');
+
+    now = at + dayMs;
+    const second = await cold.claim(configVersion, { scheduledGrantRoute: route });
+    assert.deepEqual(second.scheduledGrant, { grantId: approval.grantId, ordinal: 2 });
+    const active = await cold.scheduledGrantStatus(watch.id);
+    await cold.settlement(second, 'submitted', 'revocation-run');
+    assert.equal(
+      await web.updateScheduledGrant(watch.id, route, configVersion, active, null, 2),
+      null
+    );
+    assert.equal(
+      await cold.authorizeScheduledDispatch(
+        {
+          watchId: second.watchId,
+          date: second.date,
+          runId: 'revocation-run',
+          scheduledAt: Date.parse(second.scheduledAt),
+          ...second.scheduledGrant
+        },
+        route,
+        configVersion
+      ),
+      false
+    );
+    await cold.settlement(second, 'completed', 'revocation-run');
+    await web.save({ ...question, digestEnabled: true }, watch.id, {
+      configVersion,
+      digestVersion: digest
+    });
+    now += 30 * 60_000;
+    const digestClaim = await cold.digest.claim(digest, configVersion, true);
+    assert.deepEqual(digestClaim.rows, []);
+    now = at + 2 * dayMs;
+    assert.equal(await cold.claim(configVersion, { scheduledGrantRoute: route }), null);
+  }
+);
 async function fixture(t, existing = true) {
   await mkdir('test-output', { recursive: true });
   const projectDir = await mkdtemp(resolve('test-output/pg-gui-daily-'));

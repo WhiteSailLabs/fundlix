@@ -1,7 +1,7 @@
 // A project-level ledger shared by Web, Worker and combined. A scheduler's
 // advisory lease is NOT evidence of an occurrence or of mail delivery.
 import { watchSnapshot, type WatchGuard, type WatchDefinition } from '../schedule/daily-watch.mts';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
@@ -12,6 +12,8 @@ import { postgresOwnerScope } from '../postgres/owner-scope.mts';
 import { dailyTables } from '../postgres/schema.mts';
 import {
   dailySlot,
+  onceDay,
+  watchVersion,
   dueWatch,
   occurrence,
   watchEmail,
@@ -36,6 +38,17 @@ import {
   type DigestRow,
   type SlotWatch
 } from './daily-digest.mts';
+import {
+  commitScheduledGrantOrdinal,
+  consumeScheduledGrantDispatch,
+  hasScheduledGrantStore,
+  inspectScheduledGrant,
+  replaceScheduledGrant,
+  scheduledGrantForClaim,
+  watchOptedIntoScheduledGrants,
+  type ScheduledGrantAuthority,
+  type ScheduledGrantOccurrence
+} from './daily-scheduled-grant-store.mts';
 
 export type Database = { connectionString: string; workspace: string };
 export function dailyScope(workspace: string) {
@@ -113,8 +126,49 @@ export async function openPostgresDailyWatch(
         )
       ).rows
     );
+  type GrantRoute = Pick<ScheduledGrantAuthority, 'route' | 'model'>;
+  const authority = (route: GrantRoute, configRevision: string): ScheduledGrantAuthority => ({
+    ...route,
+    ownerId: dailyScope(db.workspace),
+    projectId: db.workspace,
+    configRevision
+  });
+  const grantWatch = async (tx: Tx, watchId: string) => {
+    const { rows } = await tx.query<WatchRow>('SELECT * FROM daily_watch WHERE id=$1', [watchId]);
+    if (!rows[0]) reject(404, 'NOT_FOUND');
+    return rows[0];
+  };
+  const requireGrantStore = async (tx: Tx) => {
+    if (!(await hasScheduledGrantStore(tx))) reject(503, 'DAILY_SCHEDULED_GRANT_SCHEMA_REQUIRED');
+  };
   return {
     scheduleSnapshot: () => perform(true, definitions),
+    workerActive: () =>
+      perform(true, async (tx) => {
+        const key = createHash('sha256')
+          .update('open-etf:daily-scheduler:v1:' + db.workspace)
+          .digest();
+        const { rows } = await tx.query<{ active: boolean }>(
+          `SELECT EXISTS (
+       SELECT 1 FROM pg_catalog.pg_locks l JOIN pg_catalog.pg_stat_activity a ON a.pid=l.pid
+       WHERE l.locktype='advisory' AND l.granted AND l.objsubid=2 AND a.datname=current_database()
+       AND a.application_name='open-etf-daily-fence' AND l.classid=$1::bigint::oid AND l.objid=$2::bigint::oid
+      ) AS active`,
+          [key.readUInt32BE(0), key.readUInt32BE(4)]
+        );
+        return rows[0].active;
+      }),
+    cancelOnce: (id: string) =>
+      perform(false, async (tx) => {
+        const { rows } = await tx.query<WatchRow>(
+          `UPDATE daily_watch w SET enabled=0
+        WHERE w.id=$1 AND w.config_version LIKE 'once@1:%'
+        AND NOT EXISTS (SELECT 1 FROM daily_occurrence o WHERE o.watch_id=w.id) RETURNING *`,
+          [id]
+        );
+        if (!rows[0]) reject(409, 'GUI_ONCE_ALREADY_CLAIMED');
+        return show(rows[0]);
+      }),
     close() {
       /* Each operation closes its connection. */
     },
@@ -153,6 +207,10 @@ export async function openPostgresDailyWatch(
         if (id !== undefined && data.requestId !== undefined)
           reject(400, 'GUI_DAILY_WATCH_INVALID');
         if (id !== undefined && !old) reject(404, 'NOT_FOUND');
+        if (id && old && onceDay(old)) reject(409, 'GUI_ONCE_IMMUTABLE');
+        if (data.onceOn && (id || !configVersion || guard || !data.enabled))
+          reject(400, 'GUI_ONCE_INVALID');
+        const bindingVersion = watchVersion(configVersion, data.onceOn);
         const preserve = id !== undefined && data.emailEnabled === undefined;
         const mail = preserve ? old.email_enabled : Number(data.emailEnabled === true);
         const recipient = preserve ? old.email_version : mail ? emailVersion : null;
@@ -170,11 +228,20 @@ export async function openPostgresDailyWatch(
             old.enabled !== enabled ||
             old.email_enabled !== mail ||
             old.email_version !== recipient ||
-            old.config_version !== configVersion ||
+            old.config_version !== bindingVersion ||
             old.digest_version !== digest
           )
             reject(409, 'GUI_DAILY_ID_CONFLICT');
           return show(old);
+        }
+        if (data.onceOn) {
+          const at = Date.parse(data.onceOn + 'T' + data.localTime + ':00+08:00');
+          if (
+            !Number.isFinite(at) ||
+            at <= time ||
+            dailySlot(at, data.localTime).date !== data.onceOn
+          )
+            reject(400, 'GUI_ONCE_TIME_INVALID');
         }
         // The native daily writer already holds POSTGRES_SCOPE_LOCK. Check
         // after exact replay detection and before any insert, in the same transaction.
@@ -190,7 +257,7 @@ export async function openPostgresDailyWatch(
           old.question !== data.question ||
           old.local_time !== data.localTime ||
           old.enabled !== enabled ||
-          old.config_version !== configVersion;
+          old.config_version !== bindingVersion;
         const confirmed = preserve
           ? old.email_confirmed_at_ms
           : fullWatchEmail && recipient && mail
@@ -206,7 +273,7 @@ export async function openPostgresDailyWatch(
           changed ? time : old.after_ms,
           mail,
           recipient,
-          configVersion,
+          bindingVersion,
           digest,
           confirmed,
           old ? old.question_revision + Number(old.question !== data.question) : 1
@@ -221,7 +288,50 @@ export async function openPostgresDailyWatch(
         );
         return show(rows[0]);
       }),
-    claim: (configVersion: string | null = null, options: ClaimOptions = {}) =>
+    scheduledGrantStatus: (watchId: string) =>
+      perform(true, async (tx) => {
+        await requireGrantStore(tx);
+        return inspectScheduledGrant(tx, await grantWatch(tx, watchId));
+      }),
+    updateScheduledGrant: (
+      watchId: string,
+      route: GrantRoute,
+      configVersion: string,
+      expected: { watchRevision: string; activeGrantId: string | null },
+      approval: unknown,
+      maxAllowedCalls: number
+    ) =>
+      perform(false, async (tx) => {
+        await requireGrantStore(tx);
+        return replaceScheduledGrant(
+          tx,
+          authority(route, configVersion),
+          await grantWatch(tx, watchId),
+          expected,
+          approval,
+          Number(now()),
+          maxAllowedCalls
+        );
+      }),
+    authorizeScheduledDispatch: (
+      occurrence: Binding & ScheduledGrantOccurrence & { scheduledAt: number; runId: string },
+      route: GrantRoute,
+      configVersion: string
+    ) =>
+      perform(false, async (tx) => {
+        await requireGrantStore(tx);
+        return consumeScheduledGrantDispatch(
+          tx,
+          authority(route, configVersion),
+          await grantWatch(tx, occurrence.watchId),
+          occurrence,
+          Number(now())
+        );
+      }),
+    claim: (
+      configVersion: string | null = null,
+      options: ClaimOptions & { scheduledGrantRoute?: GrantRoute } = {}
+    ) =>
       perform(false, async (tx) => {
         const time = Number(now());
         const { rows } = await tx.query<WatchRow>(
@@ -230,6 +340,7 @@ export async function openPostgresDailyWatch(
            ORDER BY w.local_time,w.position`,
           [dailySlot(time, '00:00').date]
         );
+        const grantStore = rows.length > 0 && (await hasScheduledGrantStore(tx));
         for (const row of rows) {
           const due = dueWatch(row, time, configVersion, options);
           if (!due) continue;
@@ -242,8 +353,23 @@ export async function openPostgresDailyWatch(
             question: row.question
           };
           if (options.allowTrial && !options.allowTrial(trial)) continue;
+          const controlled = grantStore && (await watchOptedIntoScheduledGrants(tx, row.id));
+          const grant =
+            controlled && options.scheduledGrantRoute && configVersion && !options.allowTrial
+              ? await scheduledGrantForClaim(
+                  tx,
+                  authority(options.scheduledGrantRoute, configVersion),
+                  row,
+                  instant,
+                  time
+                )
+              : null;
+          if (controlled && !grant) continue;
           const result = await tx.query(
-            `INSERT INTO daily_occurrence(watch_id,day,instant,question,conversation_id,message_id,status,email_state,email_version,question_revision)
+            grant
+              ? `INSERT INTO daily_occurrence(watch_id,day,instant,question,conversation_id,message_id,status,email_state,email_version,question_revision,scheduled_grant_id,scheduled_grant_ordinal)
+         VALUES($1,$2,$3,$4,$5,$6,'claimed',$7,$8,$9,$10,$11) ON CONFLICT(scope,watch_id,day) DO NOTHING`
+              : `INSERT INTO daily_occurrence(watch_id,day,instant,question,conversation_id,message_id,status,email_state,email_version,question_revision)
          VALUES($1,$2,$3,$4,$5,$6,'claimed',$7,$8,$9) ON CONFLICT(scope,watch_id,day) DO NOTHING`,
             [
               row.id,
@@ -252,22 +378,26 @@ export async function openPostgresDailyWatch(
               row.question,
               conversationId,
               messageId,
-              emailAllowed ? 'pending' : 'off',
+              emailAllowed && !grant ? 'pending' : 'off',
               row.email_version,
-              row.question_revision
+              row.question_revision,
+              ...(grant ? [grant.grantId, grant.ordinal] : [])
             ]
           );
-          if (result.rowCount === 1)
+          if (result.rowCount === 1) {
+            if (grant) await commitScheduledGrantOrdinal(tx, row.id, grant);
             return {
               watchId: row.id,
               date,
               question: row.question,
               revision: row.question_revision,
-              emailPending: Boolean(emailAllowed),
+              emailPending: Boolean(emailAllowed && !grant),
               scheduledAt: new Date(instant).toISOString(),
               conversationId,
-              messageId
+              messageId,
+              ...(grant ? { scheduledGrant: grant } : {})
             };
+          }
         }
         return null;
       }),
@@ -428,9 +558,11 @@ export async function openPostgresDailyWatch(
             (await tx.query('SELECT 1 FROM daily_digest_day WHERE day=$1', [date])).rowCount
           )
             return null;
+          const grantStore = await hasScheduledGrantStore(tx);
           const watches = await tx.query<SlotWatch>(
             `SELECT w.id,w.local_time,w.enabled,w.config_version,w.after_ms,o.status,o.conversation_id,o.message_id,o.run_id
-         FROM daily_watch w LEFT JOIN daily_occurrence o ON o.watch_id=w.id AND o.day=$1 WHERE w.digest_version=$2 ORDER BY w.local_time,w.position`,
+         FROM daily_watch w LEFT JOIN daily_occurrence o ON o.watch_id=w.id AND o.day=$1
+         WHERE w.digest_version=$2 ${grantStore ? 'AND o.scheduled_grant_id IS NULL' : ''} ORDER BY w.local_time,w.position`,
             [date, version]
           );
           const rows = watches.rows.map((x) => digestRow(x, current, dailySlot, profile, autorun));

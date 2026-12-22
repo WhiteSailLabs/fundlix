@@ -11,6 +11,10 @@ import {
 } from './answer-reference.mts';
 import type { DailyContext } from './daily-context.mts';
 import type { DailyOpenAIBinding } from '../gui-host/daily-openai-permit.mts';
+import {
+  validScheduledWatchRun,
+  type ScheduledWatchRunBinding
+} from '../gui-host/daily-scheduled-grant-binding.mts';
 import { dailySlot } from '../gui-host/daily-watch.mts';
 type Approval = {
   ownerData?: 'fundlix-public-sofr@1' | 'fundlix-owner-sources@1';
@@ -20,6 +24,7 @@ type Approval = {
   costApproved?: boolean;
   openAIApproved?: boolean;
   dailyOpenAIPrimary?: DailyOpenAIBinding;
+  scheduledWatchRun?: ScheduledWatchRunBinding;
 };
 // Worker controls travel unchanged to the Research/Session validator.
 type Controls = Record<string, unknown>;
@@ -66,6 +71,7 @@ type MessageInput = OwnerFeatures & {
   geminiPublicSha256?: string;
   dailyResearch?: DailyContext;
   dailyOpenAIApprovalSha256?: string;
+  scheduledWatchRun?: ScheduledWatchRunBinding;
   materialSelectionId?: string;
 };
 type ContinuationRoot = { messageId: string; runId: string; text: string; textHash: string };
@@ -839,6 +845,24 @@ export async function submitConversationMessage({
   )
     fail('CONVERSATION_CHAT_FIRST_HOP_SCOPE');
   const dailyOpenAIPrimary = authorization?.dailyOpenAIPrimary;
+  const scheduledWatchRun = authorization?.scheduledWatchRun;
+  if (
+    scheduledWatchRun !== undefined &&
+    (!validScheduledWatchRun(scheduledWatchRun) ||
+      !daily ||
+      daily.watchId !== scheduledWatchRun.watchId ||
+      daily.date !== scheduledWatchRun.watchDate ||
+      daily.date !== dailySlot(scheduledWatchRun.scheduledAt, '00:00').date ||
+      sourceManifestSha256 !== null ||
+      daily.baseline !== null ||
+      daily.followUps !== undefined ||
+      parent !== null ||
+      review !== null ||
+      continuationOfMessageId !== null ||
+      dailyOpenAIPrimary ||
+      approveGeminiPublic)
+  )
+    fail('CONVERSATION_SCHEDULED_WATCH_SCOPE');
   if (
     dailyBriefHarness !== undefined &&
     (!daily ||
@@ -1005,6 +1029,7 @@ export async function submitConversationMessage({
     ...(chartSkill === undefined ? {} : { chartSkill }),
     ...(daily === undefined ? {} : { dailyResearch: daily }),
     ...(dailyOpenAIPrimary ? { dailyOpenAIApprovalSha256: dailyOpenAIPrimary.approvalSha256 } : {}),
+    ...(scheduledWatchRun ? { scheduledWatchRun: structuredClone(scheduledWatchRun) } : {}),
     ...(continuationOfMessageId === null ? {} : { continuationOfMessageId })
   };
   // Validate a new choice before reserving the message ID. An acknowledged
@@ -1420,6 +1445,8 @@ export async function submitConversationMessage({
     fail('CONVERSATION_CONFIG_CHANGED_BEFORE_ADMISSION');
   if (record.input.dailyOpenAIApprovalSha256 !== authorization?.dailyOpenAIPrimary?.approvalSha256)
     fail('CONVERSATION_DAILY_OPENAI_SCOPE');
+  if (!same(canonical(record.input.scheduledWatchRun), canonical(authorization?.scheduledWatchRun)))
+    fail('CONVERSATION_SCHEDULED_WATCH_SCOPE');
   const task = await submitResearchTask({
     projectDir: loc.projectDir,
     runId: record.runId,
@@ -1782,6 +1809,10 @@ async function checkedTask(loc: Location, record: MessageRecord): Promise<Admitt
     task.definition.question !== record.question ||
     task.definition.authorization?.dailyOpenAIPrimary?.approvalSha256 !==
       record.input.dailyOpenAIApprovalSha256 ||
+    !same(
+      canonical(task.definition.authorization?.scheduledWatchRun),
+      canonical(record.input.scheduledWatchRun)
+    ) ||
     task.definition.ownerMemoryCaptureBinding !== record.input.ownerMemoryCaptureBinding ||
     (task.definition.ownerClarification === OWNER_CLARIFICATION) !==
       (record.input.enableOwnerClarification === true) ||
