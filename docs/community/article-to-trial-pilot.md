@@ -14,7 +14,7 @@ The link map lives in [reading-pilot.mjs](../../docs-site/reading-pilot.mjs). Tr
 
 ## 双周摘要样稿 · Fortnightly check
 
-Use two consecutive 14-day windows with the same UTC boundaries. Capture public repository counts at **all three** boundaries. Use the existing observation process in [#427](https://github.com/hpoenixf/fundlix/issues/427) for independent verification. Do not recruit, infer identities or add tracking. Public starting observation on 2026-12-22 at about 06:06 UTC: **58 stars and 11 forks** in the GitHub repository API (counts, not changes). It supplies one boundary only; there are no two completed windows here. Other missing observations below are not zeroes.
+Use two consecutive 14-day windows with the same UTC boundaries. Capture public repository counts at **all three** boundaries. Use the existing observation process in [#427](https://github.com/hpoenixf/fundlix/issues/427) for independent verification. Do not recruit, infer identities or add tracking. Pre-launch context only: the public GitHub repository API showed **58 stars and 11 forks** on 2026-12-22 at about 06:06 UTC, while the previous site was still live. **This is not T0.** Record T0 only after all four articles and their matching hosted trial links work in both languages; take the next snapshots at T0 + 14 and T0 + 28 days. The windows have not started, and missing observations are not zeroes.
 
 | Metric | Window A [start, midpoint) | Window B [midpoint, end) | Source / interpretation |
 |---|---|---|---|
