@@ -84,9 +84,9 @@ npm run agent -- --case document-compare
 
 **最近三个 GitHub 正式发布**
 
+- **[v2.0.8](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.8) · 早晚报 Worker 日志区分未认领、跳过和失败阶段，在同一 15 分钟窗口内按类型去重。** [范围与验证](docs/handoffs/v2.0.8-release-preflight.md)
 - **[v2.0.7](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.7) · 可选的所有者定时报告，使用合成 SMTP 中继验证早报、晚报分别投递。** [范围与验证](docs/handoffs/v2.0.7-release-preflight.md)
 - **[v2.0.6](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.6) · 拆开 Chat 和 Stream 的循环依赖，并加入静态防回归检查。**
-- **[v2.0.5](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.5) · 派发前检查预发准入和发布钩子。** [范围与验收](docs/handoffs/v2.0.5-release-preflight.md)
 
 上述发布指 GitHub 开源项目；托管预发和正式环境单独升级。
 
