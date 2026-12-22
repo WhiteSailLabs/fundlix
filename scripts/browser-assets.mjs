@@ -37,15 +37,23 @@ browserAssets.set('login', {
   typed: new URL('../src/account-ui/login.mts', import.meta.url),
   legacy: new URL('../src/account-ui/login.mjs', import.meta.url)
 });
+// The GUI uses a flat browser import; the backend imports the same DOM-free source directly.
+browserAssets.set('markdown-citations', {
+  typed: new URL('../src/markdown/markdown-citations.mts', import.meta.url),
+  legacy: new URL('../src/gui/markdown-citations.mjs', import.meta.url)
+});
 const dist = new URL('../dist/', import.meta.url);
 export const browserOutput = new URL('./browser/', dist);
 const vendor = 'vendor/marked-16.4.2.mjs';
-const vendorSource = new URL('../src/gui/' + vendor, import.meta.url);
-// Markdown is also a server dependency (citation identities) and remains in
-// dist/src as native TypeScript with its pinned vendored dependency.
+const vendorSource = new URL('../src/markdown/' + vendor, import.meta.url);
+// Keep the neutral parser, its vendor and the native Markdown helpers that
+// scheduled rendering still imports. Browser-only entrypoints are left out.
 export const browserOnlyTypeSources = new Set(
   [...browserAssets]
-    .filter(([name]) => name !== 'markdown' && name !== 'portfolio-intent')
+    .filter(
+      ([name]) =>
+        name !== 'markdown' && name !== 'markdown-citations' && name !== 'portfolio-intent'
+    )
     .map(([, { typed }]) => fileURLToPath(typed))
 );
 
