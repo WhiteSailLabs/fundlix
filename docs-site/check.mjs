@@ -278,7 +278,13 @@ for (const [home, trial, readme] of [
 ]) {
   const homeHtml = docs.get(home);
   const trialHtml = docs.get(trial);
-  assert.ok(homeHtml.includes(trial + "#proof"));
+  const proofLink = homeHtml.match(/class="proof-link" href="([^"]+)"/)?.[1];
+  assert.ok(proofLink, home + ' hero proof link');
+  assert.equal(
+    new URL(proofLink, base + home).href,
+    base + trial + '#' + trialRoute,
+    home + ' hero links directly to the localized no-setup fund comparison'
+  );
   for (const id of ["proof", "weights", "partial", "receipt"]) {
     assert.ok(trialHtml.includes('id="' + id + '"'));
     assert.ok(trialHtml.includes('class="proof-panel proof-' + id + '"'));
@@ -296,7 +302,7 @@ for (const [home, trial, readme] of [
   const homeCards = homeHtml.match(/id="investing-questions">([\s\S]*?)<\/section>/)?.[1];
   assert.ok(homeCards);
   assert.equal((homeCards.match(/<article class="scene"/g) ?? []).length, 4);
-  assert.ok(homeCards.includes(trial + '#more-browser-examples'));
+  assert.ok(homeCards.includes(trial + '#proof'), home + ' retains the IVV proof entry');
   assert.ok(!homeCards.includes('#' + feeRoute));
   const trialSections = localizedCases.map(([id]) => {
     const html = trialHtml.match(new RegExp('<section class="section" id="' + id + '">([^]*?)</section>'))?.[1];
