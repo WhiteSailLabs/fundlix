@@ -316,6 +316,15 @@ dialog::backdrop{background:#14282480}
 .memory-page-list{list-style:none;margin:.8rem 0;padding:0;display:grid;gap:.65rem}
 .memory-page-list > li,#owner-memory-page [data-memory=editor]{padding:.85rem;border-radius:.75rem;border:1px solid var(--line);background:var(--paper)}
 .memory-page-list .memory-badge{font-size:.83rem;font-weight:650;color:var(--muted);margin:0}
+/* Memory state is shown with words as well as color. A failed read cannot
+   render an authoritative empty state. */
+.memory-status:empty{display:none}
+.memory-overview{font-size:.875rem;font-weight:650;margin:.7rem 0;padding:.55rem .75rem;border-inline-start:3px solid var(--primary);background:var(--accent);color:var(--ink)}
+.memory-empty{padding:1.15rem 1rem;margin-block:1rem;border:1px dashed var(--line);border-radius:.65rem;background:var(--paper)}
+.memory-empty h2{font-size:1.05rem;margin:0}
+.memory-empty p{color:var(--muted);line-height:1.65;font-size:.9rem;margin:.4rem 0 0;max-width:55ch}
+.memory-page-list .memory-badge[data-enabled]{display:inline-block;width:fit-content;padding:.16rem .5rem;border-radius:999px;background:var(--panel);color:var(--muted)}
+.memory-page-list .memory-badge[data-enabled="true"]{background:var(--accent);color:var(--primary)}
 .memory-page-list .memory-copy,#owner-memory-page pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin-block:.4rem .65rem}
 #owner-memory-page [data-memory=editor] h2{font-size:1.1rem;margin:.1rem 0 .45rem}
 #owner-memory-page [data-import=launch]{margin-block-start:.65rem}
