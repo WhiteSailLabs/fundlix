@@ -130,7 +130,11 @@ import {
 } from '../schedule/report-email.mts';
 import { openPostgresDailyWatch } from './daily-postgres.mts';
 import { DAILY_TIME_ZONE, dailySlot } from './daily-watch.mts';
-import { dailyBriefDiagnostics } from './daily-brief-diagnostics.mts';
+import {
+  dailyBriefDiagnostics,
+  dailyBriefSchedulerDiagnostics,
+  type DailySweepPhase
+} from './daily-brief-diagnostics.mts';
 import { createSkillCatalog } from '../skills/catalog.mts';
 import { offerReasoningEffort } from '../providers/chat.mts';
 import { readConversationProgress, readConversationRecovery } from '../conversation/progress.mts';
@@ -1626,11 +1630,17 @@ async function openWorkspace(
       if (digestFlight === work) digestFlight = null;
     }
   }
+  const dailySweepLog = dailyBriefSchedulerDiagnostics(
+    processRole === 'scheduled-worker' ? 'scheduled-worker' : 'combined',
+    dailyClock ?? Date.now
+  );
   async function sweepDaily() {
-    if (!daily || !consumesDaily || !dailyAutorun || dailyFlight || hostSignal.signal.aborted)
-      return;
+    if (!daily || !consumesDaily || !dailyAutorun || hostSignal.signal.aborted) return;
+    if (dailyFlight) return dailySweepLog.skipped('sweep-active');
+    let phase: DailySweepPhase = 'lease';
     const work = (async () => {
-      if (!(await holdsDailyFence())) return;
+      if (!(await holdsDailyFence())) return dailySweepLog.skipped('fence-unavailable');
+      phase = 'pending-runs';
       for (const previous of isolatedDailyOpenAITrial ? [] : await daily.pending()) {
         let runId = previous.runId;
         try {
@@ -1654,18 +1664,24 @@ async function openWorkspace(
           /* Missing or unreadable original evidence remains held/unknown. */
         }
       }
+      phase = 'pending-mail';
       await sweepDailyEmail();
-      if (
-        used() ||
-        hostSignal.signal.aborted ||
-        !isDeepStrictEqual((await inspectResearchProject({ projectDir })).config, expectedConfig) ||
-        used() ||
-        hostSignal.signal.aborted
-      )
-        return;
-      if (!(await holdsDailyFence()) || used() || hostSignal.signal.aborted) return;
+      phase = 'configuration';
+      if (used()) return dailySweepLog.skipped('worker-capacity');
+      if (hostSignal.signal.aborted) return;
+      if (!isDeepStrictEqual((await inspectResearchProject({ projectDir })).config, expectedConfig))
+        return dailySweepLog.skipped('configuration-changed');
+      if (used()) return dailySweepLog.skipped('worker-capacity');
+      if (hostSignal.signal.aborted) return;
+      phase = 'lease';
+      if (!(await holdsDailyFence())) return dailySweepLog.skipped('fence-unavailable');
+      if (used()) return dailySweepLog.skipped('worker-capacity');
+      if (hostSignal.signal.aborted) return;
+      phase = 'trial-approval';
       const trial = isolatedDailyOpenAITrial ? await readDailyOpenAIApproval(projectDir) : null;
-      if (isolatedDailyOpenAITrial && (!trial || !dailyConfigVersion)) return;
+      if (isolatedDailyOpenAITrial && (!trial || !dailyConfigVersion))
+        return dailySweepLog.skipped('trial-approval-unavailable');
+      phase = 'claim';
       const trialNow = Date.now;
       // A PostgreSQL claim yields. Hold the same capacity as the former
       // synchronous claim until its stable conversation identity is known.
@@ -1695,8 +1711,10 @@ async function openWorkspace(
         });
       } finally {
         submitting.delete(claimKey);
+        if (occurrence === null) dailySweepLog.noClaim();
       }
       if (!occurrence) return;
+      phase = 'after-claim';
       const { conversationId, messageId, question } = occurrence;
       const slot = dailyBriefLabel(question);
       const configuredModel = trial?.model ?? expectedConfig.gateway.model;
@@ -1709,7 +1727,7 @@ async function openWorkspace(
         processRole === 'scheduled-worker' ? 'scheduled-worker' : 'combined',
         containsKey ? undefined : configuredModel
       );
-      diagnostic?.claimed();
+      diagnostic?.claimed(occurrence.scheduledAt);
       const settleUnknown = async (runId?: string) => {
         await daily.settlement(occurrence, 'unknown', runId);
         diagnostic?.generation('unknown', 'unknown');
@@ -1880,6 +1898,9 @@ async function openWorkspace(
     dailyFlight = work;
     try {
       await work;
+    } catch (error) {
+      dailySweepLog.failed(phase);
+      throw error;
     } finally {
       if (dailyFlight === work) dailyFlight = null;
     }
