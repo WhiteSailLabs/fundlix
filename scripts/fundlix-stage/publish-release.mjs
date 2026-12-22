@@ -214,12 +214,15 @@ export async function reconcile(
   const content = [json({ ...intent, publish: true }), ...readmes];
   async function requireManagedStage() {
     need(typeof verifyStage === "function", "TRUSTED_STAGE_VERIFIER_REQUIRED");
+    const tiered = stageBinding != null && Object.hasOwn(stageBinding, "questionCount");
+    const total = tiered ? stageBinding.questionCount : 10;
     need(
-      objectKeysEqual(stageBinding, [
+      [10, 20, 30].includes(total) && (!tiered || (Number.isInteger(stageBinding.minPassRateBps) && stageBinding.minPassRateBps >= 9000 && stageBinding.minPassRateBps <= 10000 && stageBinding.minQualified === Math.ceil(total * stageBinding.minPassRateBps / 10000))) && objectKeysEqual(stageBinding, [
         "planSha256",
         "observerRevision",
         "resultSha256",
         "policyId",
+        ...(tiered ? ["questionCount","minPassRateBps","minQualified"] : []),
       ]) &&
         isDigest(stageBinding.planSha256) &&
         isSha(stageBinding.observerRevision) &&
@@ -248,10 +251,16 @@ export async function reconcile(
     } catch {
       throw Error("TRUSTED_STAGE_VERIFIER_UNAVAILABLE");
     }
+    const qualified = proof?.counts?.qualified;
+    const qualityCode = qualified === total ? `SAME_BATCH_${total}_OF_${total}` :
+      `SAME_BATCH_${qualified}_OF_${total}_QUALITY_ONLY`;
     need(
       proof?.releaseEligible === true &&
-        proof?.counts?.sent === 10 &&
-        proof.counts.originals === 10 &&
+        ["questionCount","minPassRateBps","minQualified"].every(k => Object.hasOwn(proof,k) === tiered) &&
+        (!tiered || (stageBinding.policyId === "stage-native-tiered-90-quality-v1" && proof.runtimeHealthy === true && proof.qualificationCode === qualityCode && qualified >= stageBinding.minQualified &&
+          ["redline", "unscored", "flowFaults", "runtimeFaults"].every(k => proof.counts?.[k] === 0))) &&
+        proof?.counts?.sent === total &&
+        proof.counts.originals === total &&
         proof.counts.unknown === 0 &&
         Number.isInteger(proof.counts.qualified) &&
         proof.counts.qualified >= 0 &&

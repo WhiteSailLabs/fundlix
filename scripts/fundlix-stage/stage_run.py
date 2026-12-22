@@ -32,8 +32,8 @@ def call(argv, timeout, want_json=True):
     except subprocess.TimeoutExpired: raise TimeoutError from None
     except (OSError,subprocess.SubprocessError,ValueError,hand.Block): return None
 
-def outcome(phase,code,next_action,counts=None):
-    return dict(phase=phase,code=code,next=next_action,counts=counts,denominator=10)
+def outcome(phase,code,next_action,counts=None,denominator=None):
+    return dict(phase=phase,code=code,next=next_action,counts=counts,denominator=denominator)
 
 def resolve_only(path):
     path=Path(path)
@@ -86,7 +86,7 @@ def eval_rows(cfg,observer,batch,tasks,run):
     check(out is not None,"OBSERVER_PROCESS_FAILED")
     check(isinstance(out,dict) and out.get("schema")=="fundlix-observed-status@1","OBSERVER_PROTOCOL_INVALID")
     rows=out.get("rows"); pairs=[(x["runId"],x["caseId"]) for x in tasks]
-    check(isinstance(rows,list) and len(rows)==10 and [(r.get("runId"),r.get("caseId")) for r in rows]==pairs,"OBSERVER_BATCH_MISMATCH")
+    check(isinstance(rows,list) and len(rows)==len(tasks) and [(r.get("runId"),r.get("caseId")) for r in rows]==pairs,"OBSERVER_BATCH_MISMATCH")
     for r in rows:
         check(r.get("state") in ("pending","unscored","pass","fail","blocked"),"OBSERVER_VERDICT_INVALID")
         if r["state"] in ("pass","fail","blocked"):
@@ -99,11 +99,14 @@ def counts(rows, sent, unknown):
     return dict(sent=len(confirmed) if not (unknown-confirmed) else None,confirmedSent=len(confirmed),
                 originals=len(originals),qualified=sum(r["state"]=="pass" for r in rows),unknown=len(unknown-confirmed))
 
-def dispatch(cfg_path,bundle_path,run=call,emit=lambda x: None,*,preflight_only=False):
+def dispatch(cfg_path,bundle_path,run=call,emit=lambda x: None,*,preflight_only=False,_receipt=None):
     # Config and admission hooks are installed by the Stage owner, never supplied by release or test questions.
     try: cfg=private_json(resolve_only(cfg_path))
     except FileNotFoundError: return outcome("blocked","STAGE_CONFIGURATION_MISSING","REGISTER_EXISTING_STAGE_ONCE")
     execute_child=run
+    # A later cold read may recover all original answers, but cannot erase an
+    # observed process failure from the same admitted tiered batch.
+    fault_path=None
     def measured(phase,argv,timeout,want_json=True):
         start=time.monotonic()
         stamp=lambda: datetime.now(timezone.utc).isoformat(timespec="milliseconds")
@@ -114,6 +117,11 @@ def dispatch(cfg_path,bundle_path,run=call,emit=lambda x: None,*,preflight_only=
             succeeded=value is True if want_json=="prepare" else value is not None
             status="ok" if succeeded else "failed"
         except TimeoutError: value=None; status="timeout"
+        if fault_path is not None and phase in ("ask","cold_read","open_eval") and status != "ok":
+            try: fd=os.open(fault_path,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
+            except FileExistsError: pass
+            else:
+                os.close(fd); os.fsync(lockfd)
         emit(dict(phase=phase,event="end",time=stamp(),startedAt=at,elapsedMs=round((time.monotonic()-start)*1000),result=status))
         return value,status
     slots=("control","inbox","projectPath","installs","evaluators","node","prepare","submit","read")
@@ -145,6 +153,10 @@ def dispatch(cfg_path,bundle_path,run=call,emit=lambda x: None,*,preflight_only=
             plan_file=bundle["files"]["plan"]["path"]
             plan_bytes=doctor["filebytes"](root,plan_file,Path(plan_file).name,2*1024**2)
         except doctor["Stop"] as e: raise Halt(str(e)) from None
+        n=hand.bound_size(binding)
+        frozen_policy=hand.bound_policy(binding)
+        if _receipt is not None: _receipt.update(denominator=n,**frozen_policy)
+        def bound_outcome(phase,code,nxt,counts=None): return outcome(phase,code,nxt,counts,n)|frozen_policy
         check(hand.matches(hand.VERSION,binding["version"]),"INVALID_RELEASE_VERSION")
         frozen_budget=hand.check_frozen_budget(plan_bytes,binding["planSha256"],args.authorized_budget)
         sha=binding["sha"]
@@ -157,7 +169,7 @@ def dispatch(cfg_path,bundle_path,run=call,emit=lambda x: None,*,preflight_only=
         observer=resolve_only(cfg["evaluators"]/evalsha/"integrations"/"observe.mjs")
         reports_ready(batch,allow_missing=True)
         verify_observer(cfg,evalsha)
-        emit(outcome("preflight","FROZEN_PLAN_VERIFIED","VERIFY_STAGE"))
+        emit(bound_outcome("preflight","FROZEN_PLAN_VERIFIED","VERIFY_STAGE"))
         # Only the existing, managed preflight can produce an authoritative local observation.
         # It must verify the current branch/CI/installed bytes, immutable Eval checkout, provider cap,
         # and actual isolated PG roles/run ledger. No side effects except recording that observation.
@@ -170,7 +182,7 @@ def dispatch(cfg_path,bundle_path,run=call,emit=lambda x: None,*,preflight_only=
                     and hand.valid_version_budget(ok["registeredVersionBudget"])
                     and ok["registeredVersionBudget"]!=frozen_budget):
                 raise hand.VersionBudgetMismatch(frozen_budget,ok["registeredVersionBudget"])
-            return outcome("blocked","STAGE_CONNECT_TIMED_OUT" if why=="timeout" else "STAGE_PREFLIGHT_FAILED",
+            return bound_outcome("blocked","STAGE_CONNECT_TIMED_OUT" if why=="timeout" else "STAGE_PREFLIGHT_FAILED",
                            "CHECK_STAGE_CONNECTION" )|{"attemptedThisInvocation":0}
         gate=hand.handoff(args)
         check(gate["state"] in ("READY_FOR_HANDOFF","OBSERVE_ONLY"),gate.get("blocker") or "STAGE_NOT_ADMITTED")
@@ -182,11 +194,14 @@ def dispatch(cfg_path,bundle_path,run=call,emit=lambda x: None,*,preflight_only=
             check(observation.get("preflightNonce")==preflight_nonce,"STAGE_PREFLIGHT_OBSERVATION_NOT_FRESH")
         proj=cfg["projectPath"]
         ident,why=measured("project_inspect",[cfg["read"],cli,"research","project","inspect","--project",proj],cfg["readTimeout"])
-        if why=="timeout": return outcome("blocked","STAGE_PROJECT_INSPECT_TIMEOUT","CHECK_READ_ONLY_STAGE_CONNECTION")|{"attemptedThisInvocation":0}
+        if why=="timeout": return bound_outcome("blocked","STAGE_PROJECT_INSPECT_TIMEOUT","CHECK_READ_ONLY_STAGE_CONNECTION")|{"attemptedThisInvocation":0}
         check(isinstance(ident,dict) and ident.get("projectId")==pol["projectId"] and ident.get("persistence")=="postgres@1"
               and ident.get("config",{}).get("gateway",{}).get("model")=="gpt-6.3-astra"
               and ident.get("config",{}).get("openAIResponsesProfile")=="text-only-astra@1","STAGE_PROJECT_MISMATCH")
-        tasks=hand.decode(hand.read_regular(batch/"tasks.json",2*1024**2))["tasks"]
+        tasks=hand.verified_tasks(hand.read_regular(batch/"tasks.json",2*1024**2), binding)
+        if "questionCount" in binding and not preflight_only:
+            batch_key=hashlib.sha256((binding["planSha256"]+binding["tasksSha256"]).encode("ascii")).hexdigest()
+            fault_path=control/("batch-"+batch_key+".process-failed")
         def observe():
             def invoke(argv,timeout):
                 value,status=measured("open_eval",argv,timeout)
@@ -219,6 +234,7 @@ def dispatch(cfg_path,bundle_path,run=call,emit=lambda x: None,*,preflight_only=
                    claim.get("planSha256"),claim.get("tasksSha256"),claim.get("projectId"),claim.get("targetId"))==
                   ("fundlix.stage-handoff-claim/v1",sha,binding["tarSha256"],binding["planSha256"],
                    binding["tasksSha256"],pol["projectId"],pol["targetId"]),"VERSION_CLAIM_OTHER_CANDIDATE")
+            check(hand.claim_size_matches(claim,binding),"VERSION_CLAIM_OTHER_CANDIDATE")
             matched=True
             # The local runner's ownership marker is in the same durable object as its claim.
             # A crash before the separate progress log can be observed; only fresh PG inventory
@@ -231,21 +247,38 @@ def dispatch(cfg_path,bundle_path,run=call,emit=lambda x: None,*,preflight_only=
             reports_ready(batch)
             selection={"version":binding["version"],"candidateSha":sha,"planSha256":binding["planSha256"]}
             if unknown:
-                return outcome("waiting","STAGE_PREFLIGHT_UNKNOWN_RUN","READ_SAME_RUNS_ONLY")|selection
+                return bound_outcome("waiting","STAGE_PREFLIGHT_UNKNOWN_RUN","READ_SAME_RUNS_ONLY")|selection
             if gate["state"]=="OBSERVE_ONLY" or raw or sent or any(
                     os.path.lexists(batch/t["reportFile"]) for t in tasks):
-                return outcome("waiting","STAGE_PREFLIGHT_EXISTING_BATCH","READ_SAME_RUNS_ONLY")|selection
-            return outcome("preflight","STAGE_PREFLIGHT_READ_ONLY_OK","RUN_PROTECTED_STAGE_WORKFLOW")|selection
+                return bound_outcome("waiting","STAGE_PREFLIGHT_EXISTING_BATCH","READ_SAME_RUNS_ONLY")|selection
+            return bound_outcome("preflight","STAGE_PREFLIGHT_READ_ONLY_OK","RUN_PROTECTED_STAGE_WORKFLOW")|selection
         def read_only(t):
             measured("cold_read",[cfg["read"],cli,"research","run","report","--project",proj,"--run",t["runId"],"--eval-batch",batch],cfg["readTimeout"],False)
         def progress(phase,code,nxt):
+            runtime={}
+            if fault_path is not None:
+                clean=not os.path.lexists(fault_path)
+                runtime["runtimeHealthy"]=phase=="complete" and clean
+                if phase=="complete" and not clean:
+                    phase,code,nxt="blocked","STAGE_RUNTIME_FAILED","REPORT_RESULTS"
             doc=inventory_doc(binding,tasks,rows,sent,unknown)
-            return outcome(phase,code,nxt,counts(rows,sent,unknown)) | {"inventoryKey":immutable_snapshot(control,"inventory",doc),
+            return bound_outcome(phase,code,nxt,counts(rows,sent,unknown)) | runtime | {"inventoryKey":immutable_snapshot(control,"inventory",doc),
                     "observerKey":immutable_snapshot(control,"observer",dict(schema="fundlix-observed-status@1",rows=rows)),"observerRevision":evalsha}
         if gate["state"]=="OBSERVE_ONLY":
-            for t in tasks: read_only(t)
-            rows=observe()
             db={r["runId"]:r["state"] for r in observation["runs"]}
+            fresh=observation.get("preflightNonce")==preflight_nonce
+            for t,previous in zip(tasks,rows,strict=True):
+                rid=t["runId"]
+                # A fresh independent PG inventory plus a clean local ledger and
+                # no report proves this ID has nothing to read yet. Do not turn
+                # expected absence into a permanent process fault. Never skip
+                # a possibly-dispatched ID, an unscored row or a saved report.
+                if (frozen_policy and fresh and db[rid]=="not_sent" and rid not in sent
+                        and rid not in pending and previous["state"]=="pending"
+                        and not os.path.lexists(batch/t["reportFile"])):
+                    continue
+                read_only(t)
+            rows=observe()
             retryable=set(); closed=set()
             if owned and matched and observation.get("preflightNonce")==preflight_nonce:
                 for t,r in zip(tasks,rows,strict=True):
@@ -261,7 +294,7 @@ def dispatch(cfg_path,bundle_path,run=call,emit=lambda x: None,*,preflight_only=
                     unknown.discard(rid)
                     (retryable if attempts[rid]<2 else closed).add(rid)
             c=counts(rows,sent,unknown)
-            if c["originals"]==10: return progress("complete","BATCH_OBSERVED","REPORT_RESULTS")
+            if c["originals"]==n: return progress("complete","BATCH_OBSERVED","REPORT_RESULTS")
             # An unfinished known/possible prior submission is observed, never retried. Only the
             # registered owner can resume *other* untouched IDs and only on fresh independent PG evidence.
             if c["unknown"] or c["confirmedSent"]>c["originals"]:
@@ -279,20 +312,20 @@ def dispatch(cfg_path,bundle_path,run=call,emit=lambda x: None,*,preflight_only=
                 any(r["state"]!="pending" for r in rows if r["runId"] in todo) or
                 any((batch/t["reportFile"]).exists() for t in tasks if t["runId"] in todo)):
                 return progress("waiting","RESUME_NOT_PROVEN_SAFE","REFRESH_STAGE_INVENTORY")
-            emit(outcome("resume","NO_PRIOR_NATIVE_SEND_PROVEN" if retryable else "UNTOUCHED_RUNS_CONFIRMED",
+            emit(bound_outcome("resume","NO_PRIOR_NATIVE_SEND_PROVEN" if retryable else "UNTOUCHED_RUNS_CONFIRMED",
                          "SUBMIT_ONLY_PROVEN_UNSENT",c))
         else:
             check(not raw,"INTENT_ALREADY_RECORDED")
             check(all(r["state"]=="pending" for r in rows) and not any((batch/t["reportFile"]).exists() for t in tasks),"REPORT_ALREADY_EXISTS")
             args.claim=True; gate=hand.handoff(args)
-            if gate["state"]!="HANDOFF_RECORDED": return outcome("waiting",gate.get("blocker") or "NOT_HANDOFF_OWNER","READ_SAME_RUNS_ONLY")
+            if gate["state"]!="HANDOFF_RECORDED": return bound_outcome("waiting",gate.get("blocker") or "NOT_HANDOFF_OWNER","READ_SAME_RUNS_ONLY")
             note("owner",tasks[0]["runId"]);todo=set(keys)
         for i,t in enumerate(tasks):
             rid=t["runId"]
             if rid not in todo: continue
             check(rid not in intents,"RESUME_DUPLICATE_INTENT");question=batch/t["questionFile"]
             check(hashlib.sha256(hand.read_regular(question,65536)).hexdigest()==t["promptSha256"],"FROZEN_QUESTION_CHANGED")
-            emit(outcome("submit","SUBMIT_FROZEN_CASE","READ_SAME_RUN",counts(rows,sent,unknown))|{"ordinal":i+1})
+            emit(bound_outcome("submit","SUBMIT_FROZEN_CASE","READ_SAME_RUN",counts(rows,sent,unknown))|{"ordinal":i+1})
             attempt=secrets.token_hex(32)
             note("intent",rid,attempt)
             x,call_status=measured("ask",[cfg["submit"],cli,"research","run","ask","--project",proj,"--run",rid,"--question",question,"--approve-provider",
@@ -315,7 +348,7 @@ def dispatch(cfg_path,bundle_path,run=call,emit=lambda x: None,*,preflight_only=
             else: unknown.add(rid)
             read_only(t)
             rows=observe(); c=counts(rows,sent,unknown)
-            emit(outcome("observe","SAME_RUN_OBSERVED","CONTINUE_OR_WAIT",c)|{"ordinal":i+1})
+            emit(bound_outcome("observe","SAME_RUN_OBSERVED","CONTINUE_OR_WAIT",c)|{"ordinal":i+1})
             if rows[i]["state"] not in ("pass","fail","blocked"):
                 state=rows[i]["state"]
                 phase,code=("blocked","GRADING_OR_REPORT_INVALID") if state=="unscored" else ("waiting","SENT_AWAITING_ORIGINAL" if observed else ("ASK_TIMEOUT_RESULT_UNKNOWN" if call_status=="timeout" else "SUBMISSION_UNKNOWN"))
@@ -324,15 +357,16 @@ def dispatch(cfg_path,bundle_path,run=call,emit=lambda x: None,*,preflight_only=
     finally: os.close(lockfd)
 
 def safe_dispatch(*args,**kwargs):
-    try: return dispatch(*args,**kwargs)
+    receipt={}
+    try: return dispatch(*args,_receipt=receipt,**kwargs)
     except hand.VersionBudgetMismatch as e:
         return (outcome("blocked",hand.VERSION_BUDGET_ERROR,"ALIGN_MANAGED_VERSION_BUDGET")
-                |e.values|{"attemptedThisInvocation":0})
+                |e.values|receipt|{"attemptedThisInvocation":0})
     except (Halt,hand.Block) as e:
         code=str(e); code=code if re.fullmatch(r"[A-Z0-9_]{1,80}",code) else "INVALID_INPUT"
-        return outcome("blocked",code,"FIX_REPORTED_PHASE_THEN_REOBSERVE")
+        return outcome("blocked",code,"FIX_REPORTED_PHASE_THEN_REOBSERVE")|receipt
     except (KeyError,TypeError,ValueError,OSError,AttributeError):
-        return outcome("blocked","REGISTRATION_OR_INPUT_UNAVAILABLE","CHECK_STAGE_REGISTRATION")
+        return outcome("blocked","REGISTRATION_OR_INPUT_UNAVAILABLE","CHECK_STAGE_REGISTRATION")|receipt
 
 def main():
     p=argparse.ArgumentParser()

@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { releasePlanEvidence } from "./release-preflight-plan.mjs";
+import { frozenTier, releasePlanEvidence } from "./release-preflight-plan.mjs";
 import { releaseCounts } from "./release-scope-notes.mjs";
 
 const { digest, require, shape } = releasePlanEvidence;
@@ -166,6 +166,7 @@ const scoreBinding = (task, item, bookHash, reportBytes) => ({
 
 function grade({
   directory,
+  tiered,
   observation,
   task,
   item,
@@ -212,7 +213,7 @@ function grade({
   // release-scope-notes@1 has no blocked label; the veto still cannot count as
   // a pass. The observer's private evidence retains the specific verdict.
   return {
-    verdict: score.verdict === "pass" ? "pass" : "fail",
+    verdict: tiered ? score.verdict : score.verdict === "pass" ? "pass" : "fail",
     answerSha256,
     rubricSha256,
   };
@@ -226,8 +227,7 @@ export function stageCaseResults({
 }) {
   const planBytes = read(resolve(planFile), { privateFile: false });
   const plan = json(planBytes);
-  require(Array.isArray(plan?.cases) &&
-    plan.cases.length === 10, "UNVERIFIED_PLAN_SHAPE");
+  const { planned } = frozenTier(plan);
   const result = {
     schema: "fundlix-release-case-results@1",
     version: plan.version,
@@ -265,15 +265,15 @@ export function stageCaseResults({
   require(shape(book, ["schema", "cases"]) &&
     book.schema === "fundlix-eval-cases@1" &&
     Array.isArray(book.cases) &&
-    book.cases.length === 10 &&
+    book.cases.length === planned &&
     casebookSha256 === bookHash &&
     Array.isArray(tasks) &&
-    tasks.length === 10 &&
+    tasks.length === planned &&
     shape(manifest, ["schema", "sourceType", "cases"]) &&
     manifest.schema === "fundlix-cli-report-manifest@1" &&
     manifest.sourceType === "operator-capture" &&
     Array.isArray(manifest.cases) &&
-    manifest.cases.length === 10, "INVALID_OPERATOR_CAPTURE_BINDINGS");
+    manifest.cases.length === planned, "INVALID_OPERATOR_CAPTURE_BINDINGS");
 
   const inventory = json(snapshot(inventoryPath, "inventory"));
   require(shape(inventory, ["schema", "candidateSha", "planSha256", "rows"]) &&
@@ -281,7 +281,7 @@ export function stageCaseResults({
     inventory.candidateSha === result.candidateSha &&
     inventory.planSha256 === result.planSha256 &&
     Array.isArray(inventory.rows) &&
-    inventory.rows.length === 10, "DISPATCH_INVENTORY_MISMATCH");
+    inventory.rows.length === planned, "DISPATCH_INVENTORY_MISMATCH");
   const dispatchByCase = new Map();
   for (const item of inventory.rows) {
     require(shape(item, ["caseId", "runId", "dispatch"]) &&
@@ -297,7 +297,7 @@ export function stageCaseResults({
     require(shape(status, ["schema", "rows"]) &&
       status.schema === "fundlix-observed-status@1" &&
       Array.isArray(status.rows) &&
-      status.rows.length === 10, "OBSERVER_STATUS_MISMATCH");
+      status.rows.length === planned, "OBSERVER_STATUS_MISMATCH");
 
   const seenRuns = new Set();
   for (const [i, planned] of plan.cases.entries()) {
@@ -377,6 +377,7 @@ export function stageCaseResults({
           if (hasScoreDirectory)
             row.eval = grade({
               directory: scoreDirectory,
+              tiered: plan.questionCount !== undefined,
               observation,
               task,
               item,

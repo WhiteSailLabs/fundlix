@@ -14,8 +14,19 @@ import {
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { buildPlan, releasePlanEvidence } from '../scripts/release-preflight-plan.mjs';
+import {
+  buildPlan,
+  frozenTier,
+  resolvePolicy,
+  resolveCaseGroups,
+  verifyFrozenPlanBytes,
+  coverageHistory,
+  prepareNative,
+  releasePlanEvidence,
+  verifyPlan
+} from '../scripts/release-preflight-plan.mjs';
 import { verifyInstalledCandidate } from '../scripts/release-preflight-rehearse.mjs';
+import { fixtureSelection } from './fixtures/frozen-tier-selection.mjs';
 
 const sourceFolder = resolve('test-output');
 const script = resolve('scripts/release-preflight-plan.mjs');
@@ -199,7 +210,7 @@ function fixture(t, topology = 'direct') {
     }
   }
   const changes = newIds.map((caseId, i) => {
-    const path = 'changed-' + (i + 1) + '.md';
+    const path = topology === 'tiny-docs' ? 'small-change.md' : 'changed-' + (i + 1) + '.md';
     put(path, 'Public change ' + (i + 1) + '\n');
     return {
       caseId,
@@ -1145,4 +1156,273 @@ test('rehearsal never executes an altered observer dependency', { skip: !canRehe
   assert.match(r.stderr, /EVAL_OBSERVER_SOURCE_MISMATCH/);
   assert.equal(r.stdout, '');
   assert.deepEqual(readdirSync(f.scratch), []);
+});
+
+test('one pinned default group policy is exposed without authorizing a run', () => {
+  for (const [n, expected] of [
+    [10, { fixed: 3, seeded: 3, change: 4 }],
+    [20, { fixed: 5, seeded: 5, change: 10 }],
+    [30, { fixed: 6, seeded: 6, change: 18 }]
+  ]) {
+    assert.deepEqual(resolveCaseGroups(n), expected);
+    const result = spawnSync(process.execPath, [script, 'resolve-case-groups', String(n)], {
+      encoding: 'utf8'
+    });
+    assertStatus(result, 0);
+    assert.deepEqual(JSON.parse(result.stdout), expected);
+  }
+  assert.throws(() => resolveCaseGroups(15), /UNSUPPORTED_QUESTION_COUNT/);
+  for (const invalid of ['15', '020', '20.0', '+20'])
+    assertStatus(spawnSync(process.execPath, [script, 'resolve-case-groups', invalid]), 1);
+});
+
+test('modern consumers validate the actual frozen group division and do not infer default proportions', () => {
+  const cases = Array.from({ length: 20 }, (_, i) => ({
+    caseId: 'group-fixture-' + i,
+    group: i < 4 ? 'fixed' : i < 9 ? 'seeded' : 'change'
+  }));
+  const plan = {
+    schema: 'fundlix-release-preflight-plan@3',
+    questionCount: 20,
+    minPassRateBps: 9000,
+    minQualified: 18,
+    caseGroups: { fixed: 4, seeded: 5, change: 11 },
+    cases,
+    ...fixtureSelection(cases)
+  };
+  assert.deepEqual(frozenTier(plan), {
+    planned: 20,
+    fixed: 4,
+    seeded: 5,
+    change: 11,
+    minQualified: 18
+  });
+  const bytes = Buffer.from(JSON.stringify(plan, null, 2) + '\n');
+  assert.match(verifyFrozenPlanBytes(plan, bytes), /^[a-f0-9]{64}$/);
+  for (const bad of [
+    { ...plan, schema: 'fundlix-release-preflight-plan@2' },
+    { ...plan, questionCount: '20' },
+    { ...plan, questionCount: 10, minQualified: 9 },
+    { ...plan, schema: 'unknown' },
+    { ...plan, caseGroups: { fixed: 5, seeded: 5, change: 10 } },
+    { ...plan, caseGroups: { fixed: true, seeded: 8, change: 11 } },
+    { ...plan, caseGroups: { fixed: 0, seeded: 9, change: 11 } },
+    { ...plan, caseGroups: { fixed: 4, seeded: 5, change: 11, other: 0 } },
+    { ...plan, cases: [...cases.slice(0, -1), cases[0]] }
+  ])
+    assert.throws(() => frozenTier(bad), /UNVERIFIED_PLAN_SHAPE/);
+  const wrongStrata = structuredClone(plan);
+  wrongStrata.selection.strata[1].count++;
+  assert.throws(() => frozenTier(wrongStrata), /FROZEN_STRATA_MISMATCH/);
+  const wrongSelection = structuredClone(plan);
+  wrongSelection.selection.strata[0].selected[0] = cases[0].caseId;
+  assert.throws(() => frozenTier(wrongSelection), /FROZEN_STRATA_MISMATCH/);
+  const wrongDigest = structuredClone(plan);
+  wrongDigest.eval.selectionSha256 = 'f'.repeat(64);
+  assert.throws(() => frozenTier(wrongDigest), /FROZEN_SELECTION_DIGEST_MISMATCH/);
+  assert.throws(() => verifyFrozenPlanBytes(wrongDigest, bytes), /FROZEN_PLAN_MISMATCH/);
+  assert.deepEqual(
+    frozenTier({ schema: 'fundlix-release-preflight-plan@2', cases: cases.slice(0, 10) }),
+    { planned: 10, fixed: 3, seeded: 3, change: 4, minQualified: 9 }
+  );
+});
+
+for (const [n, distribution] of [
+  [10, [3, 3, 4]],
+  [20, [5, 5, 10]],
+  [30, [6, 6, 18]]
+]) {
+  test(
+    `tier ${n}: real pinned selector, native projection, immutable scope`,
+    { skip: !exactEval },
+    async (t) => {
+      const f = fixture(t, n === 10 ? 'tiny-docs' : 'direct');
+      const stock = JSON.parse(
+        readFileSync(join(exactEval, 'examples/native/v1.4-cli-cases-v2.json'))
+      );
+      const keys = [...fixed, 'career-buffer', 'allocation-drift', 'corrected-source'].slice(
+        0,
+        distribution[0]
+      );
+      const extra = ['bank-extra-a', 'bank-extra-b', 'bank-extra-c', 'bank-extra-d'];
+      const newCase = (id) => ({
+        id,
+        version: '1',
+        prompt: 'Offline integration test ' + id,
+        rubric: simpleRubric
+      });
+      const changes = Array.from({ length: distribution[2] }, (_, i) => ({
+        ...f.request.changes[i % 4],
+        caseId: 'version-change-' + i,
+        assertion: 'Observable fixture behavior ' + i
+      }));
+      const request = {
+        ...f.request,
+        schema: 'fundlix-release-preflight-request@3',
+        ...(n === 20 ? {} : { questionCount: n }),
+        ...(n === 10 ? { releaseRisk: 'low' } : {}),
+        changes,
+        poolCaseIds: [...stock.cases.map((c) => c.id).filter((id) => !keys.includes(id)), ...extra]
+      };
+      const book = {
+        ...stock,
+        cases: [...stock.cases, ...extra.map(newCase), ...changes.map((c) => newCase(c.caseId))]
+      };
+      const input = { repo: f.repo, evalRoot: exactEval, casebookBytes: toBytes(book), request };
+      const plan = await buildPlan(input);
+      assert.equal(plan.schema, 'fundlix-release-preflight-plan@3');
+      assert.equal(plan.questionCount, n);
+      assert.equal(plan.minPassRateBps, 9000);
+      assert.equal(plan.minQualified, Math.ceil(n * 0.9));
+      assert.deepEqual(Object.values(plan.caseGroups), distribution);
+      const strict = await buildPlan({ ...input, request: { ...request, minPassRateBps: 9501 } });
+      assert.equal(strict.minQualified, Math.ceil((n * 9501) / 10000));
+      for (const bad of [8999, 10001, 9500.1, '9000', null])
+        await assert.rejects(
+          buildPlan({ ...input, request: { ...request, minPassRateBps: bad } }),
+          /INVALID_MIN_PASS_RATE_BPS/
+        );
+      await assert.rejects(
+        buildPlan({ ...input, request: { ...request, minQualified: 1 } }),
+        /INVALID_PLAN_REQUEST/
+      );
+      if (n === 10)
+        await assert.rejects(
+          buildPlan({ ...input, request: { ...request, releaseRisk: 'normal' } }),
+          /TINY_SCOPE_REQUIRED/
+        );
+      assert.deepEqual(
+        ['fixed', 'seeded', 'change'].map((s) => plan.cases.filter((r) => r.group === s).length),
+        distribution
+      );
+      assert.equal(plan.changeCoverage.length, 4);
+      assert.equal(new Set(plan.changeCoverage.flatMap((c) => c.caseIds)).size, distribution[2]);
+      const bytes = Buffer.from(JSON.stringify(plan, null, 2) + '\n');
+      await verifyPlan(input, bytes);
+      await assert.rejects(
+        verifyPlan(input, toBytes({ ...plan, questionCount: n === 20 ? 10 : 20 })),
+        /FROZEN_PLAN_MISMATCH/
+      );
+      await assert.rejects(
+        buildPlan({ ...input, request: { ...request, questionCount: 15 } }),
+        /UNSUPPORTED_QUESTION_COUNT/
+      );
+      await assert.rejects(
+        buildPlan({ ...input, request: { ...request, changes: changes.slice(1) } }),
+        /INVALID_CHANGE_CASES/
+      );
+      const dup = structuredClone(book);
+      dup.cases.at(-1).prompt = dup.cases.at(-2).prompt;
+      await assert.rejects(
+        buildPlan({ ...input, casebookBytes: toBytes(dup) }),
+        /DUPLICATE_SELECTED_PROMPT/
+      );
+      const batch = join(f.repo, 'tier-batch');
+      await prepareNative(plan, input.casebookBytes, exactEval, batch, 'tier');
+      const tasks = JSON.parse(readFileSync(join(batch, 'tasks.json'))).tasks;
+      assert.equal(new Set(tasks.map((x) => x.runId)).size, n);
+      assert.equal(tasks.length, n);
+      assert.ok(tasks.every((t) => !Object.hasOwn(t, 'rubric')));
+      if (n === 20) {
+        mkdirSync(join(f.repo, 'src'));
+        mkdirSync(join(f.repo, 'test'));
+        f.put('src/demo.mjs', 'export const demo = 1;');
+        const added = f.commit('New runtime behavior (#321)');
+        const inspect = (sha, coverageEvidence) =>
+          buildPlan({
+            ...input,
+            request: {
+              ...request,
+              candidateSha: sha,
+              ...(coverageEvidence ? { coverageEvidence } : {})
+            }
+          });
+        await assert.rejects(inspect(added), /SHIPPED_CHANGE_WITHOUT_CASE_OR_TEST/);
+        f.put('test/demo.test.mjs', 'import assert from "node:assert"; assert.ok(true);');
+        const withTest = f.commit('Deterministic evidence (#322)');
+        const reviewed = await inspect(withTest, [
+          { commit: added, path: 'src/demo.mjs', testPath: 'test/demo.test.mjs' }
+        ]);
+        assert.deepEqual(reviewed.changeCoverage.find((r) => r.pr === 321)?.testPaths, [
+          'test/demo.test.mjs'
+        ]);
+        f.put('src/authentication.mjs', 'export const auth = true;');
+        f.put('test/demo.test.mjs', 'import assert from "node:assert"; assert.equal(1,1);');
+        const risk = f.commit('Auth behavior and test (#323)');
+        await assert.rejects(
+          inspect(risk, [{ commit: added, path: 'src/demo.mjs', testPath: 'test/demo.test.mjs' }]),
+          /HIGH_RISK_REQUIRES_THIRTY/
+        );
+      }
+    }
+  );
+}
+
+test('one source-risk policy: low is explicit, authz and migrations require thirty everywhere', (t) => {
+  const f = fixture(t, 'tiny-docs');
+  const pick = (sha, risk = 'low') => resolvePolicy(f.repo, f.request.previousTag, sha, risk);
+  const low = pick(f.request.candidateSha);
+  assert.deepEqual(low, {
+    policyVersion: 'fundlix-release-risk@1',
+    minimumQuestionCount: 10,
+    questionCount: 10
+  });
+  assert.equal(pick(f.request.candidateSha, 'normal').questionCount, 20);
+  assert.equal(pick(f.request.candidateSha, 'high').questionCount, 30);
+  const mkdir = (p) => mkdirSync(join(f.repo, p), { recursive: true });
+  mkdir('packages/cli');
+  f.put('packages/cli/version.mjs', "export const version = '1.4.2';\n");
+  const introduced = f.commit('introduction is not a pure version bump');
+  assert.equal(pick(introduced).questionCount, 20);
+  f.git('switch', '--detach', f.request.candidateSha);
+  f.put('small-change.md', 'many lines\n'.repeat(81));
+  assert.equal(pick(f.commit('large prose diff')).questionCount, 20);
+  for (const path of ['packages/tools/authz/roles.mts', 'deploy/migrations/update.sql']) {
+    f.git('switch', '--detach', f.request.candidateSha);
+    mkdir(path.slice(0, path.lastIndexOf('/')));
+    f.put(path, '# synthetic fixture');
+    const sha = f.commit(path);
+    assert.equal(pick(sha).questionCount, 30);
+    assert.equal(pick(sha, 'normal').questionCount, 30);
+  }
+});
+
+test('exact release rollup includes shipped PR SHA, excludes future main PR, rejects residual', (t) => {
+  const f = fixture(t);
+  const review = f.request.candidateSha;
+  f.git('switch', '-qc', 'release/1.4.2');
+  f.put('package.json', '{"version":"1.4.2"}\n');
+  const prep = f.commit('Set candidate version');
+  f.git('switch', '-q', 'main');
+  mkdirSync(join(f.repo, 'src'));
+  mkdirSync(join(f.repo, 'scripts'));
+  f.put('src/sample.mjs', 'export const n=1;\n');
+  f.put('scripts/test_sample.py', 'def test_sample(): assert True\n');
+  const original = f.commit('Synthetic shipped change (#70)');
+  f.git('switch', '-q', 'release/1.4.2');
+  f.git('merge', '--no-ff', '-qm', 'Roll up reviewed main', original);
+  const roll = f.git('rev-parse', 'HEAD');
+  f.git('switch', '-q', 'main');
+  f.put('src/sample.mjs', 'export const n=2;\n');
+  const future = f.commit('Not yet rolled up (#71)');
+  const history = coverageHistory(f.repo, [roll, prep], '1.4.2', '1.4.1');
+  assert.deepEqual(history, [original, prep]);
+  for (const excluded of [f.prior, review, future, roll]) assert.ok(!history.includes(excluded));
+  f.git('switch', '-q', 'release/1.4.2');
+  f.put('src/sample.mjs', 'export const n=999;\n');
+  f.git('add', 'src/sample.mjs');
+  const tampered = f.git(
+    'commit-tree',
+    f.git('write-tree'),
+    '-p',
+    prep,
+    '-p',
+    original,
+    '-m',
+    'Unreviewed rollup'
+  );
+  assert.throws(
+    () => coverageHistory(f.repo, [tampered, prep], '1.4.2', '1.4.1'),
+    /RELEASE_ROLLUP_UNREVIEWED_RESIDUAL/
+  );
 });
