@@ -11,6 +11,7 @@ import * as image from '../dist/browser/answer-image.mjs';
 import * as imageType from '../src/gui/answer-image.mts';
 import * as markdown from '../dist/browser/markdown.mjs';
 import * as markdownType from '../src/gui/markdown.mts';
+import { markdownCitationRefs as neutralRefs } from '../src/markdown/markdown-citations.mts';
 import {
   assertBrowserAssetCurrent,
   browserOnlyTypeSources,
@@ -128,7 +129,12 @@ test('Workspace serves exact built GUI and financial chart bytes over their norm
     '/api/owner-timeline'
   ])
     assert.equal((await fetch(workspace.origin + path)).status, 404, path);
-  for (const file of ['gui.mjs', 'financial-chart-view.mjs', 'vendor/marked-16.4.2.mjs']) {
+  for (const file of [
+    'gui.mjs',
+    'financial-chart-view.mjs',
+    'markdown-citations.mjs',
+    'vendor/marked-16.4.2.mjs'
+  ]) {
     const response = await fetch(workspace.origin + '/' + file);
     assert.equal(response.status, 200);
     assert.match(response.headers.get('content-type'), /javascript/);
@@ -161,6 +167,7 @@ test('server and browser use the same pinned GFM citation identity projection', 
   ]);
   assert.deepEqual(Object.keys(markdown), Object.keys(markdownType));
   assert.equal(markdownType.renderMarkdown.length, markdown.renderMarkdown.length);
+  assert.equal(markdownType.markdownCitationRefs, neutralRefs);
   const paragraph = 'WEB:' + '1'.repeat(64) + ':10';
   const input = '没有提供上期简报。合成公告。[[' + paragraph + ']][[TOOL:internal]]';
   assert.equal(markdown.dailyBriefMarkdown(input), '合成公告。[[' + paragraph + ']]');
@@ -179,6 +186,21 @@ test('server and browser use the same pinned GFM citation identity projection', 
     ']]' +
     String.fromCharCode(96);
   assert.deepEqual([...markdown.markdownCitationRefs(markdownInput)], [paragraph, cell]);
+  const mixed =
+    markdownInput +
+    '\n\nagain [[' +
+    paragraph +
+    ']] and [[WEB:nope:1]]\n\n' +
+    '[link](https://example.invalid/[[' +
+    code +
+    ']])\n\n' +
+    '```' +
+    '\n[[' +
+    code +
+    ']]\n' +
+    '```';
+  assert.deepEqual([...neutralRefs(mixed)], [paragraph, cell]);
+  assert.deepEqual([...markdown.markdownCitationRefs(mixed)], [paragraph, cell]);
   assert.deepEqual(
     markdown.markdownCitationRefs(markdownInput),
     markdownType.markdownCitationRefs(markdownInput)
