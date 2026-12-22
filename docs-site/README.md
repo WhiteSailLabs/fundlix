@@ -97,3 +97,9 @@ HTTPS site loads GA4 only with consent. Declining keeps all content available.
 The footer privacy control reopens the choice. Test changes with
 `node --test docs-site/analytics.test.mjs`. Leave automatic history, outbound,
 form and search tracking disabled. Page views do not establish installations.
+
+## Optional browser measurement (candidate, not production)
+
+For a scoped desktop-Chrome rendering check, run `python3 docs-site/viewport-evidence.py ./viewport-evidence` from the repository root with a local Chrome/Chromium and matching ChromeDriver on PATH (optional `CHROME_BIN` and `CHROMEDRIVER` overrides). Nothing is installed automatically. The optional **product-site viewport evidence** Action uses the browser preinstalled on a public Ubuntu runner; manually choose the reviewed ref to repeat it. It does not run on release, publish or deploy events. Do not commit the output folder.
+
+The only content this check serves is `docs-site/public/`. It captures both languages of Product, Suite and Try at 360, 390 and 1280 CSS pixels, follows the free example and language selector with the keyboard, and never opens the visitor’s local workspace link. The artifact contains PNGs and a JSON receipt with the commit, file digests, browser versions, geometry and possible repeated headings or links for review. These are candidate screenshots with desktop Chrome at emulated sizes, not first-time reader feedback, physical Android/iOS tests or a live deployment receipt.
