@@ -147,11 +147,12 @@ export function ecosystem(lang, inner, link) {
   ];
   return `<section class="open-tools" id="ecosystem">
     <div class="eyebrow">${t('开源生态','Open source')}</div><h2>${t('为开发者准备的独立工具','Independent tools for builders')}</h2>
+    <p>${t('先在浏览器试，不用装包。想在自己的项目里用？按任务选一个就行，不必全装。','Try the browser example without installing anything. For your own project, pick the package for the job; you don’t need all four.')}</p>
     <div class="tool-grid">${tools.map(([target,name,slug,role,detail,action,preview]) =>
       `<a class="project" href="${inner(target)}"><span class="tool-label">${role}</span>
       <strong>${name}</strong><span class="sample sample-${slug}">${preview}</span>
-      <span>${detail}</span><span class="go">${action} →</span></a>`).join('')}
-    </div><div class="extras">${t('想在本地运行 Agent？','Running the agent locally?')}
+      <span>${detail}</span><code>@fundlix/${slug}</code><span class="go">${action} →</span></a>`).join('')}
+    </div><div class="extras">${t('想在本地用 Agent 跑一份研究报告？','Want the agent to produce a research report locally?')} <code>@fundlix/cli</code>
     ${link(inner(1)+'#capabilities', t('了解工作台与命令行','Explore the workspace and CLI')+' →')}</div></section>`;
 }
 

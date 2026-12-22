@@ -14,6 +14,44 @@ function resume(dir, runId = '') {
   assert.equal(p.status, 0, p.stderr);
   return JSON.parse(p.stdout);
 }
+function expectQuestion({ outcome, models }, stage, stopPhase) {
+  // Report only failure classification and presence, never session identifiers or text.
+  const status = ['awaiting-response', 'completed', 'failed'].includes(outcome?.status)
+    ? outcome.status
+    : 'unexpected';
+  const code =
+    typeof outcome?.code === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(outcome.code)
+      ? outcome.code
+      : 'none';
+  const hasRunId = typeof outcome?.runId === 'string' && outcome.runId.length > 0;
+  const hasQuestionId = typeof outcome?.questionId === 'string' && outcome.questionId.length > 0;
+  const attempts = Number.isSafeInteger(models) && models >= 0 ? models : 'unknown';
+  const diagnostic = `${stage} before ${stopPhase}: status=${status} code=${code} modelAttempts=${attempts} hasRunId=${hasRunId} hasQuestionId=${hasQuestionId}`;
+  assert.equal(status, 'awaiting-response', diagnostic);
+  assert.ok(hasRunId && hasQuestionId, diagnostic);
+  return outcome;
+}
+
+test('clarification failure reports the stage and code without echoing the outcome', () => {
+  const outcome = {
+    status: 'failed',
+    code: 'MODEL_OUTCOME_UNKNOWN',
+    runId: 'do-not-echo-run-id',
+    answer: 'do-not-echo-answer'
+  };
+  assert.throws(
+    () => expectQuestion({ outcome, models: 0 }, 'second question', 'model-reserved'),
+    (error) => {
+      assert.match(
+        error.message,
+        /second question before model-reserved: status=failed code=MODEL_OUTCOME_UNKNOWN modelAttempts=0 hasRunId=true hasQuestionId=false/
+      );
+      assert.doesNotMatch(error.message, /do-not-echo/);
+      return true;
+    }
+  );
+});
+
 async function killAt(dir, runId, phase) {
   return new Promise((resolve, reject) => {
     const child = fork(fixture, [dir, runId, phase], { silent: true });
@@ -43,7 +81,7 @@ for (const phase of ['result-committed', 'result-consumed', 'model-reserved'])
     const dir = await mkdtemp(resolve('test-output/interaction-kill-'));
     let store;
     try {
-      let out = resume(dir).outcome;
+      let out = expectQuestion(resume(dir), 'initial question', phase);
       store = await openSession({ directory: dir });
       store.receiveResponse({
         runId: out.runId,
@@ -53,8 +91,7 @@ for (const phase of ['result-committed', 'result-consumed', 'model-reserved'])
       });
       store.close();
       store = null;
-      out = resume(dir, out.runId).outcome;
-      assert.equal(out.status, 'awaiting-response');
+      out = expectQuestion(resume(dir, out.runId), 'second question', phase);
       store = await openSession({ directory: dir });
       store.receiveResponse({
         runId: out.runId,

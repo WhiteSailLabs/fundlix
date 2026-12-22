@@ -74,7 +74,7 @@ Without Docker, [prepare PostgreSQL](docs/local-gui.md#start), then run `npm run
 <a id="module-map"></a>
 ## What is here, and how far does it go?
 
-**Reviewed version: v2.0.7** · [Modules, source & evidence](docs/module-status.md) · [Interactive map](https://hpoenixf.com/fundlix-article/en/open-etf-agent#module-map) · [Full matrix](docs/assets/module-map.svg) · [Six-layer article](https://github.com/hpoenixf/fundlix-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md) · [Version evidence](docs/verification/README.md)
+**Reviewed version: v2.1.0** · [Modules, source & evidence](docs/module-status.md) · [Interactive map](https://hpoenixf.com/fundlix-article/en/open-etf-agent#module-map) · [Full matrix](docs/assets/module-map.svg) · [Six-layer article](https://github.com/hpoenixf/fundlix-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md) · [Version evidence](docs/verification/README.md)
 
 These six layers map the public implementation, not a completion percentage.
 <!-- module-map:end -->
@@ -85,9 +85,9 @@ These six layers map the public implementation, not a completion percentage.
 
 **Three recent GitHub releases**
 
+- **[v2.0.8](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.8) · Bounded Worker logs distinguish unclaimed sweeps, skips and failure stages, with 15-minute deduplication.** [Scope and verification](docs/handoffs/v2.0.8-release-preflight.md)
 - **[v2.0.7](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.7) · Opt-in scheduled Owner reports verify separate morning and evening delivery through a synthetic SMTP relay.** [Scope and verification](docs/handoffs/v2.0.7-release-preflight.md)
 - **[v2.0.6](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.6) · Break the Chat–Stream dependency cycle and add a static regression check.**
-- **[v2.0.5](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.5) · Check Stage admission and release hooks before starting work.** [Scope and verification](docs/handoffs/v2.0.5-release-preflight.md)
 
 GitHub releases cover the open-source project; hosted environments roll out separately.
 
