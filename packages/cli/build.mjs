@@ -63,7 +63,14 @@ for (const file of [
   mkdirSync(dirname(join(out, file)), { recursive: true });
   copyFileSync(file, join(out, file));
 }
-copyFileSync('packages/cli/README.md', join(out, 'README.md'));
+const guide = readFileSync('packages/cli/README.md', 'utf8');
+const versionLine = /^cli_version=.* # @pack-version$/gm;
+if ([...guide.matchAll(versionLine)].length !== 1)
+  throw Error('Expected one CLI guide version line');
+writeFileSync(
+  join(out, 'README.md'),
+  guide.replace(versionLine, () => `cli_version="${version}"`)
+);
 const { engines, dependencies, optionalDependencies, license } = manifest;
 writeFileSync(
   join(out, 'package.json'),
