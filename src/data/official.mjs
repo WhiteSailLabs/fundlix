@@ -15,6 +15,8 @@ export async function officialProvider(config) {
   } catch {
     throw new Error('OFFICIAL_SDK_UNAVAILABLE');
   }
+  // A loadable but incompatible optional package must not advertise a usable source.
+  if (typeof readFund !== 'function') throw new Error('OFFICIAL_SDK_INCOMPATIBLE');
   const { query, observations } = config;
   const sample = observations.find(
     (row) =>
