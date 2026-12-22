@@ -1,13 +1,7 @@
 // @ts-check
-import {
-  validateWindQuery,
-  verifyWindResult,
-  prepareOwnerWind,
-  openOwnerWind
-} from '../gui-host/owner-wind.mts';
-
+import { validateWindQuery, verifyWindResult } from '../adapters/wind/daily-close-contract.mts';
 // One explicitly selected instrument and one upstream request per configured window.
-/** @param {unknown} input @param {Pick<Awaited<ReturnType<typeof openOwnerWind>>['extensions'][number],'execute'>} tool */
+/** @param {unknown} input @param {Pick<Awaited<ReturnType<typeof import('../adapters/wind/owner-host.mts').openOwnerWind>>['extensions'][number],'execute'>} tool */
 export function windProvider(input, tool) {
   validateWindQuery(input);
   const query = Object.freeze({ ...input });
@@ -59,6 +53,8 @@ export function windProvider(input, tool) {
 }
 /** @param {{query: unknown}} config */
 export async function openWindConnection(config) {
+  // Only the explicitly enabled connection needs a credential-holding operator host.
+  const { openOwnerWind, prepareOwnerWind } = await import('../adapters/wind/owner-host.mts');
   const host = await openOwnerWind({ settings: prepareOwnerWind(true) });
   return { provider: windProvider(config.query, host.extensions[0]), close: host.close };
 }
