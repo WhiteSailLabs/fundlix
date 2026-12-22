@@ -1,8 +1,8 @@
 import { LEGACY_CLOSE_TOOL } from '../../data/tools.mts';
 import { fetchWindFundDailyClose } from './wind-fund.mjs';
 import {
-  datePattern,
-  fundCode,
+  windDatePattern,
+  windCodePattern,
   validateWindQuery as validate,
   verifyWindResult as verifyResult
 } from './daily-close-contract.mts';
@@ -46,9 +46,9 @@ export async function openOwnerWind({
     parameters: {
       type: 'object',
       properties: {
-        windCode: { type: 'string', pattern: fundCode.source },
-        beginDate: { type: 'string', pattern: datePattern.source },
-        endDate: { type: 'string', pattern: datePattern.source }
+        windCode: { type: 'string', pattern: windCodePattern },
+        beginDate: { type: 'string', pattern: windDatePattern },
+        endDate: { type: 'string', pattern: windDatePattern }
       },
       required: ['windCode', 'beginDate', 'endDate'],
       additionalProperties: false

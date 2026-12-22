@@ -6,8 +6,11 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 const exact = (value: unknown, keys: string): value is Record<string, unknown> =>
   isRecord(value) && Object.keys(value).sort().join(',') === keys;
-export const fundCode = /^[0-9]{6}\.(SH|SZ)$/;
-export const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+const fundCode = /^[0-9]{6}\.(SH|SZ)$/;
+const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+// Expose schema strings only. Validation retains its own private RegExp instances.
+export const windCodePattern = fundCode.source;
+export const windDatePattern = datePattern.source;
 
 function timestamp(value: unknown) {
   if (typeof value !== 'string' || !datePattern.test(value)) fail('GUI_WIND_INVALID_QUERY');
