@@ -39,6 +39,18 @@ Fundlix owns the source. The existing canonical host checks out a reviewed Fundl
 
 The public file list in check.mjs includes local-address.js, the small copy helper loaded only on Try. If scripts or clipboard access are unavailable, readers can still copy the read-only address. Never link to or probe a visitor’s loopback address. Keep both languages in the host allowlist and verify them on the canonical domain after deployment. Update the host pin only after the Fundlix source is reviewed and merged. The Suite demo runs locally from the published package.
 
+### Reproduce the report on the product page
+
+The CSI 300 fund quotation is a dated public disclosure, separate from the offline Orion example. The latter starts with repository-owned synthetic PDFs: FY2024 Revenue is in millions of USD; FY2025 is in billions. No model conversation or live market data is represented. To reproduce the displayed calculation, start with a supported Node version and installed locked dependencies. Specify a new output directory outside the tracked files, then run from the repository root:
+
+```sh
+node scripts/financial-report-demo.mjs "$NEW_DEMO_DIR"
+node --import ./scripts/financial-report-offline-guard.mjs src/financial-report-cli.mjs verify --bundle "$NEW_DEMO_DIR/report"
+node docs-site/report-example.mjs "$NEW_DEMO_DIR/report" | diff - docs-site/report-example.json
+```
+
+The generator emits only the selected comparison, its operands, PDF source references and digests. Do not publish whole workspaces or raw logs. The comparison trace is a calculation record, not a recorded stream of model events.
+
 The generated bilingual `/fundlix/llms.txt` is a Markdown-formatted plain-text directory for people and agents. It shares its page routes, examples and reading links with the HTML site. Keep both localized `overview.txt` files. After the normal host pin/allowlist update, verify that the public response is `text/plain` and contains the Fundlix heading, both language sections and their canonical links (not an HTML error page). Run `node docs-site/check-published-index.mjs` from the deployed revision to check the exact decoded UTF-8 text, media type and HTTP status. This is an optional read-only post-deploy check, not a release gate. The directory alone does not demonstrate search indexing or AI citations.
 
 ## Interactive sections

@@ -1,3 +1,4 @@
+import { reportReceipt } from './report-example.mjs';
 import { proof } from './proof.mjs';
 import { titleBreak, welcome, scenarios, ecosystem, directory, experiment, casebook } from './showcase.mjs';
 import assert from 'node:assert/strict';
@@ -428,6 +429,46 @@ function suiteExamples(s) {
   }));
 }
 
+function productReadback(lang, inner) {
+  const zh = lang === 'zh';
+  const t = (en, cn) => zh ? cn : en;
+  const fee = csi300Fees;
+  const r = reportReceipt();
+  const hero = '<div class="intro"><div class="shell"><div class="eyebrow">' +
+    text(t('A report you can check', '看一眼就能核对的报告')) + '</div><h1>' +
+    text(t('What does this CSI 300 fund charge to manage your money?', '这只沪深300基金，每年收多少管理费？')) + '</h1>' +
+    para(t('The Huatai-PineBridge CSI 300 ETF filing dated ' + fee.date + ' lists an annual management fee of ' + fee.management + '. This is one fee, not the fund’s total cost.',
+      '华泰柏瑞沪深300ETF 在 ' + fee.date + ' 的披露中列出的年管理费率是 ' + fee.management + '。这只是一项费用，不是基金的全部成本。')) +
+    '<div class="actions">' + link('#fee-source', t('Show me the source row', '核对原文哪一行'), 'button primary') +
+    link(inner(2) + '#fund-vs-benchmark', t('Why did my fund lag its index?', '为什么我的基金跑输指数？'), 'button') +
+    '</div></div></div>';
+  const filing = section(t('What the filing actually says', '原文件写了什么'),
+    para(t('Huatai-PineBridge CSI 300 ETF (' + fee.ticker + '), product summary dated ' + fee.date + ', PDF page ' + fee.page + '. The Chinese row labels below are from the filing.',
+      fee.name + '（' + fee.ticker + '），' + fee.date + '《基金产品资料概要更新》第 ' + fee.page + ' 页。')) +
+    trialTable(t('Fund operating fees · two selected lines', '基金运作相关费用 · 只摘两行'),
+      [t('Expense in filing', '费用项目'), t('Annual rate', '年费率')],
+      [[t('管理费 · Management fee', '管理费'), fee.management], [t('托管费 · Custody fee', '托管费'), fee.custody]]) +
+    para(t('Other costs are not listed here. This is a dated disclosure, not a live price or a model run.', '原文件还有其他费用。这里展示带日期的披露，不是实时报价，也不是一次模型运行。')) +
+    '<p>' + link(fee.source, t('Read page 3 of the original SSE filing ↗', '打开上交所原始 PDF 第 3 页 ↗')) + '</p>', 'fee-source');
+  const rows = r.rows.map((row,i) => '<li>' + link(guide('fixtures/financial-report/' + row.disclosureId + '.pdf') + '#page=' + row.page,
+    'FY' + (2024+i) + ' · Revenue · ' + t('original PDF, p. 1', '原始 PDF，第 1 页')) + '</li>').join('');
+  const calc = section(t('Can I check the arithmetic of a report?', '想核对一次报告的计算？'),
+    para(t('A separate exercise, using invented financial statements: Orion reports USD 1,000 million in 2024, then USD 1.2 billion in 2025. In the same units, that is 1,000 → 1,200 million, up 20%.',
+      '另一个合成案例：虚构公司 Orion 的营收，2024 年是 10 亿美元，2025 年是 12 亿美元。两份原表分别用百万和十亿美元，统一单位后，(1200 − 1000) ÷ 1000 = 20%。')) +
+    '<ul>' + rows + '</ul><details id="report-receipt"><summary>' +
+    text(t('Open the calculation and file receipt', '展开本次计算与文件清单摘录')) + '</summary>' +
+    para(t('One offline run over synthetic PDFs. The receipt pairs the two data rows with this calculation. It is not a model conversation and is unrelated to the ETF filing above.',
+      '这是同一次离线运行留下的计算记录，两个原始数据行对应下方同一个计算。它不属于上面的基金披露，也不是模型对话。')) +
+    '<dl><dt>' + text(t('Calculation', '计算项')) + '</dt><dd>' + text(r.calculationId) + '</dd><dt>' + text(t('Report digest', '报告摘要')) +
+    '</dt><dd><code class="filing-digest">' + text(r.reportSha256) + '</code></dd><dt>' + text(t('Manifest digest', '清单摘要')) +
+    '</dt><dd><code class="filing-digest">' + text(r.manifestSha256) + '</code></dd></dl><p>' +
+    link(guide('docs-site/report-example.json'), t('Inspect the same-run source and calculation IDs ↗', '查看同次运行的来源和计算编号 ↗')) +
+    ' · ' + link(guide(zh ? 'docs/financial-report.md' : 'docs/financial-report.en.md'), t('Reproduce the report', '复现这份合成报告')) +
+    '</p></details><p>' + link(guide('docs/assets/fundlix-report-readback.gif'), t('Optional: open the workbench animation ↗', '可选：另开工作台演示动画 ↗')) +
+    '</p><p>' + link(inner(2) + '#retirement-two-years', t('Explore a retirement-budget example →', '再试一道退休资金题 →')) + '</p>', 'synthetic-report');
+  return [hero, filing + calc];
+}
+
 function pageContent(lang, i) {
   const c = copy[lang];
   const isZh = lang === 'zh';
@@ -472,12 +513,10 @@ function pageContent(lang, i) {
       setup
     ];
     const label = isZh ? '看官方步骤' : 'See the official guide';
+    const [hero, readback] = productReadback(lang, inner);
     return [
-      intro(c, i),
-      '<div class="actions product-demo">' +
-        link(inner(2) + '#ivv-disclosure', isZh ? '跟随引用看原表 →' : 'Trace a fee to its source →', 'button primary') +
-        link(repository + '/blob/main/docs/assets/fundlix-report-readback.gif',
-          isZh ? '播放工作台报告演示 ↗' : 'Watch the report walkthrough ↗', 'button') + '</div>' +
+      hero,
+      readback +
       section(
         c.currentTitle,
         cols(

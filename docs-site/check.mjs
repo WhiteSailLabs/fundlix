@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { copy, navOrder, slugs } from './content.mjs';
 import { checkedIvvDisclosure, ivvEvidenceId, ivvRoute } from './ivv-disclosure.mjs';
-import { cases, examples, feeRoute, samplePathMetrics, trialRoute } from './trial-cases.mjs';
+import { cases, csi300Fees, examples, feeRoute, samplePathMetrics, trialRoute } from './trial-cases.mjs';
 
 const root = fileURLToPath(new URL('public/', import.meta.url));
 const build = fileURLToPath(new URL('build.mjs', import.meta.url));
@@ -211,6 +211,16 @@ for (const prefix of ['', zh]) {
   const suitePage = prefix + 'suite/';
   const evalHtml = docs.get(evalPage);
   const productHtml = docs.get(productPage);
+  const firstProductAction = productHtml.match(/<main[^>]*>[\s\S]*?class="actions"><a href="([^"]+)"/)?.[1];
+  assert.equal(firstProductAction, '#fee-source', productPage + ' starts with an in-page fee source');
+  for (const id of ['fee-source', 'synthetic-report', 'report-receipt']) assert.ok(productHtml.includes('id="' + id + '"'));
+  assert.doesNotMatch(productHtml, /<img[^>]+fundlix-report-readback\.gif/);
+  assert.ok(!productHtml.includes('#ivv-disclosure'), productPage + ' does not send first-time readers to IVV');
+  assert.ok(hasLink(productHtml, productPage, csi300Fees.source));
+  for (const id of ['fund-vs-benchmark', 'retirement-two-years']) {
+    assert.ok(hasLink(productHtml, productPage, base + prefix + 'try/#' + id));
+    assert.ok(docs.get(prefix + 'try/').includes('id="' + id + '"'));
+  }
   const suiteHtml = docs.get(suitePage);
   for (const fragment of ['npm install --save-exact @fundlix/eval@0.5.0', 'npx fundlix-eval pilot demo', 'npx fundlix-eval batch demo demo-cli-batch', 'href="https://www.npmjs.com/package/@fundlix/eval"'])
     assert.ok(evalHtml.includes(fragment), evalPage + ' missing ' + fragment);
