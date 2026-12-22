@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { validateRuntimeCheckpoint } from '../src/composition/runtime.mts';
+import { validateRuntimeCheckpoint as validateSavedCheckpoint } from '../src/runtime/checkpoint.mts';
+
+test('cold readback and the public runtime export use the same checkpoint validator', () => {
+  assert.strictEqual(validateSavedCheckpoint, validateRuntimeCheckpoint);
+});
 
 const question = 'Synthetic checkpoint journal test';
 const definition = { question, limits: { maxRounds: 4, maxTools: 3 }, config: {} };
