@@ -266,7 +266,8 @@ jobs:
           if (isolatedRelease) {
             // Stage assesses this exact first parent. The only change allowed
             // in the owner-approved publication merge is the intent and the two
-            // generated release-list blocks.
+            // release-list sections. They may have any row count or order. The
+            // protected Publisher validates each release tag and link.
             must(branch === 'release/' + version && candidateSha === before,
               'Release branch or tested candidate does not match this merge');
             const candidate = await api('commits/' + candidateSha);
