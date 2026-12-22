@@ -62,9 +62,10 @@ class StageHandoff(unittest.TestCase):
         path.write_bytes(js(self.policy))
         path.chmod(0o600)
 
-    def fixture_bundle(self, candidate=CANDIDATE, max_per_case=1, max_per_version=200):
+    def fixture_bundle(self, candidate=CANDIDATE, max_per_case=1, max_per_version=200, question_count=None):
         cases, tasks, manifest, book, strata = [], [], [], [], []
-        for group, count in (("fixed", 3), ("seeded", 3), ("change", 4)):
+        counts={None:(3,3,4),10:(3,3,4),20:(5,5,10),30:(6,6,18)}[question_count]
+        for group, count in zip(("fixed", "seeded", "change"), counts, strict=True):
             ids = []
             for i in range(count):
                 cid = f"{group}-{i}"
@@ -96,6 +97,8 @@ class StageHandoff(unittest.TestCase):
             "profile": {"model": "gpt-6.3-astra", "maxRequestsPerCase": max_per_case,
                         "maxRequestsPerVersion": max_per_version},
         }
+        if question_count is not None:
+            plan.update(schema="fundlix-release-preflight-plan@3",questionCount=question_count)
         tar = b"SYNTHETIC PACKAGE. NEVER EXECUTE."
         zbytes = io.BytesIO()
         with ZipFile(zbytes, "w") as archive:
@@ -144,6 +147,36 @@ class StageHandoff(unittest.TestCase):
                          plan_sha256=sha(js(plan)), project=PROJECT, control_dir=self.control,
                          evidence_dir=self.root, bundle=self.bundle_path, doctor=DOCTOR)
         self.sign()
+
+    def test_tier_is_bound_at_doctor_and_claim(self):
+        for n in (10, 20, 30):
+            with self.subTest(question_count=n):
+                self.fixture_bundle(question_count=n)
+                doctor = subject.trusted_doctor(DOCTOR)
+                report = doctor["check"](self.bundle, self.root, self.policy["observationKeySha256"])
+                self.assertEqual((report["binding"]["questionCount"],report["denominator"]), (n,n))
+                self.assertEqual(self.cmd()["state"],"HANDOFF_RECORDED")
+                claim=self.control/"v2.0.0.claim.json"
+                self.assertEqual(json.loads(claim.read_bytes())["questionCount"],n)
+                claim.unlink()  # independent synthetic scenario
+
+    def test_explicit_count_tampering_rejected_before_claim(self):
+        self.fixture_bundle(question_count=20)
+        path=self.root/"plan.json"; correct=json.loads(path.read_bytes())
+        def reject(mutations,code):
+            altered={**correct,**mutations}; raw=js(altered); path.write_bytes(raw)
+            self.bundle["files"]["plan"]["sha256"]=sha(raw); self.bundle.pop("stage",None)
+            self.write_bundle()
+            self.assertEqual(self.cmd()["blocker"],code)
+            self.assertFalse((self.control/"v2.0.0.claim.json").exists())
+        for invalid in (True,20.0,None,"20",12):
+            reject({"questionCount":invalid},"INVALID_FROZEN_QUESTION_COUNT")
+        reject({"schema":"fundlix-release-preflight-plan@2"},"LEGACY_PLAN_COUNT_OVERRIDE")
+        reject({"questionCount":10},"FROZEN_BATCH_SIZE_MISMATCH")
+        reject({"cases":correct["cases"][:-1]},"FROZEN_BATCH_SIZE_MISMATCH")
+        bad=[dict(x) for x in correct["cases"]];bad[-1]["group"]="fixed"
+        reject({"cases":bad},"TIER_COMPOSITION_MISMATCH")
+        reject({"profile":{**correct["profile"],"maxRequestsPerVersion":201}},"STAGE_BUDGET_NOT_BOUND")
 
     def write_bundle(self):
         self.bundle_path.write_bytes(js(self.bundle))

@@ -58,7 +58,7 @@ def binding_for(cfg,bundle_p):
     bundle=H.decode(blob(bundle_p)); doctor=H.trusted_doctor(HERE/"release_doctor.py")
     binding=doctor["check"](bundle,root,None)["binding"]
     tasks_path=root/bundle["files"]["tasks"]["path"]
-    tasks=H.decode(blob(tasks_path))["tasks"]
+    tasks=H.verified_tasks(blob(tasks_path),binding)
     p=bundle["files"]["plan"]["path"]
     plan_bytes=doctor["filebytes"](root,p,Path(p).name,2*1024**2)
     check(H.matches(H.VERSION,binding["version"]),"STAGE_PLAN_SCOPE_MISMATCH")
@@ -204,7 +204,8 @@ def process(cfg,mode,args,env):
     tasks_bytes=blob(tasks_path)
     check(tasks_path.parent==batch and H.digest(tasks_bytes)==b["tasksSha256"] and
           bundle["candidate"]["sha"]==b["sha"],"STAGE_TASK_BINDING")
-    t=next((t for t in H.decode(tasks_bytes)["tasks"] if t["runId"]==rid),None)
+    tasks=H.verified_tasks(tasks_bytes,b)
+    t=next((t for t in tasks if t["runId"]==rid),None)
     check(t is not None,"RUN_NOT_IN_FROZEN_BATCH")
     if mode=="read" and a[2:4]==["run","report"] and len(a)==10:
         return run([node,app/ENTRY,*a[2:]],env)
@@ -214,12 +215,13 @@ def process(cfg,mode,args,env):
     claim=private(strict(cfg["control"])/("v"+b["version"]+".claim.json"))
     check((claim["candidate"],claim["planSha256"],claim["tasksSha256"],claim["projectId"])==
           (b["sha"],b["planSha256"],b["tasksSha256"],obs["projectId"]),"STAGE_CLAIM_REQUIRED")
+    check(H.claim_size_matches(claim,b),"STAGE_CLAIM_REQUIRED")
     check(next((r["state"] for r in obs["runs"] if r["runId"]==rid),None)=="not_sent","RUN_ALREADY_OR_UNKNOWN")
     # stage_run fsyncs original per-run intent before calling submit; native ask independently prevents ID reuse.
     intents=H.read_regular(strict(cfg["control"])/("v"+b["version"]+".stage-events.jsonl"),65536,owner_only=True)
     check(intents.endswith(b"\n"),"STAGE_INTENT_TORN")
     entries=[H.decode(x) for x in intents.splitlines()]
-    _,_,pending,_,_=H.managed_progress(intents,b["sha"],{x["runId"] for x in H.decode(tasks_bytes)["tasks"]})
+    _,_,pending,_,_=H.managed_progress(intents,b["sha"],{x["runId"] for x in tasks})
     tail=entries[-1]
     check(rid in pending and tail[:3]==[b["sha"],rid,"intent"],"STAGE_INTENT_REQUIRED")
     return invoke_native(cfg,app,node,a[2:],env,b["sha"],rid,pending[rid])

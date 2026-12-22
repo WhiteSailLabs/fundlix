@@ -50,7 +50,7 @@ class Wire(unittest.TestCase):
             self.assertNotIn("casebook",str(a));self.assertNotIn("rubric",str(a))
             if self.fault=="ask": raise TimeoutError
             if self.fault=="unobserved": return {"run":{"rootUsage":{"model":1}},"output":{"runId":rid,"kind":"report","status":"active"}}
-            if self.fault!="sent_pending": self.received[rid]="fail" if len(self.received)==2 else "pass"
+            if self.fault!="sent_pending": self.received[rid]="fail" if len(self.received) in getattr(self,"quality_misses",{2}) else "pass"
             return {"output":{"runId":rid,"kind":"published-answer","status":"completed","publicationStatus":"published",
                               "answer":{"text":"SECRET_FAKE_ANSWER","sha256":prior.sha(b"SECRET_FAKE_ANSWER")}}}
         if "report" in a:
@@ -104,6 +104,45 @@ class Wire(unittest.TestCase):
                 self.snapshot()
             return self.invoke(argv,timeout,want_json)
         return app.safe_dispatch(self.config,self.h.bundle_path,invoke,self.log.append,preflight_only=True)
+
+    def load_tier(self,n):
+        self.h.fixture_bundle(question_count=n)
+        self.h.bundle.pop("stage")
+        self.h.write_bundle()
+        self.tasks=json.loads((self.h.root/"tasks.json").read_bytes())["tasks"]
+        self.snapshot()
+
+    def test_tiered_batch_counts_observe_all_and_never_resubmit(self):
+        for n in (10,20,30):
+            with self.subTest(n=n):
+                self.load_tier(n)
+                self.variant("3.2."+str(n),"synthetic variant")
+                self.quality_misses=set(range(n//10))
+                before=len(self.asks()); result=self.go()
+                self.assertTrue(result["runtimeHealthy"])
+                self.assertEqual((result["code"],result["denominator"]),("BATCH_OBSERVED",n))
+                self.assertEqual(result["counts"],dict(sent=n,confirmedSent=n,originals=n,qualified=n-len(self.quality_misses),unknown=0))
+                self.assertEqual(self.go()["inventoryKey"],result["inventoryKey"])
+                self.assertEqual(len(self.asks())-before,n)
+                self.assertEqual(len({a[a.index("--run")+1] for a in self.asks()[-n:]}),n)
+
+    def test_tier_readback_rejects_short_inventory_before_submission(self):
+        self.load_tier(20)
+        self.h.payload["runs"].pop();self.snapshot()
+        result=self.go()
+        self.assertEqual((result["code"],result["denominator"]),("STAGE_RUN_INVENTORY_MISMATCH",20))
+        self.assertFalse(self.asks())
+
+    def test_tier_process_fault_not_lost_after_all_originals_or_on_reread(self):
+        self.load_tier(20)
+        def transient(argv,timeout,want_json=True):
+            if "report" in argv and len(self.asks())==1: return None
+            return self.invoke(argv,timeout,want_json)
+        result=app.safe_dispatch(self.config,self.h.bundle_path,transient,self.log.append)
+        self.assertEqual((result["code"],result["denominator"],result["counts"]["originals"]),("STAGE_RUNTIME_FAILED",20,20))
+        self.assertIs(result["runtimeHealthy"],False)
+        self.assertEqual(self.go()["code"],"STAGE_RUNTIME_FAILED")
+        self.assertEqual(len(self.asks()),20)
 
     def test_preflight_reuses_registered_authority_for_two_versions_without_claim_or_provider(self):
         for version in ("3.36.2","12.14.7"):

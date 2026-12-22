@@ -15,7 +15,7 @@ import zipfile
 
 
 # Pin the reviewed Release Doctor implementation; never run candidate code.
-DOCTOR_SHA256 = "29297858fa1843c30dd21099ba273dadf82d8621589807cd218b8d60e28cefc4"
+DOCTOR_SHA256 = "d388e1298e9380a28cdd74034d58c10ac6e39eeed4237566fe8c2284cc6e9c54"
 POLICY_FILE = "stage-target.json"
 OBSERVATION_FILE = "stage-observation.json"
 DEFAULT_VERSION_BUDGET = 200
@@ -69,6 +69,22 @@ def decode(data):
 
     return json.loads(data, object_pairs_hook=distinct, parse_constant=reject_constant)
 
+
+def bound_size(binding):
+    """Old authenticated bindings have no count and always represent exactly ten cases."""
+    value = binding.get("questionCount", 10)
+    require(type(value) is int and value in (10, 20, 30), "INVALID_FROZEN_QUESTION_COUNT")
+    return value
+
+def claim_size_matches(claim, binding):
+    return (("questionCount" in claim) == ("questionCount" in binding)
+            and bound_size(claim) == bound_size(binding))
+
+def verified_tasks(raw, binding):
+    require(digest(raw) == binding["tasksSha256"], "TASKS_CHANGED_AFTER_VERIFICATION")
+    tasks = decode(raw)["tasks"]
+    require(type(tasks) is list and len(tasks) == bound_size(binding), "FROZEN_BATCH_SIZE_MISMATCH")
+    return tasks
 
 def valid_version_budget(value):
     return type(value) is int and 10 <= value <= MAX_SAFE_INTEGER
@@ -180,10 +196,9 @@ def local_observation(control, doctor, binding, root, bundle):
     require(issued <= now < expires and expires - issued <= timedelta(minutes=15),
             "STAGE_OBSERVATION_EXPIRED_OR_FUTURE")
     raw = doctor["filebytes"](root, bundle["files"]["tasks"]["path"], "tasks.json", 2 * 1024 * 1024)
-    require(digest(raw) == binding["tasksSha256"], "TASKS_CHANGED_AFTER_VERIFICATION")
-    pairs = {(x["caseId"], x["runId"]) for x in decode(raw)["tasks"]}
+    pairs = {(x["caseId"], x["runId"]) for x in verified_tasks(raw, binding)}
     runs = observed["runs"]
-    require(isinstance(runs, list) and len(runs) == len(pairs) == 10
+    require(isinstance(runs, list) and len(runs) == len(pairs) == bound_size(binding)
             and { (x["caseId"], x["runId"]) for x in runs } == pairs
             and all(set(row) == {"caseId", "runId", "state"} and row["state"]
                     in {"not_sent", "sent", "unknown", "failed", "returned"} for row in runs),
@@ -293,6 +308,8 @@ def handoff(args):
                     "projectId": project,
                     "targetId": policy["targetId"],
                 }
+                if "questionCount" in binding:
+                    record["questionCount"] = bound_size(binding)
                 if getattr(args, "managed_executor", False):
                     record["executor"] = "fundlix-managed-stage/v1"
                 stream.write((json.dumps(record, sort_keys=True) + "\n").encode())
