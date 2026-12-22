@@ -14,6 +14,8 @@ on:
   # Publication uses the built-in token, which does not trigger release events.
   workflow_run:
     workflows: ['Publish approved GitHub Release']
+    # Only the release branch publishes the Linux archive. main verifies its back-merge.
+    branches: ['release/*']
     types: [completed]
 
 permissions:

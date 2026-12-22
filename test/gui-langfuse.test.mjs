@@ -75,14 +75,6 @@ test('original gateway facts, publication and failed terminal are separate, no d
     delivery: 'not-created'
   });
   await reopened.drain();
-  for (let i = 0; i < 90; i++) {
-    let files = [];
-    try {
-      files = await readdir(join(dir, 'langfuse-export'));
-    } catch {}
-    if (files.some((x) => x.endsWith('.settled.json'))) break;
-    await delay(20);
-  }
   assert.equal(sent.length, 1);
   assert.equal(sent[0].url, 'https://us.cloud.langfuse.com/api/public/otel/v1/traces');
   assert.equal(sent[0].headers['x-langfuse-ingestion-version'], '4');
@@ -101,19 +93,33 @@ test('original gateway facts, publication and failed terminal are separate, no d
       .slice(1)
       .every((s) => s.parentSpanId === spans[0].spanId && s.traceId === spans[0].traceId)
   );
-  const file = (await readdir(join(dir, 'langfuse-export'))).find((x) =>
-    x.endsWith('.settled.json')
-  );
-  assert.equal(
-    JSON.parse(await readFile(join(dir, 'langfuse-export', file), 'utf8')).state,
-    'partial'
-  );
+  await assertSettlement(dir, 'partial');
 });
+
+async function assertSettlement(dir, state) {
+  const directory = join(dir, 'langfuse-export');
+  const names = await readdir(directory);
+  const receipts = names.filter((name) => name.endsWith('.settled.json'));
+  assert.equal(receipts.length, 1);
+  const [name] = receipts;
+  assert.deepEqual(names.sort(), [name.replace('.settled.json', '.json'), name].sort());
+  assert.equal(JSON.parse(await readFile(join(directory, name), 'utf8')).state, state);
+}
+
 test('GUI-native Admission and Publication work once even when metadata sink rejects', async (t) => {
-  const dir = await project(t);
+  const dir = await project();
+  let gui;
+  t.after(async () => {
+    try {
+      await gui?.close();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
   let model = 0;
   const logs = [];
-  const gui = await startLocalGui({
+  gui = await startLocalGui({
+    drainTelemetryOnClose: true,
     projectDir: dir,
     env: keys,
     liveConfig: {
@@ -144,7 +150,6 @@ test('GUI-native Admission and Publication work once even when metadata sink rej
       }
     }
   });
-  t.after(() => gui.close());
   const post = (p, b) =>
     fetch(gui.origin + p, {
       method: 'POST',
@@ -178,7 +183,8 @@ test('GUI-native Admission and Publication work once even when metadata sink rej
   );
   assert.equal(value(spans[0], 'langfuse.observation.metadata.delivery_status'), 'published');
   await fetch(gui.origin + path);
-  await delay(20);
+  await gui.close();
+  await assertSettlement(dir, 'unknown');
   assert.equal(model, 1);
   assert.equal(logs.length, 1);
 });
@@ -202,6 +208,7 @@ test('normal GUI keeps exact saved body available while telemetry hangs; model, 
     }
   });
   gui = await startLocalGui({
+    drainTelemetryOnClose: true,
     projectDir: dir,
     env: keys,
     liveConfig: {
@@ -294,7 +301,11 @@ test('normal GUI keeps exact saved body available while telemetry hangs; model, 
     /private-cursor|raw-tool-identity|unexported-message-id|Synthetic private prompt|Persisted even/
   );
   assert.equal((await post(path + '/messages', input)).status, 202);
+  // Close while the send is still pending. Cleanup must also join the receipt write.
+  const closing = gui.close();
   release(new Response(null, { status: 204 }));
+  await closing;
+  await assertSettlement(dir, 'transport-accepted');
   assert.equal(requests, 2);
   assert.equal(sent.length, 1);
 });
