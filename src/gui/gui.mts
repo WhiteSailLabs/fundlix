@@ -2850,8 +2850,9 @@ function scheduleRefresh() {
   const selection = state.selection;
   state.poll = setTimeout(() => {
     if (state.selection !== selection || state.pollRecovery !== 'idle') return;
+    const appliedBeforeRead = state.appliedRefresh;
     void refresh().catch(() => {
-      if (state.selection !== selection) return;
+      if (state.selection !== selection || state.appliedRefresh !== appliedBeforeRead) return;
       if (++state.failures < 3) scheduleRefresh();
       else {
         state.pollRecovery = 'paused';

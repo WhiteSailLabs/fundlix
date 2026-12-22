@@ -74,6 +74,56 @@ test('three failed reads pause; manual and online recovery coalesce and never re
   assert.equal(reads, 5);
 });
 
+test('a newer successful read cannot inherit the failure count of an older poll', async () => {
+  let timer;
+  const requests = [];
+  const state = {
+    conversation: 'same',
+    selection: 1,
+    refreshSequence: 0,
+    appliedRefresh: 0,
+    detail: { messages: [{ id: 'original', working: true }] },
+    failures: 2,
+    pollRecovery: 'idle',
+    stopping: new Map(),
+    progress: new Map()
+  };
+  const context = {
+    state,
+    activeWorkspace: () => ({ conversations: [] }),
+    setTimeout(fn) {
+      return (timer = fn);
+    },
+    clearTimeout() {
+      timer = undefined;
+    },
+    controls() {},
+    render() {},
+    api(_path, body) {
+      assert.equal(body, undefined);
+      return new Promise((resolve, reject) => requests.push({ resolve, reject }));
+    }
+  };
+  runInNewContext(
+    gui.slice(gui.indexOf('function scheduleRefresh()'), gui.indexOf('function conversationHash(')),
+    context
+  );
+  context.scheduleRefresh();
+  timer();
+  const newer = context.refresh();
+  assert.equal(requests.length, 2);
+  // Both reads settle in one turn: the old refresh rejects, the new one updates the page,
+  // then the old poll's outer catch runs. It must not debit the new poll's retry budget.
+  requests[0].reject(Error('stale response'));
+  requests[1].resolve({ id: 'same', messages: [{ id: 'original', working: false }] });
+  await newer;
+  await delay(0);
+  assert.equal(state.pollRecovery, 'idle');
+  assert.equal(state.failures, 0);
+  assert.equal(state.appliedRefresh, 2);
+  assert.equal(timer, undefined);
+});
+
 test(
   'installed Chrome reconnects a paused conversation by reading it once without resending the turn',
   {
