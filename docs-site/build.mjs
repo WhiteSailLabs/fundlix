@@ -866,10 +866,10 @@ function pageContent(lang, i) {
 
 function metadata(lang, i) {
   const c = copy[lang];
-  const [title, description] = c.headings[i];
+  const [, description] = c.headings[i];
   const canonicalUrl = url(lang, i);
   const image = canonical + 'assets/xiaoling.png';
-  const label = 'Fundlix · ' + c.labels[i] + ' — ' + title;
+  const label = c.pageTitles[i];
   const property = (p, value) => '<meta property="' + p + '" content="' + esc(value) + '">';
   const named = (p, value) => '<meta name="' + p + '" content="' + esc(value) + '">';
   const schema = {
