@@ -448,6 +448,50 @@ test('desktop workbench panels collapse independently and anchor the reading pos
   assert.equal(pane.scrollTop, 245);
 });
 
+test('conversation search reports matches, preserves current reading and clears without requesting data', () => {
+  const { get, run, calls } = boot();
+  run(
+    `state.workspace.conversations=[{id:'test-conv',title:'黄金 ETF 长期研究'},{id:'second',title:'现金流计划'}];refreshHistory()`
+  );
+  const list = get('conversation-list');
+  assert.equal(list.children.length, 2);
+  assert.equal(list.children[0].children[0].title, '黄金 ETF 长期研究');
+  assert.equal(list.children[0].children[0].children[0].textContent, '黄金 ETF 长期研究');
+  assert.equal(get('history-search-clear').hidden, true);
+  assert.equal(get('history-empty').hidden, true);
+  get('history-search').value = '现金流';
+  get('history-search').listeners.input();
+  assert.equal(list.children.length, 1);
+  assert.match(get('history-empty').textContent, /找到 1 \/ 2 条会话.*当前打开的会话不在筛选结果/);
+  assert.equal(get('history-search-clear').hidden, false);
+  assert.equal(run('state.conversation'), 'test-conv');
+  get('history-search').value = '不存在';
+  get('history-search').listeners.input();
+  assert.match(get('history-empty').textContent, /没找到匹配/);
+  get('history-search-clear').listeners.click();
+  assert.equal(list.children.length, 2);
+  assert.equal(get('history-search').focused, true);
+  assert.equal(get('history-search-clear').hidden, true);
+  get('history-search').value = '现金';
+  get('history-search').listeners.keydown({ key: 'Escape', preventDefault() {} });
+  assert.equal(get('history-search').value, '');
+  assert.equal(calls.length, 0);
+});
+
+test('a successful conversation creation exposes the new row; a failed creation preserves search', async () => {
+  const { get, run } = boot();
+  get('history-search').value = 'old filter';
+  run("api=async()=>{throw Error('failed')}");
+  await assert.rejects(run('create()'), /failed/);
+  assert.equal(get('history-search').value, 'old filter');
+  run(
+    `api=async()=>({id:'new-conversation'});load=async()=>{state.workspace.conversations=[{id:'new-conversation',title:'新会话'}]};select=async()=>true;`
+  );
+  assert.equal(await run('create()'), 'new-conversation');
+  assert.equal(get('history-search').value, '');
+  assert.equal(get('conversation-list').children.length, 1);
+});
+
 test('compact history is closed by default and sources open and dismiss in a dialog', () => {
   const { get, run, media } = boot();
   run(`window.matchMedia('(max-width:700px)').matches=true;
