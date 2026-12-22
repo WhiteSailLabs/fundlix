@@ -21,6 +21,22 @@ const sweepPhases = [
   'after-claim'
 ] as const;
 export type DailySweepPhase = (typeof sweepPhases)[number];
+type SweepCheck =
+  | { status: 'no-claim' }
+  | { status: 'skipped'; reason: (typeof skipReasons)[number] }
+  | { status: 'failed'; phase: DailySweepPhase };
+
+// Derive the suppression key from the same fields the operator sees.
+function sweepKey(check: SweepCheck) {
+  switch (check.status) {
+    case 'no-claim':
+      return check.status;
+    case 'skipped':
+      return 'skip:' + check.reason;
+    case 'failed':
+      return 'failure:' + check.phase;
+  }
+}
 
 const beijingClock = new Intl.DateTimeFormat('sv-SE', {
   timeZone: DAILY_TIME_ZONE,
@@ -73,7 +89,7 @@ export function dailyBriefSchedulerDiagnostics(
 ) {
   let window = -Infinity;
   const seen = new Set<string>();
-  const emit = (key: string, fields: object) => {
+  const emit = (fields: SweepCheck) => {
     try {
       const time = now();
       if (!Number.isFinite(time)) return;
@@ -82,6 +98,7 @@ export function dailyBriefSchedulerDiagnostics(
         window = bucket;
         seen.clear();
       }
+      const key = sweepKey(fields);
       if (seen.has(key)) return;
       seen.add(key);
       write(
@@ -98,13 +115,13 @@ export function dailyBriefSchedulerDiagnostics(
   };
   return {
     noClaim() {
-      emit('no-claim', { status: 'no-claim' });
+      emit({ status: 'no-claim' });
     },
     skipped(reason: (typeof skipReasons)[number]) {
-      if (skipReasons.includes(reason)) emit('skip:' + reason, { status: 'skipped', reason });
+      if (skipReasons.includes(reason)) emit({ status: 'skipped', reason });
     },
     failed(phase: DailySweepPhase) {
-      if (sweepPhases.includes(phase)) emit('failure:' + phase, { status: 'failed', phase });
+      if (sweepPhases.includes(phase)) emit({ status: 'failed', phase });
     }
   };
 }

@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "2.0.7",
-  "reviewedSource": "9bf1539fc34c55fd5996bf1c136eb6937b388c95",
+  "reviewedVersion": "2.0.8",
+  "reviewedSource": "b43ebc78c9c6d750bb82793c2af9ed74891e5d15",
   "articleSource": "https://github.com/hpoenixf/fundlix-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/handoffs/v2.0.7-release-preflight.md",
+  "evidence": "docs/handoffs/v2.0.8-release-preflight.md",
   "layers": [
     {
       "id": "L1",
