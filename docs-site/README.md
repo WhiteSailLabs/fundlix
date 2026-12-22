@@ -62,7 +62,7 @@ The original five questions and the savings pause example link from both homepag
 
 ### Advanced example: IVV disclosure
 
-The Try page keeps the older IVV anchors and both root READMEs still link to one frozen SEC excerpt. Source and excerpt metadata live in ivv-disclosure.mjs; this was transcribed from the linked public filing. The excerpt SHA-256 covers only the normalized English lines, not the SEC HTML. It is independent of the CLI's default synthetic 7 bp demo and does not claim a live Agent result.
+The bilingual home and Try pages start with familiar fund questions. The fee entry points to the dated CSI 300 fund disclosure. On Try, the advanced reference at the end keeps the older IVV anchors and both root READMEs still link to one frozen SEC excerpt. Source and excerpt metadata live in ivv-disclosure.mjs; this was transcribed from the linked public filing. The excerpt SHA-256 covers only the normalized English lines, not the SEC HTML. It is independent of the CLI's default synthetic 7 bp demo and does not claim a live Agent result.
 
 For an offline comparison, follow [Compare with the Try page / 与官网费用合计核对](../examples/sec-ivv-evidence/README.md#inspect-the-selected-filing-optional). The check reads the local example’s receipt and compares the dated total with this checkout. Compare only `siteExcerptSha256` with the digest in the public source details.
 

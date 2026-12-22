@@ -1,6 +1,6 @@
 // The report uses the same four observations as the full browser exercise.
 // Its two views differ only in the metric plotted on the vertical axis.
-import { cases, examples, samplePathMetrics } from './trial-cases.mjs';
+import { cases, examples, samplePathMetrics, feeRoute, trialRoute } from './trial-cases.mjs';
 import { savingsComparison } from './retirement.mjs';
 
 // Keep complete Chinese clauses together on narrow screens.
@@ -76,8 +76,8 @@ export function welcome(lang, c, inner, prefix, starLink, link) {
     <p>${description}</p>
     <div class="actions">${link('#investing-questions', t('立即体验','Try a scenario') + ' →','button primary')}
       ${starLink}</div>
-    <a class="proof-link" href="${inner(2)}#proof">${t('IVV 年费率 0.03%，怎么算？看三道核对题','Why 0.03% for IVV? Check three examples')} →</a>
-    <small>${t('公开披露与模拟案例，无需登录或上传持仓。','Public filings and simulations. No account or portfolio required.')}</small></div>
+    <a class="proof-link" href="${inner(2)}#${trialRoute}">${t('我的基金涨了，为什么还跑输指数？','My fund gained. Why did it lag the index?')} →</a>
+    <small>${t('直接在浏览器核对合成示例，不用安装、登录或 Key。','Try a synthetic example in your browser. No install, account, or API key.')}</small></div>
     ${report(lang, {src:prefix + 'assets/xiaoling.png', alt:c.mascot}, inner(2))}
     </div></div>`;
 }
@@ -125,7 +125,7 @@ export function scenarios(lang, trial) {
     <fieldset class="topics"><legend class="sr">${title}</legend>${labels.join('')}${panels.join('')}</fieldset>
     <div class="extras" id="verify">${t('更多示例','More examples')}
       <a href="${trial}#${cases[lang][0][0]}">${t('基金为何跑输基准？','Why lag the benchmark?')}</a>
-      <a href="${trial}#more-browser-examples">${t('查基金费率原表','Find the original fee table')} →</a>
+      <a href="${trial}#${feeRoute}">${t('沪深300基金的管理费，在哪查？','Where can I check a CSI 300 fund’s fees?')} →</a>
     </div></section>`;
 }
 

@@ -217,9 +217,8 @@ function browserTrials(lang) {
   ];
   return questions.map(([id, title], j) =>
     (id === feeRoute
-      ? section(isZh ? '更多例子：读原始披露' : 'More examples: read the original filings',
-          '<p>' + link('#' + feeRoute, isZh ? '沪深300 ETF 的上交所费用披露' : 'CSI 300 ETF fees in its SSE filing') + ' · ' +
-          link('#' + ivvRoute, isZh ? 'IVV 的 SEC 年度费用表' : 'IVV’s SEC annual expense table') + '</p>', 'more-browser-examples')
+      ? section(isZh ? '自己查一次基金费用' : 'Check a fund’s fees for yourself',
+          '<p>' + link('#' + feeRoute, isZh ? '沪深300 ETF 的上交所费用披露' : 'CSI 300 ETF fees in its SSE filing') + '</p>', 'more-browser-examples')
       : '') +
     section(title, para(isZh
       ? (id === feeRoute ? '公开披露 · 不调用模型' : '合成试算 · 无需密钥或个人数据')
@@ -524,8 +523,8 @@ function pageContent(lang, i) {
       esc(isZh ? '本页目录' : 'On this page') +
       '">' +
       [
-        [trialRoute, isZh ? '免安装体验' : 'No-setup demos'],
-        [ivvRoute, isZh ? 'IVV 费率示例' : 'IVV fee example'],
+        [trialRoute, isZh ? '基金为什么跑输指数？' : 'Why did my fund lag the index?'],
+        [feeRoute, isZh ? '查沪深300基金的管理费' : 'Check a CSI 300 fund’s fees'],
         ['retirement', isZh ? '停存一年' : 'Pause saving'],
         ['try', c.trialTitle],
         ['verify', c.verifyTitle],
@@ -552,13 +551,11 @@ function pageContent(lang, i) {
     return [
       intro(c, i),
       links +
-        proof(lang) +
         browserTrials(lang) +
         '<p class="actions">' + starLink +
         text(isZh ? '在仓库页点 Star，以后就能在 GitHub 的 Stars 列表里找到 Fundlix。'
           : 'Select Star on the repository page to save Fundlix to your GitHub stars.') +
         '</p>' +
-        ivvExample(lang) +
         retirementExample(lang, local(lang, i, isZh ? 'en' : 'zh', i)) +
         section(
           c.trialTitle,
@@ -598,7 +595,10 @@ function pageContent(lang, i) {
             '</p>',
           'operate'
         ) +
-        section(c.limitsTitle, para(c.limits), 'limits')
+        section(c.limitsTitle, para(c.limits), 'limits') +
+        section(isZh ? '进阶资料：核对历史样本' : 'Advanced reference: audit the historical examples',
+          '<p>' + link('#' + ivvRoute, isZh ? '查看 IVV 的历史费用原表（美国 SEC 披露）' : 'Read the archived IVV fee table (US SEC filing)') + '</p>' +
+          proof(lang) + ivvExample(lang), 'advanced-evidence')
     ];
   }
 
