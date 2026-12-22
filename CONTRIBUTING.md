@@ -14,6 +14,8 @@ Use the live GitHub views below to find where to start. A search result is a lea
 
 ### Check who acts next / 确认下一步由谁处理
 
+[Try the read-only examples: claim, hand-back, draft and re-review / 走一遍只读示例：认领、交回、草稿与复审](examples/contribution-inbox/README.md)。
+
 - **Claims / 认领。** An unassigned issue with a pending `/claim` needs a maintainer decision, not a second claim. A confirmed claim or active linked PR means work is underway. An explicit hand-back makes it a candidate again only after checking for other live claims or PRs. Competing or contradictory records need maintainer review. / 无指派但有待确认的 `/claim`，先等维护者，不抢接。认领已确认或有关联 PR 在审，视为进行中。明确交回后，还需确认没有其他有效认领或在审 PR；多人竞争或记录矛盾则交维护者核对。
 - **Review / 评审。** An external draft stays visible, but the author must mark it ready. On a ready PR, check the review timeline: unresolved requested changes normally need the author's update; after that, check whether re-review was requested. A ready PR awaiting its first review needs a reviewer. If CI, reviews or ownership disagree, use the PR timeline rather than guessing. / 外部草稿仍可见，但需由作者转为待审。正式 PR 看评审时间线：未解决的修改请求通常等作者，作者更新后再看是否已请求复审；尚无首次审查看评审方。CI、评审或责任人有冲突时，以 PR 记录为准，不猜。
 - **Refresh / 刷新。** Reopen the search to get current GitHub results, then open the Issue or PR for the authoritative timeline. An empty view only describes that filter. / 重新打开筛选获取当前结果，再点进原 Issue 或 PR 查时间线。空列表只代表该筛选无匹配。
