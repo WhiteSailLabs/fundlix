@@ -142,7 +142,8 @@ def run(out):
                         if not row['h1'] or row['rootWidth'] > row['width'] + 1 or row['bodyWidth'] > row['width'] + 1 or row['overflowingControls'] or row['loopbackLinks'] or row['offOriginResources']:
                             raise ValueError('layout/link/resource check failed; see metrics')
                         if path.endswith('/try/'):
-                            row['tabsToExample'] = tab_to('a.button.primary[href$="#fund-vs-benchmark"]')
+                            row['tabsToExample'] = tab_to('a[href$="#fund-vs-benchmark"]')
+                            row['exampleLinkText'] = js('return document.activeElement.innerText.trim()')
                             key('Enter')
                             row['exampleHash'] = js('return location.hash')
                             if row['exampleHash'] != '#fund-vs-benchmark':
