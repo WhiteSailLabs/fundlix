@@ -12,7 +12,7 @@ import {
 // executable or free-form parameter map from a browser or a model.
 import { isSofrDate as day } from './public-sofr-profile.mjs';
 import { fetchWindFundDailyClose } from '../adapters/wind/wind-fund.mts';
-import { verifyWindResult } from '../gui-host/owner-wind.mts';
+import { verifyWindResult } from '../adapters/wind/daily-close-contract.mts';
 
 export const SOURCES_PROFILE = 'fundlix-owner-sources@1';
 export const slots = Object.freeze([
