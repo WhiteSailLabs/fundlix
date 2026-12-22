@@ -120,6 +120,7 @@ class Wire(unittest.TestCase):
                 self.quality_misses=set(range(n//10))
                 before=len(self.asks()); result=self.go()
                 self.assertTrue(result["runtimeHealthy"])
+                self.assertEqual((result["questionCount"],result["minPassRateBps"],result["minQualified"]),(n,9000,n*9//10))
                 self.assertEqual((result["code"],result["denominator"]),("BATCH_OBSERVED",n))
                 self.assertEqual(result["counts"],dict(sent=n,confirmedSent=n,originals=n,qualified=n-len(self.quality_misses),unknown=0))
                 self.assertEqual(self.go()["inventoryKey"],result["inventoryKey"])

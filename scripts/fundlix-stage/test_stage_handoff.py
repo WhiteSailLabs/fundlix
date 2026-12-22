@@ -62,7 +62,7 @@ class StageHandoff(unittest.TestCase):
         path.write_bytes(js(self.policy))
         path.chmod(0o600)
 
-    def fixture_bundle(self, candidate=CANDIDATE, max_per_case=1, max_per_version=200, question_count=None):
+    def fixture_bundle(self, candidate=CANDIDATE, max_per_case=1, max_per_version=200, question_count=None, rate=9000):
         cases, tasks, manifest, book, strata = [], [], [], [], []
         counts={None:(3,3,4),10:(3,3,4),20:(5,5,10),30:(6,6,18)}[question_count]
         for group, count in zip(("fixed", "seeded", "change"), counts, strict=True):
@@ -98,7 +98,9 @@ class StageHandoff(unittest.TestCase):
                         "maxRequestsPerVersion": max_per_version},
         }
         if question_count is not None:
-            plan.update(schema="fundlix-release-preflight-plan@3",questionCount=question_count)
+            plan.update(schema="fundlix-release-preflight-plan@3",questionCount=question_count,
+                        minPassRateBps=rate,minQualified=(question_count*rate+9999)//10000,
+                        caseGroups=dict(zip(("fixed","seeded","change"),counts,strict=True)))
         tar = b"SYNTHETIC PACKAGE. NEVER EXECUTE."
         zbytes = io.BytesIO()
         with ZipFile(zbytes, "w") as archive:
@@ -157,7 +159,8 @@ class StageHandoff(unittest.TestCase):
                 self.assertEqual((report["binding"]["questionCount"],report["denominator"]), (n,n))
                 self.assertEqual(self.cmd()["state"],"HANDOFF_RECORDED")
                 claim=self.control/"v2.0.0.claim.json"
-                self.assertEqual(json.loads(claim.read_bytes())["questionCount"],n)
+                data=json.loads(claim.read_bytes())
+                self.assertEqual((data["questionCount"],data["minPassRateBps"],data["minQualified"]), (n,9000,n*9//10))
                 claim.unlink()  # independent synthetic scenario
 
     def test_explicit_count_tampering_rejected_before_claim(self):
@@ -172,11 +175,27 @@ class StageHandoff(unittest.TestCase):
         for invalid in (True,20.0,None,"20",12):
             reject({"questionCount":invalid},"INVALID_FROZEN_QUESTION_COUNT")
         reject({"schema":"fundlix-release-preflight-plan@2"},"LEGACY_PLAN_COUNT_OVERRIDE")
-        reject({"questionCount":10},"FROZEN_BATCH_SIZE_MISMATCH")
+        for rate in (8999,10001,9000.0,True):
+            reject({"minPassRateBps":rate},"INVALID_FROZEN_QUALIFICATION")
+        for minimum in (17,19,18.0,True,None):
+            reject({"minQualified":minimum},"INVALID_FROZEN_QUALIFICATION")
+        reject({"caseGroups":{"fixed":6,"seeded":4,"change":10}},"TIER_COMPOSITION_MISMATCH")
+        reject({"caseGroups":{"fixed":5.0,"seeded":5,"change":10}},"TIER_COMPOSITION_MISMATCH")
+        reject({"questionCount":10,"minQualified":9,"caseGroups":{"fixed":3,"seeded":3,"change":4}},"FROZEN_BATCH_SIZE_MISMATCH")
         reject({"cases":correct["cases"][:-1]},"FROZEN_BATCH_SIZE_MISMATCH")
         bad=[dict(x) for x in correct["cases"]];bad[-1]["group"]="fixed"
         reject({"cases":bad},"TIER_COMPOSITION_MISMATCH")
         reject({"profile":{**correct["profile"],"maxRequestsPerVersion":201}},"STAGE_BUDGET_NOT_BOUND")
+
+    def test_stricter_rate_uses_integer_ceiling_and_survives_claim(self):
+        self.fixture_bundle(question_count=20,rate=9501)
+        self.assertEqual(self.cmd()["state"],"HANDOFF_RECORDED")
+        claim=json.loads((self.control/"v2.0.0.claim.json").read_bytes())
+        self.assertEqual((claim["minPassRateBps"],claim["minQualified"]),(9501,20))
+        binding=self.payload["binding"]
+        self.assertFalse(subject.claim_size_matches({**claim,"minPassRateBps":9000,"minQualified":18},binding))
+        with self.assertRaises(subject.Block):
+            subject.claim_size_matches({**claim,"minPassRateBps":9501.0},binding)
 
     def write_bundle(self):
         self.bundle_path.write_bytes(js(self.bundle))

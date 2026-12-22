@@ -58,10 +58,17 @@ TIER_GROUPS = {10: (3, 3, 4), 20: (5, 5, 10), 30: (6, 6, 18)}
 def plan_size(plan):
     if plan["schema"] == "fundlix-release-preflight-plan@2":
         need("questionCount" not in plan, "LEGACY_PLAN_COUNT_OVERRIDE")
+        need(not {"minPassRateBps","minQualified","caseGroups"}.intersection(plan), "LEGACY_PLAN_POLICY_OVERRIDE")
         return 10
     need(plan["schema"] == "fundlix-release-preflight-plan@3", "PLAN_CANDIDATE_MISMATCH")
     n = plan.get("questionCount")
     need(isint(n) and n in TIER_GROUPS, "INVALID_FROZEN_QUESTION_COUNT")
+    rate, minimum = plan.get("minPassRateBps"), plan.get("minQualified")
+    need(isint(rate) and 9000 <= rate <= 10000 and isint(minimum)
+         and minimum == (n * rate + 9999) // 10000, "INVALID_FROZEN_QUALIFICATION")
+    groups = plan.get("caseGroups")
+    need(type(groups) is dict and groups == dict(zip(("fixed","seeded","change"), TIER_GROUPS[n], strict=True))
+         and all(isint(v) for v in groups.values()), "TIER_COMPOSITION_MISMATCH")
     budget = plan["profile"].get("maxRequestsPerVersion")
     need(isint(budget) and n <= budget <= 200, "STAGE_BUDGET_NOT_BOUND")
     return n
@@ -122,7 +129,7 @@ def check(b,root,pin=None,now=None):
         if p["group"]=="change":need(oid(p["change"]["commit"]) and isinstance(p["change"]["assertion"],str) and len(p["change"]["assertion"].strip())>0,"CHANGE_CASE_UNLINKED")
         runs[run]=key
     binding=dict(repo=c["repo"],branch=c["branch"],version=ver,sha=src,tree=tree,evalSha=c["evalSha"],artifactId=art["id"],artifactRunId=art["runId"],archiveSha256=art["zipSha256"],tarSha256=art["tarSha256"],planSha256=f["sha256"],tasksSha256=files["tasks"]["sha256"],manifestSha256=files["manifest"]["sha256"],casebookSha256=files["casebook"]["sha256"])
-    if tiered: binding["questionCount"]=n
+    if tiered: binding.update({k:plan[k] for k in ("questionCount","minPassRateBps","minQualified")})
     # Snapshot statements alone cannot grant access. With no admitted Stage, only
     # a separately reviewed, per-candidate unsent batch observation may show 0/0/0.
     if b.get("stage") is None:
@@ -132,7 +139,7 @@ def check(b,root,pin=None,now=None):
         if confirmed:res["countsAsOf"]=snap["asOf"]
     else:
         att=_attested(b["stage"],pin); clock=now or datetime.datetime.now(datetime.timezone.utc)
-        need(att["schema"]=="fundlix.stage-observation/v1" and att["binding"]==binding,"STAGE_BINDING_MISMATCH")
+        need(att["schema"]=="fundlix.stage-observation/v1" and (canon(att["binding"])==canon(binding) if tiered else att["binding"]==binding),"STAGE_BINDING_MISMATCH")
         need(att["stageOnly"] is True and att["isolated"] is True and att["productionAccess"] is False and att["mailEnabled"] is False and att["schedulerEnabled"] is False and att["singleExecutor"] is True and att["scope"]=="observe-frozen-batch" and att["providerProfile"]==plan['profile']['model'],"STAGE_NOT_ISOLATED")
         issued,exp=stamp(att["issuedAt"]),stamp(att["expiresAt"])
         need(issued<=clock<exp and exp-issued<=datetime.timedelta(hours=24),"STAGE_PROOF_EXPIRED_OR_FUTURE")

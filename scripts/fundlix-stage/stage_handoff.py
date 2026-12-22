@@ -15,7 +15,7 @@ import zipfile
 
 
 # Pin the reviewed Release Doctor implementation; never run candidate code.
-DOCTOR_SHA256 = "d388e1298e9380a28cdd74034d58c10ac6e39eeed4237566fe8c2284cc6e9c54"
+DOCTOR_SHA256 = "9d6821bb71fe1d1ec3c93ddf6724ea305ec617c52ee9978e506cb4dcafc99a39"
 POLICY_FILE = "stage-target.json"
 OBSERVATION_FILE = "stage-observation.json"
 DEFAULT_VERSION_BUDGET = 200
@@ -76,9 +76,20 @@ def bound_size(binding):
     require(type(value) is int and value in (10, 20, 30), "INVALID_FROZEN_QUESTION_COUNT")
     return value
 
+POLICY_FIELDS = ("questionCount", "minPassRateBps", "minQualified")
+
+def bound_policy(binding):
+    if "questionCount" not in binding:
+        require(not any(k in binding for k in POLICY_FIELDS[1:]), "INVALID_FROZEN_QUALIFICATION")
+        return {}
+    n = bound_size(binding)
+    rate, minimum = binding.get("minPassRateBps"), binding.get("minQualified")
+    require(type(rate) is int and 9000 <= rate <= 10000 and type(minimum) is int
+            and minimum == (n * rate + 9999) // 10000, "INVALID_FROZEN_QUALIFICATION")
+    return {k: binding[k] for k in POLICY_FIELDS}
+
 def claim_size_matches(claim, binding):
-    return (("questionCount" in claim) == ("questionCount" in binding)
-            and bound_size(claim) == bound_size(binding))
+    return bound_policy(claim) == bound_policy(binding)
 
 def verified_tasks(raw, binding):
     require(digest(raw) == binding["tasksSha256"], "TASKS_CHANGED_AFTER_VERIFICATION")
@@ -186,6 +197,7 @@ def local_observation(control, doctor, binding, root, bundle):
         raise Block("NO_TRUSTED_STAGE_OBSERVATION") from None
     require(observed["schema"] == "fundlix.stage-observation/v1"
             and observed["binding"] == binding
+            and claim_size_matches(observed["binding"],binding)
             and observed["scope"] == "observe-frozen-batch", "STAGE_OBSERVATION_MISMATCH")
     require(observed["stageOnly"] is True and observed["isolated"] is True
             and observed["singleExecutor"] is True and observed["productionAccess"] is False
@@ -308,8 +320,7 @@ def handoff(args):
                     "projectId": project,
                     "targetId": policy["targetId"],
                 }
-                if "questionCount" in binding:
-                    record["questionCount"] = bound_size(binding)
+                record.update(bound_policy(binding))
                 if getattr(args, "managed_executor", False):
                     record["executor"] = "fundlix-managed-stage/v1"
                 stream.write((json.dumps(record, sort_keys=True) + "\n").encode())

@@ -154,8 +154,9 @@ def dispatch(cfg_path,bundle_path,run=call,emit=lambda x: None,*,preflight_only=
             plan_bytes=doctor["filebytes"](root,plan_file,Path(plan_file).name,2*1024**2)
         except doctor["Stop"] as e: raise Halt(str(e)) from None
         n=hand.bound_size(binding)
-        if _receipt is not None: _receipt["denominator"]=n
-        def bound_outcome(phase,code,nxt,counts=None): return outcome(phase,code,nxt,counts,n)
+        frozen_policy=hand.bound_policy(binding)
+        if _receipt is not None: _receipt.update(denominator=n,**frozen_policy)
+        def bound_outcome(phase,code,nxt,counts=None): return outcome(phase,code,nxt,counts,n)|frozen_policy
         check(hand.matches(hand.VERSION,binding["version"]),"INVALID_RELEASE_VERSION")
         frozen_budget=hand.check_frozen_budget(plan_bytes,binding["planSha256"],args.authorized_budget)
         sha=binding["sha"]
