@@ -121,6 +121,9 @@ for (const [page, html] of docs) {
   assert.ok(html.includes('property="og:image" content="' + base + 'assets/xiaoling.png"'), label);
   assert.ok(!html.includes('noindex'), label);
   if (route === '') {
+    const picker = html.split('<section class="open-tools" id="ecosystem">')[1]?.split('</section>')[0] ?? '';
+    for (const pkg of ['cli', 'data', 'eval', 'suite'])
+      assert.equal(picker.split('<code>@fundlix/' + pkg + '</code>').length - 1, 1, label + ' package picker: ' + pkg);
     const overview = readFileSync(resolve(root, page, 'overview.txt'), 'utf8');
     const localized = chinese ? copy.zh : copy.en;
     assert.ok(html.includes('<a href="overview.txt">'), label + ' directs readers to plain text');
