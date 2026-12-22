@@ -4,6 +4,7 @@ import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { copy, navOrder, slugs } from './content.mjs';
+import { readingPilot } from './reading-pilot.mjs';
 import { checkedIvvDisclosure, ivvEvidenceId, ivvRoute } from './ivv-disclosure.mjs';
 import { cases, csi300Fees, examples, feeRoute, samplePathMetrics, trialRoute } from './trial-cases.mjs';
 
@@ -227,6 +228,16 @@ for (const prefix of ['', zh]) {
     const footer = page.split('<footer class="foot">')[1].split('</footer>')[0];
     for (const url of ['https://github.com/hpoenixf"', 'https://github.com/hpoenixf/fundlix/blob/main/LICENSE"', 'https://github.com/hpoenixf/fundlix/issues"'])
       assert.ok(footer.includes('href="' + url), 'Page footer: ' + url);
+  }
+  const readingPage = prefix + 'reading/';
+  const pilot = docs.get(readingPage).split('id="four-article-pilot"')[1]?.split('</section>')[0];
+  assert.ok(pilot, readingPage + ' four bounded follow-ups');
+  assert.equal(new Set(readingPilot.map(row => row.slug)).size, 4);
+  for (const row of readingPilot) {
+    const localPage = prefix + slugs[row.page];
+    const article = 'https://hpoenixf.com/fundlix-article/' + (prefix ? '' : 'en/') + 'articles/' + row.slug;
+    assert.ok(hasLink(pilot, readingPage, article) && hasLink(pilot, readingPage, base + localPage + '#' + row.anchor));
+    assert.ok(docs.get(localPage).includes('id="' + row.anchor + '"'), 'pilot destination must exist: ' + row.anchor);
   }
   const suiteHtml = docs.get(suitePage);
   for (const fragment of ['npm install --save-exact @fundlix/eval@0.5.0', 'npx fundlix-eval pilot demo', 'npx fundlix-eval batch demo demo-cli-batch', 'href="https://www.npmjs.com/package/@fundlix/eval"'])

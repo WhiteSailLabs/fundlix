@@ -1,3 +1,4 @@
+import { readingPilot } from './reading-pilot.mjs';
 import { reportReceipt } from './report-example.mjs';
 import { proof } from './proof.mjs';
 import { titleBreak, welcome, scenarios, ecosystem, directory, experiment, casebook } from './showcase.mjs';
@@ -851,7 +852,15 @@ function pageContent(lang, i) {
         '<p class="actions">' +
         link(tech(lang), c.techSite + ' →', 'button') +
         '</p>'
-    )
+    ) + section(isZh ? '读完文章，试一道题' : 'Read one article, then check one claim',
+      '<ol class="protocol">' + readingPilot.map(({ slug, page, anchor, ...labels }) => {
+        const [topic, question] = labels[lang];
+        return '<li><strong>' + text(topic + (isZh ? '：' : ': ') + question) + '</strong><p>' +
+          link(tech(lang, slug), isZh ? '读工程文章' : 'Read the article') + ' · ' +
+          link(inner(page) + '#' + anchor, isZh ? '查看对应示例' : 'Check the example') + '</p></li>';
+      }).join('') + '</ol>' + para(isZh
+        ? '文章保留写作时的版本语境；站点展示可公开复核的例子。合成算例不是实盘收益，访问页面也不代表已经复现。'
+        : 'Each article retains its original version context. The linked examples are checkable in public. A synthetic calculation is not a real return, and a page view does not prove completion.'), 'four-article-pilot')
   ];
 }
 
