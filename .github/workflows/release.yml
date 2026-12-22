@@ -225,7 +225,23 @@ jobs:
           }
           const request = await getFile('.github/' + intent, sha);
           const deployment = releaseAssetSpec(request);
-          if (!isolatedRelease && Object.hasOwn(request, 'candidateSha')) {
+          const rank = v => {
+            must(typeof v === 'string' && /^(0|[1-9]\d{0,8})(\.(0|[1-9]\d{0,8})){2}$/.test(v),
+              'Expected a stable x.y.z version');
+            return v.split('.').reduce((n, part) => n * 1000000000n + BigInt(part), 0n);
+          };
+          // A multi-commit advance can pick up the last release via main even
+          // though the development tip did not edit the published intent.
+          const carried = isolatedRelease && deployment && branch !== 'release/' + request.version;
+          if (carried) {
+            const tip = await api('commits/' + sha);
+            const parent = tip.parents[0]?.sha;
+            const next = branch.slice('release/'.length);
+            must(tip.sha === sha && hash(parent) && parent !== before && request.publish === true &&
+              rank(next) > rank(request.version) && (await getFile('package.json', sha)).version === next &&
+              (await metadata(parent))[intent] === current[intent], 'Unexpected cross-version release intent');
+          }
+          if (carried || (!isolatedRelease && Object.hasOwn(request, 'candidateSha'))) {
             // The back-merge carries an already published intent; main must
             // neither recreate its release nor move its tag to the merge.
             must(typeof request.version === 'string' && /^(0|[1-9]\d{0,8})(\.(0|[1-9]\d{0,8})){2}$/.test(request.version)
@@ -236,6 +252,8 @@ jobs:
             must(published.tag_name === backTag && published.published_at &&
               !published.draft && !published.prerelease && published.body === request.notes && hash(tagged),
               'Back-merge only an already published release');
+            if (carried) must((await metadata(tagged))[intent] === current[intent],
+              'Inherited intent differs from the published tag');
             const ancestry = await api('compare/' + tagged + '...' + sha);
             must(ancestry.merge_base_commit?.sha === tagged, 'Published tag is not in this back-merge');
             if (deployment) await verifyAssets(published, deployment, true);
@@ -253,11 +271,6 @@ jobs:
             pr.merged_by?.login === owner && hash(pr.head.sha), 'Expected owner-approved merge');
           must((await metadata(pr.head.sha))[intent] === current[intent], 'Release request changed');
           const { version, notes, publish, candidateSha } = request;
-          const rank = v => {
-            must(typeof v === 'string' && /^(0|[1-9]\d{0,8})(\.(0|[1-9]\d{0,8})){2}$/.test(v),
-              'Expected a stable x.y.z version');
-            return v.split('.').reduce((n, part) => n * 1000000000n + BigInt(part), 0n);
-          };
           const hasEval = Object.hasOwn(request, 'evalGate');
           must(!deployment || isolatedRelease, 'Deployment promotion requires its release branch');
           must(publish === true && Object.keys(request).length ===
