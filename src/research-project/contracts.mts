@@ -3,6 +3,7 @@ import type {
   RecentContextProjector
 } from '../recent-context/dispatch.mts';
 import type { DailyOpenAIBinding } from '../gui-host/daily-openai-permit.mts';
+import type { ScheduledWatchRunBinding } from '../gui-host/daily-scheduled-grant-binding.mts';
 import type {
   OpenAIResponsesUsageDiagnostic,
   OWNER_OPENAI_PRIMARY_PROFILE
@@ -117,6 +118,7 @@ export type Approval = {
   costApproved?: boolean;
   openAIApproved?: boolean;
   dailyOpenAIPrimary?: DailyOpenAIBinding;
+  scheduledWatchRun?: ScheduledWatchRunBinding;
 };
 export type Schedule = Fields & {
   scheduledInstant: string;
@@ -230,6 +232,7 @@ export type Controls = {
   ownerRecentContext?: OwnerRecentContextGrant;
   ownerMemoryRecall?: import('../providers/contracts.mts').PrivateReference;
   confirmDailyOpenAI?: (binding: DailyOpenAIBinding, ordinal: number) => Promise<void>;
+  confirmScheduledWatch?: (binding: ScheduledWatchRunBinding, runId: string) => Promise<boolean>;
 };
 export type Reservation = {
   rootId: string;

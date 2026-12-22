@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises';
-import { request } from 'node:http';
+import { createServer, request } from 'node:http';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import test from 'node:test';
@@ -28,6 +28,8 @@ import {
   updateResearchProject
 } from '../src/research-project/project.mts';
 import { runDueScheduledTasks } from '../src/schedule/tasks.mts';
+import { openPostgresDailyWatch } from '../src/gui-host/daily-postgres.mts';
+import { dailyWatchConfigVersion } from '../src/research-project/project.mts';
 
 const testPostgres = process.env.OPEN_ETF_TEST_POSTGRES_URL;
 const key = 'synthetic-do-not-use-as-credential';
@@ -67,6 +69,205 @@ async function fixture(t) {
   t.after(() => rm(root, { recursive: true, force: true }));
   return join(root, 'project');
 }
+
+for (const scenario of [
+  { name: 'completed response', failure: null },
+  {
+    name: 'provider timeout after dispatch',
+    failure: new DOMException('fixture timeout', 'TimeoutError')
+  },
+  { name: 'lost response after dispatch', failure: new TypeError('fixture connection ended') }
+])
+  test(
+    'an approved Watch does not re-dispatch after ' + scenario.name,
+    { skip: !testPostgres && 'requires isolated test PostgreSQL', timeout: 30000 },
+    async (t) => {
+      const dsn = new URL(testPostgres);
+      assert.ok(['127.0.0.1', 'localhost', '[::1]'].includes(dsn.hostname));
+      assert.match(dsn.pathname, /^\/qualification_[a-f0-9]{12}$/);
+      const old = Object.fromEntries(
+        ['OPEN_ETF_AGENT_RUNTIME_STORE', 'OPEN_ETF_AGENT_RUNTIME_DATABASE_URL'].map((name) => [
+          name,
+          process.env[name]
+        ])
+      );
+      process.env.OPEN_ETF_AGENT_RUNTIME_STORE = 'postgres';
+      process.env.OPEN_ETF_AGENT_RUNTIME_DATABASE_URL = testPostgres;
+      const hosts = [];
+      t.after(async () => {
+        for (const host of hosts.reverse()) await host.close();
+        for (const [name, value] of Object.entries(old))
+          if (value === undefined) delete process.env[name];
+          else process.env[name] = value;
+      });
+      const liveConfig = { ...config, limits: { model: 1, maxRounds: 2 } };
+      const env = noGo({
+        ETF_GUI_DAILY_AUTORUN: '1',
+        ETF_GUI_DAILY_WATCH_RESEARCH_GRANTS: '1'
+      });
+      const projectDir = await fixture(t);
+      const project = await createResearchProject({
+        directory: projectDir,
+        config: prepareGuiLiveConfig(liveConfig, env).config
+      });
+      await initializeEmptyDaily(projectDir);
+      const start = Date.parse('2030-05-12T08:50:00+08:00');
+      const at = start + 10 * 60_000;
+      let now = start;
+      const dailyClock = () => now;
+      const ledger = await openPostgresDailyWatch(
+        projectDir,
+        { workspace: project.projectId, connectionString: testPostgres },
+        false,
+        dailyClock
+      );
+      const watch = await ledger.save(
+        { question: 'Explain the synthetic Watch scenario.', localTime: '09:00', enabled: true },
+        undefined,
+        { configVersion: dailyWatchConfigVersion(await inspectResearchProject({ projectDir })) }
+      );
+      const origin = 'https://scheduled-research.example.test';
+      const calls = [];
+      const options = {
+        projectDir,
+        expectedExistingProjectId: project.projectId,
+        liveConfig,
+        env,
+        dailyClock,
+        async fetchImpl(target, init) {
+          assert.equal(String(target), OPENAI_RESPONSES_ENDPOINT);
+          const body = JSON.parse(init.body);
+          assert.equal(body.model, OPENAI_RESPONSES_MODEL);
+          calls.push(body);
+          // The fixture records admission before rejecting transport. This is not
+          // evidence about whether the remote provider ever returned a result.
+          if (scenario.failure) throw scenario.failure;
+          return Response.json({
+            object: 'response',
+            model: OPENAI_RESPONSES_MODEL,
+            status: 'completed',
+            output: [
+              {
+                type: 'message',
+                role: 'assistant',
+                status: 'completed',
+                content: [{ type: 'output_text', text: 'Synthetic scheduled response.' }]
+              }
+            ]
+          });
+        }
+      };
+      // This fixture directly mounts the trusted, already-authenticated owner handler.
+      const web = await createLocalGuiWorkspace({ ...options, processRole: 'web', origin });
+      hosts.push(web);
+      const server = createServer(web.handle);
+      await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+      hosts.push({ close: () => new Promise((resolve) => server.close(resolve)) });
+      const send = (phase, body, expect) =>
+        new Promise((resolve, reject) => {
+          const payload = body === undefined ? null : Buffer.from(JSON.stringify(body));
+          const req = request(
+            {
+              hostname: '127.0.0.1',
+              port: server.address().port,
+              path: '/api/daily-watch/' + watch.id + '/research-grant',
+              method: payload ? 'POST' : 'GET',
+              headers: {
+                Host: new URL(origin).host,
+                ...(payload
+                  ? {
+                      Origin: origin,
+                      'Content-Type': 'application/json',
+                      'Content-Length': payload.length
+                    }
+                  : {})
+              }
+            },
+            (res) => {
+              const chunks = [];
+              res.on('data', (chunk) => chunks.push(chunk));
+              res.on('end', () => {
+                const result = Buffer.concat(chunks).toString();
+                try {
+                  if (res.statusCode !== expect) {
+                    const code = (() => {
+                      try {
+                        const value = JSON.parse(result).error;
+                        return typeof value === 'string' && /^[A-Z][A-Z_0-9]{0,69}$/.test(value)
+                          ? value
+                          : 'UNCLASSIFIED';
+                      } catch {
+                        return 'UNCLASSIFIED';
+                      }
+                    })();
+                    console.log(
+                      `fundlix_watch_grant_probe ${phase} ${expect} ${res.statusCode} ${code}`
+                    );
+                  }
+                  assert.equal(res.statusCode, expect);
+                  resolve(JSON.parse(result));
+                } catch (error) {
+                  reject(error);
+                }
+              });
+            }
+          );
+          req.on('error', reject);
+          req.end(payload ?? undefined);
+        });
+      const { watchRevision, activeGrantId, consentToken } = await send('status', undefined, 200);
+      const approve = {
+        watchRevision,
+        activeGrantId,
+        consentToken,
+        approval: {
+          grantId: 'fixture-worker-grant',
+          startsAtMs: start + 1000,
+          expiresAtMs: at + 86_400_000 * 2,
+          maxCalls: 2
+        }
+      };
+      assert.equal(
+        (await send('wrong-consent', { ...approve, consentToken: 'unconfirmed' }, 409)).error,
+        'DAILY_SCHEDULED_GRANT_RECONFIRM'
+      );
+      assert.equal((await send('approve', approve, 200)).activeGrantId, approve.approval.grantId);
+      let worker = await startLocalScheduledWorker(options);
+      hosts.push(worker);
+      now = at;
+      await worker.sweepDaily();
+      assert.equal(calls.length, 1);
+      const [first] = (await ledger.list())[0].history;
+      if (scenario.failure)
+        assert.ok(
+          ['failed', 'unknown'].includes(first.status),
+          'missing result must not become a report'
+        );
+      else assert.equal(first.status, 'completed');
+      assert.deepEqual(await ledger.pendingEmail(), []);
+      await worker.sweepDaily();
+      assert.equal(calls.length, 1, 'another sweep cannot reuse the reserved occurrence');
+      await hosts.pop().close();
+      worker = await startLocalScheduledWorker(options);
+      hosts.push(worker);
+      await worker.sweepDaily();
+      assert.equal(
+        calls.length,
+        1,
+        'cold restart cannot repeat a dispatch with an unknown outcome'
+      );
+      assert.deepEqual((await ledger.list())[0].history, [first]);
+      assert.deepEqual(await ledger.pendingEmail(), []);
+      await send(
+        'revoke',
+        { watchRevision, activeGrantId: approve.approval.grantId, consentToken, approval: null },
+        200
+      );
+      now = at + 86_400_000;
+      await worker.sweepDaily();
+      assert.equal(calls.length, 1);
+    }
+  );
 
 test('explicit native primary uses just the dedicated OpenAI reference, with no other provider policy', () => {
   const opened = prepareGuiLiveConfig(config, noGo());

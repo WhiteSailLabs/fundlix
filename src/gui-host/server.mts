@@ -132,6 +132,7 @@ import {
 } from '../schedule/report-email.mts';
 import { openPostgresDailyWatch } from './daily-postgres.mts';
 import { DAILY_TIME_ZONE, dailySlot } from './daily-watch.mts';
+import type { ScheduledWatchRunBinding } from './daily-scheduled-grant-binding.mts';
 import {
   dailyBriefDiagnostics,
   dailyBriefSchedulerDiagnostics,
@@ -346,6 +347,7 @@ const pagedConversationPath = new RegExp(
 const pdfPath = new RegExp('^/api/conversations/(' + routeId + ')/pdf$');
 const pdfId = /^[a-f0-9]{64}$/;
 const dailyPath = new RegExp('^/api/daily-watch(?:/(w[a-f0-9]{24}))?$');
+const dailyGrantPath = /^\/api\/daily-watch\/(w[a-f0-9]{24})\/research-grant$/;
 const progressPath = new RegExp(
   '^/api/conversations/(' + routeId + ')/messages/(' + routeId + ')/progress$'
 );
@@ -895,6 +897,18 @@ async function openWorkspace(
   const daily = dailyDatabase
     ? await openPostgresDailyWatch(projectDir, dailyDatabase, demo.created, dailyClock)
     : null;
+  const scheduledGrantRoute =
+    env.ETF_GUI_DAILY_WATCH_RESEARCH_GRANTS === '1' &&
+    primaryOwner &&
+    daily &&
+    dailyConfigVersion === demo.configSha256 &&
+    !isolatedDailyOpenAITrial &&
+    !dailyBriefHarness &&
+    expectedConfig.limits.model === 1 &&
+    !Object.values(connectivity).some(Boolean)
+      ? { route: 'owner-responses@1' as const, model: expectedConfig.gateway.model }
+      : undefined;
+  const scheduledGrantConsent = authenticatedMount && scheduledGrantRoute ? randomUUID() : null;
   const home =
     homeRecommendations && daily && live
       ? bindHome(homeRecommendations, demo.projectId, projectDir, daily)
@@ -1356,7 +1370,8 @@ async function openWorkspace(
     memoryRecall?: Awaited<ReturnType<typeof bindOwnerMemoryRecall>>,
     confirmDailyOpenAI?: (binding: DailyOpenAIBinding, ordinal: number) => Promise<void>,
     observeDailyTransport?: (fact: unknown) => void,
-    dailyPublisherPass?: DailyPublisherPass
+    dailyPublisherPass?: DailyPublisherPass,
+    confirmScheduledWatch?: (binding: ScheduledWatchRunBinding, runId: string) => Promise<boolean>
   ) {
     const key = workKey(conversationId, messageId);
     if (working.has(key)) return;
@@ -1396,6 +1411,7 @@ async function openWorkspace(
               ownerRecentContext: attachedContext,
               ownerMemoryRecall: memoryRecall,
               confirmDailyOpenAI,
+              confirmScheduledWatch,
               observeGuiRun: observeDailyTransport
                 ? (fact: unknown) => {
                     observeDailyTransport(fact);
@@ -1700,6 +1716,7 @@ async function openWorkspace(
       let occurrence;
       try {
         occurrence = await daily.claim(dailyConfigVersion, {
+          scheduledGrantRoute,
           perWatchEmail: !digestProfile && !isolatedDailyOpenAITrial,
           fullWatchEmail: !!fullWatch,
           emailVersion,
@@ -1726,6 +1743,22 @@ async function openWorkspace(
       if (!occurrence) return;
       phase = 'after-claim';
       const { conversationId, messageId, question } = occurrence;
+      const scheduledWatchRun: ScheduledWatchRunBinding | undefined =
+        occurrence.scheduledGrant && scheduledGrantRoute && dailyConfigVersion
+          ? {
+              grantId: occurrence.scheduledGrant.grantId,
+              ordinal: occurrence.scheduledGrant.ordinal,
+              watchId: occurrence.watchId,
+              watchDate: occurrence.date,
+              scheduledAt: Date.parse(occurrence.scheduledAt),
+              configRevision: dailyConfigVersion,
+              ...scheduledGrantRoute
+            }
+          : undefined;
+      if (occurrence.scheduledGrant && !scheduledWatchRun) {
+        await daily.settlement(occurrence, 'unknown');
+        return;
+      }
       const slot = dailyBriefLabel(question);
       const configuredModel = trial?.model ?? expectedConfig.gateway.model;
       const containsKey = [live?.apiKey, live?.openAIKey, live?.geminiFreeKey].some(
@@ -1749,7 +1782,7 @@ async function openWorkspace(
         await createConversation({ projectDir, conversationId });
         let baseline = null;
         // Morning and evening briefs use fresh evidence only.
-        for (const candidate of dailyBriefLabel(question)
+        for (const candidate of scheduledWatchRun || dailyBriefLabel(question)
           ? []
           : await daily.baselineCandidates(occurrence)) {
           try {
@@ -1778,7 +1811,7 @@ async function openWorkspace(
           return;
         }
         let followUps: DueFollowUp[] | undefined;
-        if (slot && dailyFollowUpRead && !trial && dailyDatabase) {
+        if (slot && dailyFollowUpRead && !trial && !scheduledWatchRun && dailyDatabase) {
           try {
             const { readDueFollowUps } = await import('../research-project/follow-ups.mts');
             followUps = await readDueFollowUps(
@@ -1796,7 +1829,7 @@ async function openWorkspace(
           }
         }
         const dailyBrief =
-          dailyBriefSkill && (!labeledDailyBriefOnly || slot)
+          !scheduledWatchRun && dailyBriefSkill && (!labeledDailyBriefOnly || slot)
             ? {
                 skill: dailyBriefSkill,
                 asOf: new Date((dailyClock ?? Date.now)()).toISOString(),
@@ -1833,7 +1866,8 @@ async function openWorkspace(
             providerApproved: true,
             dataApproved: true,
             costApproved: true,
-            ...(trial ? { openAIApproved: true, dailyOpenAIPrimary: trial } : {})
+            ...(trial ? { openAIApproved: true, dailyOpenAIPrimary: trial } : {}),
+            ...(scheduledWatchRun ? { scheduledWatchRun } : {})
           }
         });
         runId = turn.runId;
@@ -1874,7 +1908,30 @@ async function openWorkspace(
                 }
               : undefined,
             diagnostic?.observeTransport,
-            dailyPublisherPass
+            dailyPublisherPass,
+            scheduledWatchRun
+              ? async (frozen, originalRunId) => {
+                  if (
+                    hostSignal.signal.aborted ||
+                    originalRunId !== runId ||
+                    !isDeepStrictEqual(frozen, scheduledWatchRun) ||
+                    !(await holdsDailyFence())
+                  )
+                    return false;
+                  return daily.authorizeScheduledDispatch(
+                    {
+                      watchId: frozen.watchId,
+                      date: frozen.watchDate,
+                      scheduledAt: frozen.scheduledAt,
+                      grantId: frozen.grantId,
+                      ordinal: frozen.ordinal,
+                      runId: originalRunId
+                    },
+                    { route: frozen.route, model: frozen.model },
+                    frozen.configRevision
+                  );
+                }
+              : undefined
           );
       } catch {
         await settleUnknown(runId);
@@ -2398,6 +2455,14 @@ async function openWorkspace(
             conversations: await list({ titles: true }),
             sources: publicSources
           });
+        const dailyGrant = dailyGrantPath.exec(target);
+        if (dailyGrant && daily && scheduledGrantRoute && scheduledGrantConsent)
+          return send(200, {
+            ...(await daily.scheduledGrantStatus(dailyGrant[1])),
+            consentToken: scheduledGrantConsent,
+            delivery: 'research-only',
+            route: scheduledGrantRoute
+          });
         if (req.url === '/api/daily-watch' && daily)
           return send(200, {
             timeZone: DAILY_TIME_ZONE,
@@ -2578,6 +2643,33 @@ async function openWorkspace(
           reject(409, 'GUI_DIGEST_RECONFIRM');
         if (input && Object.hasOwn(input, 'consentToken')) delete input.consentToken;
         return send(200, await daily.digest.save(input, digestVersion));
+      }
+      const grantMatch = dailyGrantPath.exec(target);
+      if (
+        grantMatch &&
+        daily &&
+        scheduledGrantRoute &&
+        scheduledGrantConsent &&
+        dailyConfigVersion
+      ) {
+        const input = await inputFor(req);
+        if (
+          !input ||
+          !exact(input, ['consentToken', 'watchRevision', 'activeGrantId', 'approval']) ||
+          input.consentToken !== scheduledGrantConsent ||
+          typeof input.watchRevision !== 'string' ||
+          !(input.activeGrantId === null || typeof input.activeGrantId === 'string')
+        )
+          reject(409, 'DAILY_SCHEDULED_GRANT_RECONFIRM');
+        const activeGrantId = await daily.updateScheduledGrant(
+          grantMatch[1],
+          scheduledGrantRoute,
+          dailyConfigVersion,
+          { watchRevision: input.watchRevision, activeGrantId: input.activeGrantId },
+          input.approval,
+          30
+        );
+        return send(200, { activeGrantId, delivery: 'research-only' });
       }
       const cancelOnce = /^\/api\/daily-watch\/(w[0-9a-f]{24})\/cancel-once$/.exec(target);
       if (cancelOnce && accountDaily) {
