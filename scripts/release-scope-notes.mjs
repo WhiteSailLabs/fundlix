@@ -69,9 +69,46 @@ function matchExpected(value, fields, schema, ref) {
     value.planSha256 === ref.planSha256, 'VERSION_OR_PLAN_MISMATCH');
 }
 
+const upgradeHeading = '## 自部署升级影响 / Self-hosted upgrade';
+const upgradeLabels = {
+  postgres: 'PostgreSQL 迁移 / Migrations',
+  runtime: 'Node 与镜像 / Node and images',
+  config: '配置与默认值 / Configuration and defaults',
+  worker: '存量 Run 与 Worker / Existing runs and workers',
+  rollback: '回退条件 / Rollback'
+};
+const upgradeStates = {
+  unchanged: '无变化 / Unchanged',
+  optional: '按需操作 / Optional',
+  required: '需要操作 / Action required',
+  unverified: '未验证 / Unverified'
+};
+
+// Review conclusions are explicit. The diff proves the cited paths, never safety.
+function upgradeSection(review, shipped, candidate) {
+  require(shape(review, Object.keys(upgradeLabels)), 'UPGRADE_REVIEW_INCOMPLETE');
+  const lines = [upgradeHeading, ''];
+  for (const [key, label] of Object.entries(upgradeLabels)) {
+    const row = review[key];
+    require(shape(row, ['status', 'detail', 'paths']) &&
+      typeof row.status === 'string' && Object.hasOwn(upgradeStates, row.status) &&
+      boundedText(row.detail, 320) && boundedList(row.paths, 32) &&
+      new Set(row.paths).size === row.paths.length, 'INVALID_UPGRADE_REVIEW_' + key);
+    require((row.status === 'unverified' || row.paths.length > 0) &&
+      row.paths.every((path) => safePath(path) && shipped.has(path)), 'UPGRADE_EVIDENCE_MISMATCH_' + key);
+    const guide = ['required', 'optional'].includes(row.status)
+      ? ` [操作步骤](${project}/blob/${candidate}/docs/upgrade-guide.zh-CN.md) / [Guide](${project}/blob/${candidate}/docs/upgrade-guide.md)`
+      : '';
+    lines.push(`- **${label}** · ${upgradeStates[row.status]} — ${escape(row.detail)}${guide}`);
+  }
+  return lines.join('\n');
+}
+
 // All source facts are frozen by the authorized reviewer from GitHub first.
 // The script checks coverage and consistency, not the provenance of that export.
-export function releaseNotes({ repo, planBytes, evidence, backMergeReview }) {
+export function releaseNotes({ repo, planBytes, evidence, backMergeReview, request }) {
+  const reviewed = evidence?.schema === 'fundlix-release-notes-request@2';
+  if (request !== undefined) require(reviewed, 'UPGRADE_REVIEW_REQUIRED');
   const ref = digestPlan(planBytes),
     { plan } = ref;
   matchExpected(
@@ -85,9 +122,10 @@ export function releaseNotes({ repo, planBytes, evidence, backMergeReview }) {
       'pulls',
       'issues',
       'entries',
-      'unverified'
+      'unverified',
+      ...(reviewed ? ['upgrade'] : [])
     ],
-    'fundlix-release-notes-request@1',
+    reviewed ? evidence.schema : 'fundlix-release-notes-request@1',
     ref
   );
   require(boundedList(evidence.roadmap, 20) &&
@@ -220,6 +258,20 @@ export function releaseNotes({ repo, planBytes, evidence, backMergeReview }) {
       : ['None recorded.']),
     ''
   );
+  if (reviewed) {
+    const shipped = new Set(evidence.entries
+      .filter((row) => row.category !== 'Not shipped').flatMap((row) => row.paths));
+    const section = upgradeSection(evidence.upgrade, shipped, candidate);
+    lines.push(section, '');
+    if (request !== undefined) {
+      require(request?.publish === true && request.version === plan.version && request.candidateSha === candidate &&
+        typeof request.notes === 'string' && request.notes.length <= 50000, 'UPGRADE_REQUEST_MISMATCH');
+      const body = request.notes.trimEnd();
+      require([upgradeHeading, ...Object.values(upgradeLabels)].every(
+        (marker) => body.split(marker).length === 2) &&
+        (body === section || body.endsWith('\n\n' + section)), 'UPGRADE_NOTES_MISSING_OR_CHANGED');
+    }
+  }
   return lines.join('\n');
 }
 
@@ -292,16 +344,19 @@ function parse(value) {
   return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.from(value)));
 }
 function main(cli) {
-  const { args, backMergeReview } = cli[0] === 'notes'
+  const { args, backMergeReview } = ['notes', 'verify-upgrade'].includes(cli[0])
     ? reviewedBackMergeArgs(cli[1], cli) : { args: cli };
-  if (args[0] === 'notes' && args.length === 4) {
+  const verify = args[0] === 'verify-upgrade';
+  if ((args[0] === 'notes' && args.length === 4) || (verify && args.length === 5)) {
     const [, repo, plan, evidence] = args;
-    return releaseNotes({
+    const notes = releaseNotes({
       repo,
       planBytes: read(plan, 256 * 1024),
       evidence: parse(read(evidence, 2 * 1024 * 1024)),
-      backMergeReview
+      backMergeReview,
+      request: verify ? parse(read(args[4], 256 * 1024)) : undefined
     });
+    return verify ? 'UPGRADE_NOTES_MATCHED\n' : notes;
   }
   if (args[0] === 'report' && args.length === 3) {
     const [, plan, report] = args;

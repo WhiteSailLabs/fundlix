@@ -335,3 +335,101 @@ test('both commands run offline against frozen evidence and reject a changed pla
   assert.match(changed.stderr, /VERSION_OR_PLAN_MISMATCH/);
   assert.equal(changed.stdout, '');
 });
+
+function upgradeFixture(t) {
+  const f = make(t);
+  const row = (status, detail, ...paths) => ({ status, detail, paths });
+  f.evidence.schema = 'fundlix-release-notes-request@2';
+  f.evidence.upgrade = {
+    postgres: row('required', 'Apply the schema before starting the new worker', 'runtime.md'),
+    runtime: row('unchanged', 'Keep the reviewed Node image', 'package.json'),
+    config: row('optional', 'Enable the opt-in transport only when needed', 'configuration.md'),
+    worker: row('unverified', 'Active run compatibility has not been tested'),
+    rollback: row(
+      'required',
+      'Do not roll back directly. Restore a matching snapshot first',
+      'runtime.md'
+    )
+  };
+  return f;
+}
+
+test('offline verification reads the final publish request and preserves reviewed steps', (t) => {
+  const f = upgradeFixture(t);
+  const notes = releaseNotes(f);
+  for (const text of [
+    'Action required',
+    'Unchanged',
+    'Optional',
+    'Unverified',
+    'Do not roll back directly',
+    f.identity.candidateSha + '/docs/upgrade-guide.md'
+  ])
+    assert.ok(notes.includes(text));
+  const request = {
+    publish: true,
+    version: f.identity.version,
+    candidateSha: f.identity.candidateSha,
+    notes: 'Reviewed highlights\n\n' + notes.slice(notes.indexOf('## 自部署'))
+  };
+  mkdirSync(join(f.repo, '.github'));
+  f.put('.github/release.json', JSON.stringify(request));
+  f.put('plan.json', f.planBytes);
+  f.put('scope.json', JSON.stringify(f.evidence));
+  const run = () =>
+    spawnSync(
+      process.execPath,
+      [
+        script,
+        'verify-upgrade',
+        f.repo,
+        ...['plan.json', 'scope.json', '.github/release.json'].map((p) => join(f.repo, p))
+      ],
+      { encoding: 'utf8' }
+    );
+  const result = run();
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.trim(), 'UPGRADE_NOTES_MATCHED');
+  f.put(
+    '.github/release.json',
+    JSON.stringify({ ...request, notes: request.notes.replace('Action required', 'Unchanged') })
+  );
+  assert.match(run().stderr, /UPGRADE_NOTES_MISSING_OR_CHANGED/);
+  for (const changed of [
+    { version: '2.0.0' },
+    { candidateSha: 'b'.repeat(40) },
+    { publish: false },
+    { notes: null }
+  ])
+    assert.throws(
+      () => releaseNotes({ ...f, request: { ...request, ...changed } }),
+      /UPGRADE_REQUEST_MISMATCH/
+    );
+  for (const body of [
+    'Highlights only',
+    notes + notes,
+    '- **回退条件 / Rollback** · Unchanged\n\n' + notes
+  ])
+    assert.throws(
+      () => releaseNotes({ ...f, request: { ...request, notes: body } }),
+      /UPGRADE_NOTES_MISSING_OR_CHANGED/
+    );
+});
+
+test('upgrade review rejects missing, unsupported, reverted and unevidenced conclusions', (t) => {
+  const f = upgradeFixture(t);
+  const upgrade = f.evidence.upgrade;
+  const check = (patch) =>
+    releaseNotes({ ...f, evidence: { ...f.evidence, upgrade: { ...upgrade, runtime: patch } } });
+  for (const paths of [[], ['old.md'], ['unknown.md']])
+    assert.throws(() => check({ ...upgrade.runtime, paths }), /UPGRADE_EVIDENCE_MISMATCH_runtime/);
+  assert.throws(
+    () => check({ ...upgrade.runtime, status: 'safe' }),
+    /INVALID_UPGRADE_REVIEW_runtime/
+  );
+  delete upgrade.worker;
+  assert.throws(() => releaseNotes(f), /UPGRADE_REVIEW_INCOMPLETE/);
+  delete f.evidence.upgrade;
+  f.evidence.schema = 'fundlix-release-notes-request@1';
+  assert.throws(() => releaseNotes({ ...f, request: {} }), /UPGRADE_REVIEW_REQUIRED/);
+});
