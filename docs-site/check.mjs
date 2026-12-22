@@ -4,15 +4,16 @@ import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { copy, navOrder, slugs } from './content.mjs';
+import { readingPilot } from './reading-pilot.mjs';
 import { checkedIvvDisclosure, ivvEvidenceId, ivvRoute } from './ivv-disclosure.mjs';
-import { cases, examples, feeRoute, samplePathMetrics, trialRoute } from './trial-cases.mjs';
+import { cases, csi300Fees, examples, feeRoute, samplePathMetrics, trialRoute } from './trial-cases.mjs';
 
 const root = fileURLToPath(new URL('public/', import.meta.url));
 const build = fileURLToPath(new URL('build.mjs', import.meta.url));
 execFileSync(process.execPath, [build, '--check'], { stdio: 'inherit' });
 const base = 'https://hpoenixf.com/fundlix/';
 const zh = 'zh-CN/';
-const files = ['analytics.js', 'assets/fundlix-logo.svg', 'assets/xiaoling.png', 'docs.css', 'sitemap.xml', 'overview.txt', zh + 'overview.txt'];
+const files = ['llms.txt', 'analytics.js', 'local-address.js', 'assets/fundlix-logo.svg', 'assets/xiaoling.png', 'docs.css', 'sitemap.xml', 'overview.txt', zh + 'overview.txt'];
 const pages = slugs.flatMap((slug) => [slug, zh + slug]);
 const expectedFiles = [...files, ...pages.map((p) => p + 'index.html')].sort();
 function actualFiles(path = '') {
@@ -27,6 +28,23 @@ assert.deepEqual(actualFiles().sort(), expectedFiles, 'Public allowlist drift');
 const docs = new Map(
   pages.map((page) => [page, readFileSync(resolve(root, page, 'index.html'), 'utf8')])
 );
+const index = readFileSync(resolve(root, 'llms.txt'), 'utf8');
+assert.ok(index.startsWith('# Fundlix\n') && index.includes('Synthetic browser exercise') && index.includes('上交所公开文件'));
+const indexTargets = [...index.matchAll(/^- \[[^\n]+?\]\((https:\/\/[^) ]+)\)/gm)].map((match) => match[1]);
+for (const [lang, prefix] of [['en', ''], ['zh', zh]]) {
+  for (const slug of slugs) assert.ok(indexTargets.includes(base + prefix + slug), 'index route: ' + prefix + slug);
+  for (const [id] of cases[lang]) {
+    assert.ok(indexTargets.includes(base + prefix + 'try/#' + id), 'index example: ' + prefix + id);
+    assert.ok(docs.get(prefix + 'try/').includes('id="' + id + '"'));
+  }
+  assert.ok(indexTargets.includes(base + prefix + 'overview.txt'));
+  assert.match(docs.get(prefix), /href="(?:\.\.\/)?llms\.txt"/, 'homepage links to index');
+}
+for (const target of ['fundlix', 'fundlix-data', 'fundlix-eval', 'agent-engineering-suite', 'fundlix/blob/main/LICENSE'])
+  assert.ok(indexTargets.includes('https://github.com/hpoenixf/' + target), 'index source: ' + target);
+assert.ok(indexTargets.some(u => u.startsWith('https://hpoenixf.com/fundlix-article/en/articles/')));
+assert.ok(indexTargets.some(u => u.startsWith('https://hpoenixf.com/fundlix-article/articles/')));
+assert.doesNotMatch(index, /<(?:script|iframe|html)\b/i);
 const titleSet = new Set();
 const descriptionSet = new Set();
 for (const [page, html] of docs) {
@@ -45,8 +63,21 @@ for (const [page, html] of docs) {
       'Star placement: ' + label);
   }
   const scripts = [...html.matchAll(/<script type="module" src="([^"]+)"><\/script>/g)];
-  assert.equal(scripts.length, 1, label);
-  assert.equal(new URL(scripts[0][1], label).href, base + 'analytics.js', label);
+  assert.deepEqual(scripts.map(([, src]) => new URL(src, label).href),
+    [base + 'analytics.js', ...(route === 'try/' ? [base + 'local-address.js'] : [])], label);
+  for (const [, target] of html.matchAll(/(?:href|src|action|data)="([^"]+)"/g)) {
+    assert.doesNotMatch(new URL(target, label).hostname, /^(?:localhost|127\.|\[::1\])/i, label + ' must not navigate or send requests to a visitor’s local machine');
+  }
+  if (route === 'try/') {
+    const firstCase = html.indexOf('id="' + trialRoute + '"');
+    const command = html.indexOf('docker compose up --build --wait');
+    const address = html.indexOf('id="workspace-url" type="text" readonly');
+    assert.ok(firstCase > 0 && command > firstCase && address > command, label + ' local setup follows the no-install demo');
+    assert.match(html, /id="workspace-url"[^>]*value="http:\/\/127\.0\.0\.1:19876"/);
+    assert.match(html, /<label for="workspace-url">/);
+    assert.match(html, /<button type="button" id="copy-workspace-url" hidden/);
+    assert.match(html, /id="copy-status" role="status"/);
+  }
   assert.ok(!html.includes('googletagmanager.com'), 'No direct tracker on ' + label);
   assert.ok(html.includes('<html lang="' + locale + '"'), label);
   assert.equal((html.match(/<h1>/g) ?? []).length, 1, label);
@@ -54,6 +85,14 @@ for (const [page, html] of docs) {
   const description = html.match(/name="description" content="([^"]+)"/)?.[1];
   assert.ok(title && !titleSet.has(title), 'distinct title: ' + label);
   assert.ok(description && !descriptionSet.has(description), 'distinct description: ' + label);
+  const localeCopy = chinese ? copy.zh : copy.en;
+  for (const [name, value] of [['title', title], ['description', description]]) {
+    assert.ok(html.includes('property="og:' + name + '" content="' + value + '"'), label + ' Open Graph ' + name);
+    assert.ok(html.includes('name="twitter:' + name + '" content="' + value + '"'), label + ' share card ' + name);
+  }
+  const entity = JSON.parse(html.match(/<script type="application\/ld\+json">([^<]+)<\/script>/)[1]);
+  assert.equal(entity.name, localeCopy.pageTitles[slugs.indexOf(route)], label + ' localized task title');
+  assert.equal(entity.description, localeCopy.headings[slugs.indexOf(route)][1], label + ' structured-data description');
   titleSet.add(title);
   descriptionSet.add(description);
   assert.equal((html.match(/<link rel="canonical" /g) ?? []).length, 1, label);
@@ -90,6 +129,9 @@ for (const [page, html] of docs) {
   assert.ok(html.includes('property="og:image" content="' + base + 'assets/xiaoling.png"'), label);
   assert.ok(!html.includes('noindex'), label);
   if (route === '') {
+    const picker = html.split('<section class="open-tools" id="ecosystem">')[1]?.split('</section>')[0] ?? '';
+    for (const pkg of ['cli', 'data', 'eval', 'suite'])
+      assert.equal(picker.split('<code>@fundlix/' + pkg + '</code>').length - 1, 1, label + ' package picker: ' + pkg);
     const overview = readFileSync(resolve(root, page, 'overview.txt'), 'utf8');
     const localized = chinese ? copy.zh : copy.en;
     assert.ok(html.includes('<a href="overview.txt">'), label + ' directs readers to plain text');
@@ -181,6 +223,33 @@ for (const prefix of ['', zh]) {
   const suitePage = prefix + 'suite/';
   const evalHtml = docs.get(evalPage);
   const productHtml = docs.get(productPage);
+  const firstProductAction = productHtml.match(/<main[^>]*>[\s\S]*?class="actions"><a href="([^"]+)"/)?.[1];
+  assert.equal(firstProductAction, '#fee-source', productPage + ' starts with an in-page fee source');
+  for (const id of ['fee-source', 'synthetic-report', 'report-receipt']) assert.ok(productHtml.includes('id="' + id + '"'));
+  assert.doesNotMatch(productHtml, /<img[^>]+fundlix-report-readback\.gif/);
+  assert.ok(!productHtml.includes('#ivv-disclosure'), productPage + ' does not send first-time readers to IVV');
+  assert.ok(hasLink(productHtml, productPage, csi300Fees.source));
+  for (const id of ['fund-vs-benchmark', 'retirement-two-years']) {
+    assert.ok(hasLink(productHtml, productPage, base + prefix + 'try/#' + id));
+    assert.ok(docs.get(prefix + 'try/').includes('id="' + id + '"'));
+  }
+  assert.ok(productHtml.includes('id="report-execution"') && productHtml.includes('read_pdf_page') && productHtml.includes('accounting basis mismatch'));
+  assert.ok(evalHtml.includes('id="pilot-limits"') && evalHtml.includes('5.167 s') && evalHtml.includes('33.682 s') && evalHtml.includes('phase-one-results.test.mjs'));
+  for (const page of [evalHtml, productHtml]) {
+    const footer = page.split('<footer class="foot">')[1].split('</footer>')[0];
+    for (const url of ['https://github.com/hpoenixf"', 'https://github.com/hpoenixf/fundlix/blob/main/LICENSE"', 'https://github.com/hpoenixf/fundlix/issues"'])
+      assert.ok(footer.includes('href="' + url), 'Page footer: ' + url);
+  }
+  const readingPage = prefix + 'reading/';
+  const pilot = docs.get(readingPage).split('id="four-article-pilot"')[1]?.split('</section>')[0];
+  assert.ok(pilot, readingPage + ' four bounded follow-ups');
+  assert.equal(new Set(readingPilot.map(row => row.slug)).size, 4);
+  for (const row of readingPilot) {
+    const localPage = prefix + slugs[row.page];
+    const article = 'https://hpoenixf.com/fundlix-article/' + (prefix ? '' : 'en/') + 'articles/' + row.slug;
+    assert.ok(hasLink(pilot, readingPage, article) && hasLink(pilot, readingPage, base + localPage + '#' + row.anchor));
+    assert.ok(docs.get(localPage).includes('id="' + row.anchor + '"'), 'pilot destination must exist: ' + row.anchor);
+  }
   const suiteHtml = docs.get(suitePage);
   for (const fragment of ['npm install --save-exact @fundlix/eval@0.5.0', 'npx fundlix-eval pilot demo', 'npx fundlix-eval batch demo demo-cli-batch', 'href="https://www.npmjs.com/package/@fundlix/eval"'])
     assert.ok(evalHtml.includes(fragment), evalPage + ' missing ' + fragment);
@@ -278,6 +347,19 @@ for (const [home, trial, readme] of [
 ]) {
   const homeHtml = docs.get(home);
   const trialHtml = docs.get(trial);
+  const proofLink = homeHtml.match(/class="proof-link" href="([^"]+)"/)?.[1];
+  assert.ok(proofLink, home + ' hero proof link');
+  assert.equal(
+    new URL(proofLink, base + home).href,
+    base + trial + '#' + trialRoute,
+    home + ' hero links directly to the localized no-setup fund comparison'
+  );
+  for (const id of ["proof", "weights", "partial", "receipt"]) {
+    assert.ok(trialHtml.includes('id="' + id + '"'));
+    assert.ok(trialHtml.includes('class="proof-panel proof-' + id + '"'));
+  }
+  const partial = trialHtml.split('class="proof-panel proof-partial"')[1].split("</article>")[0];
+  assert.ok(!partial.includes("80%") && partial.includes("20 − 10 = 10"));
   assert.ok(homeHtml.includes('href="#investing-questions" class="button primary"'));
   assert.ok(homeHtml.includes(trial + '#' + trialRoute));
   for (const label of ['+20%', '−10%', '−20%', '¥240,000', '¥276,000', '¥14,000'])
@@ -289,8 +371,15 @@ for (const [home, trial, readme] of [
   const homeCards = homeHtml.match(/id="investing-questions">([\s\S]*?)<\/section>/)?.[1];
   assert.ok(homeCards);
   assert.equal((homeCards.match(/<article class="scene"/g) ?? []).length, 4);
-  assert.ok(homeCards.includes(trial + '#more-browser-examples'));
-  assert.ok(!homeCards.includes('#' + feeRoute));
+  assert.doesNotMatch(homeHtml, /\bIVV\b|href="[^"]*#proof"/i, home + ' home does not direct newcomers to the archived fee example');
+  assert.ok(homeCards.includes(trial + '#' + feeRoute), home + ' links to the localized CSI 300 fee disclosure');
+  const archiveAt = trialHtml.indexOf('id="advanced-evidence"');
+  assert.ok(archiveAt > trialHtml.indexOf('id="limits"'), trial + ' advanced reference comes after the beginner experience');
+  const beginner = trialHtml.slice(0, archiveAt);
+  const jump = beginner.match(/<nav class="jump"[^>]*>([\s\S]*?)<\/nav>/)?.[1];
+  assert.ok(jump?.startsWith('<a href="#' + trialRoute + '"') && jump.includes('href="#' + feeRoute + '"'), trial + ' leads with the fund comparison and local fees');
+  assert.doesNotMatch(beginner, /\bIVV\b|href="#proof"/i, trial + ' no US ticker as a beginner entry');
+  assert.ok(trialHtml.slice(archiveAt).includes('id="' + ivvRoute + '"'), trial + ' historical filing remains addressable in the advanced reference');
   const trialSections = localizedCases.map(([id]) => {
     const html = trialHtml.match(new RegExp('<section class="section" id="' + id + '">([^]*?)</section>'))?.[1];
     assert.ok(html, trial + ' trial section ' + id);

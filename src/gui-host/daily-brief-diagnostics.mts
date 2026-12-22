@@ -1,8 +1,56 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import { DAILY_TIME_ZONE } from './daily-watch.mts';
 
 type Identity = { watchId: string; date: string };
 type Role = 'combined' | 'scheduled-worker';
+const skipReasons = [
+  'sweep-active',
+  'fence-unavailable',
+  'worker-capacity',
+  'configuration-changed',
+  'trial-approval-unavailable'
+] as const;
+const sweepPhases = [
+  'lease',
+  'pending-runs',
+  'pending-mail',
+  'configuration',
+  'trial-approval',
+  'claim',
+  'after-claim'
+] as const;
+export type DailySweepPhase = (typeof sweepPhases)[number];
+type SweepCheck =
+  | { status: 'no-claim' }
+  | { status: 'skipped'; reason: (typeof skipReasons)[number] }
+  | { status: 'failed'; phase: DailySweepPhase };
+
+// Derive the suppression key from the same fields the operator sees.
+function sweepKey(check: SweepCheck) {
+  switch (check.status) {
+    case 'no-claim':
+      return check.status;
+    case 'skipped':
+      return 'skip:' + check.reason;
+    case 'failed':
+      return 'failure:' + check.phase;
+  }
+}
+
+const beijingClock = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: DAILY_TIME_ZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23'
+});
+
+function beijingMinute(time: number) {
+  return beijingClock.format(time).replace(' ', 'T');
+}
 type Generation = 'completed' | 'failed' | 'cancelled' | 'unknown';
 type Original = 'receipt-present' | 'no-canonical-report' | 'unknown';
 type NotAttempted = 'generation-not-completed' | 'primary-email-off' | 'primary-email-unconfigured';
@@ -30,6 +78,52 @@ function drain() {
 function writeDiagnostic(line: string) {
   if (pending.length < 16) pending.push(line);
   drain();
+}
+
+// This is evidence that the Worker reached a check, not proof that a Watch
+// was due. Keep the summary independent of the ledger and the occurrence log.
+export function dailyBriefSchedulerDiagnostics(
+  role: Role,
+  now: () => number,
+  write = writeDiagnostic
+) {
+  let window = -Infinity;
+  const seen = new Set<string>();
+  const emit = (fields: SweepCheck) => {
+    try {
+      const time = now();
+      if (!Number.isFinite(time)) return;
+      const bucket = Math.floor(time / 900_000);
+      if (window !== bucket) {
+        window = bucket;
+        seen.clear();
+      }
+      const key = sweepKey(fields);
+      if (seen.has(key)) return;
+      seen.add(key);
+      write(
+        JSON.stringify({
+          event: 'daily-brief-scheduler',
+          role,
+          beijingMinute: beijingMinute(time),
+          ...fields
+        }) + '\n'
+      );
+    } catch {
+      // Logging cannot block the sweep, or change its result or error.
+    }
+  };
+  return {
+    noClaim() {
+      emit({ status: 'no-claim' });
+    },
+    skipped(reason: (typeof skipReasons)[number]) {
+      if (skipReasons.includes(reason)) emit({ status: 'skipped', reason });
+    },
+    failed(phase: DailySweepPhase) {
+      if (sweepPhases.includes(phase)) emit({ status: 'failed', phase });
+    }
+  };
 }
 
 function approvedModelId(value: string | undefined) {
@@ -62,8 +156,20 @@ export function dailyBriefDiagnostics(
     }
   };
   return {
-    claimed() {
-      emit({ stage: 'schedule', status: 'claimed' });
+    claimed(scheduledAt?: string) {
+      let beijingSlot: string | undefined;
+      if (scheduledAt && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00\.000Z$/u.test(scheduledAt)) {
+        const time = Date.parse(scheduledAt);
+        if (Number.isFinite(time) && new Date(time).toISOString() === scheduledAt) {
+          const minute = beijingMinute(time);
+          if (minute.startsWith(date + 'T')) beijingSlot = minute;
+        }
+      }
+      emit({
+        stage: 'schedule',
+        status: 'claimed',
+        ...(beijingSlot ? { beijingSlot } : {})
+      });
     },
     observeTransport(fact: unknown) {
       if (

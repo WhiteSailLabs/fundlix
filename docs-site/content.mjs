@@ -14,6 +14,16 @@ export const copy = {
     techSite: 'Engineering articles',
     cta: ['Try the local demo without a key', 'Explore the workspace'],
     stage: ['Available', 'Pilot / optional mode', 'Planned'],
+    pageTitles: [
+      'Fund research and household retirement planning | Fundlix',
+      'Check fund fees and trace report citations | Fundlix Agent',
+      'Why did my fund lag the index? A no-key example | Fundlix',
+      'Available features, pilots and future plans | Fundlix roadmap',
+      'Engineering articles with exercises you can check | Fundlix',
+      'Compare agent answers on the same financial questions | Fundlix Eval',
+      'Check releases, handoffs and recovery records | Agent Engineering Suite',
+      'Check fund NAV and reference rates by date and source | Fundlix Data'
+    ],
     headings: [
       [
         'Your 24/7 AI family office',
@@ -22,7 +32,7 @@ export const copy = {
       ],
       [
         'From source to a report you can verify.',
-        'See which Fundlix capabilities you can use now, and what needs separate configuration.',
+        'Read a dated CSI 300 fund fee disclosure, then trace a separate synthetic report calculation back to both source PDFs. No account or API key needed.',
         'Fundlix product'
       ],
       [
@@ -171,14 +181,18 @@ export const copy = {
     browser: [
       'Local workspace in a browser',
       'Use Docker Engine 28+ and Compose v2 with --wait support. This command builds locally from the source checkout and starts its own PostgreSQL; there is no hosted trial here.',
-      'Open 127.0.0.1:19876 on the same computer. Select a fee or tracking synthetic source, then ask a question. Use docker compose down to stop without deleting trial data.',
+      'Only after the Docker command finishes successfully, paste the address below into a browser on the computer running Docker. It won’t open that workspace from your phone. Select a fee or tracking synthetic source, then ask a question. Use docker compose down to stop without deleting trial data.',
       'Full workspace setup'
     ],
     terminal: [
-      'Offline document comparison',
-      'Use npm and the Node.js versions listed in the current repository quickstart. Installation and the initial build need dependencies; the bundled exercise itself runs offline.',
-      'The terminal prints a run directory. To reproduce a fixed release, check out its tag before installing.',
-      'Current Node.js requirements'
+      'Run four samples in your terminal',
+      'Use npm with Node.js 24.24.0 or another supported version. Run the pinned package in an empty directory. The first install needs npm access; the demo itself needs no model key, database, or source build.',
+      'Open the four synthetic reports under runs/. These are examples, not answers to your own questions.',
+      'Verify the anonymous npm installation',
+      'Have a trusted text-layer PDF? The separate local rehearsal checks the selected file and its manifest. It does not upload it, answer a question, or generate a report.',
+      'Check one local PDF manifest',
+      'For contributors: build and run from source',
+      'Current Node.js and source requirements'
     ],
     verifyTitle: 'Verify a result',
     verify: [
@@ -255,6 +269,16 @@ export const copy = {
     techSite: '技术文章站',
     cta: ['本机试用，不用密钥', '了解研究工作台'],
     stage: ['现在可用', '试点 / 可选配置', '规划中'],
+    pageTitles: [
+      '基金研究与家庭养老规划 | Fundlix',
+      '核对基金管理费与财报引用 | Fundlix Agent',
+      '基金涨了，为什么还跑输指数？免 Key 试算 | Fundlix',
+      '现在能做什么，哪些仍在试点？| Fundlix 路线图',
+      '读工程文章，动手核对数据、评分和交付记录 | Fundlix',
+      '同一批金融题，怎样比较 Agent 的回答？| Fundlix Eval',
+      '用记录核对发版、交接和故障恢复 | Agent Engineering Suite',
+      '查基金净值与参考汇率的日期、单位和出处 | Fundlix Data'
+    ],
     headings: [
       [
         '你的 24 小时 AI 私人家办',
@@ -263,7 +287,7 @@ export const copy = {
       ],
       [
         '从一份资料到一份可核对的报告。',
-        '看看 Fundlix 现在能做什么，以及哪些能力需要单独配置。',
+        '在上交所披露里找一笔沪深300基金管理费，再从另一份合成报告的营收增幅追到两份原始 PDF。无需登录或配置密钥。',
         'Fundlix 产品能力'
       ],
       [
@@ -408,14 +432,18 @@ export const copy = {
     browser: [
       '在浏览器里打开工作台',
       '使用 Docker Engine 28 以上和支持 --wait 的 Compose v2。命令在源码目录本机构建、启动独立 PostgreSQL；这里并没有提供托管试用。',
-      '在同一台电脑打开 127.0.0.1:19876，选择费用或跟踪表现的合成资料提问。用 docker compose down 停止试用并保留数据。',
+      '等 Docker 命令成功结束，再把下面的地址粘贴到运行 Docker 的那台电脑的浏览器。手机打不开另一台电脑上的工作台。选择费用或跟踪表现的合成资料提问。用 docker compose down 停止试用并保留数据。',
       '工作台完整步骤'
     ],
     terminal: [
-      '在命令行离线对比文档',
-      '准备 npm 和仓库快速上手里当前支持的 Node.js 版本。首次安装和构建需要依赖；内置例子本身可以离线运行。',
-      '终端会打印运行目录。要复现固定发布，先检出对应的版本标签，再装依赖。',
-      '当前 Node.js 支持版本'
+      '在终端跑四份离线样例',
+      '准备 npm 和 Node.js 24.24.0（或其他受支持版本），在空目录运行固定版本。首次安装要访问 npm；演示无需模型密钥、数据库或源码构建。',
+      '在 runs/ 下打开四份合成报告。它们是样例，不是对你自己问题的回答。',
+      '查看 npm 匿名安装验证',
+      '有可信且带文字层的 PDF？单独做本地演练，只核对选中的文件和清单，不上传、不回答问题，也不生成报告。',
+      '核对一份本地 PDF 的清单',
+      '贡献者：从源码构建和运行',
+      '当前 Node.js 和源码依赖要求'
     ],
     verifyTitle: '核对这次结果',
     verify: [

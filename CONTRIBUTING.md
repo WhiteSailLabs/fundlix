@@ -2,11 +2,31 @@
 
 ## First contribution / 第一次贡献
 
-Pick an [open good first issue](https://github.com/hpoenixf/fundlix/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22).
-Check the comments and linked PRs before starting. The issue defines the change; the checks below
-are examples, not a list of unclaimed tasks.
+Use the live GitHub views below to find where to start. A search result is a lead, not a claim or review decision.
+下面是 GitHub 实时筛选入口。搜索结果只是线索，不代表已经认领或完成评审。
 
-先从上面的列表选一项，查看讨论和关联 PR，避免重复工作。改动范围看具体 Issue，下面的示例不代表任务还没人做。
+| Looking for / 想找什么 | Open in GitHub / 直接入口 | What to check / 如何确认 |
+| --- | --- | --- |
+| A first task / 新人任务 | [Unassigned starter candidates / 无指派的候选任务](https://github.com/hpoenixf/fundlix/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22%20no%3Aassignee) | Read the latest claim comments and linked PRs before starting; no assignee does not mean unclaimed. / 先看最新认领留言和关联 PR；没人指派不等于没人接。 |
+| An external contribution / 外部贡献 | [Open PRs by accounts other than the repository owner / 非仓库所有者账号的开放 PR](https://github.com/hpoenixf/fundlix/pulls?q=is%3Apr%20is%3Aopen%20-author%3Ahpoenixf) · [All open PRs / 全部开放 PR](https://github.com/hpoenixf/fundlix/pulls?q=is%3Apr%20is%3Aopen) | This inbox includes drafts and filters by author account, not team membership. Confirm who opened the PR and whether it is ready for review. If empty, no PR matched the filter; check all open PRs if the author is unclear. / 包含草稿，只按作者账号筛选，不判断团队身份。请核对作者和是否待审。列表为空表示本次无匹配；作者身份不明时查看全部开放 PR。 |
+| Maintainer work in progress / 维护者草稿 | [Repository owner's open drafts / 仓库所有者的开放草稿](https://github.com/hpoenixf/fundlix/pulls?q=is%3Apr%20is%3Aopen%20author%3Ahpoenixf%20draft%3Atrue) | This shortlist covers the owner's account only; a draft is not ready for review. Other maintainers' drafts may appear under all open PRs. / 此列表仅覆盖所有者账号；草稿未进入正式评审。其他维护者的草稿可在全部开放 PR 查找。 |
+| This release vs. later / 当前版本与长期规划 | [Open milestones / 开放里程碑](https://github.com/hpoenixf/fundlix/milestones?state=open) · [Published releases / 已发版本](https://github.com/hpoenixf/fundlix/releases) · [Roadmap issues / 路线图事项](https://github.com/hpoenixf/fundlix/issues?q=is%3Aissue%20is%3Aopen%20label%3Aroadmap) | Use the linked milestone to confirm a target version. An issue without a milestone has no confirmed version in this view; a roadmap item is not a delivery promise. / 以 Issue 关联的里程碑确认计划版本；没有里程碑就不在这里推断版本，路线图不等于交付承诺。 |
+
+### Check who acts next / 确认下一步由谁处理
+
+- **Claims / 认领。** An unassigned issue with a pending `/claim` needs a maintainer decision, not a second claim. A confirmed claim or active linked PR means work is underway. An explicit hand-back makes it a candidate again only after checking for other live claims or PRs. Competing or contradictory records need maintainer review. / 无指派但有待确认的 `/claim`，先等维护者，不抢接。认领已确认或有关联 PR 在审，视为进行中。明确交回后，还需确认没有其他有效认领或在审 PR；多人竞争或记录矛盾则交维护者核对。
+- **Review / 评审。** An external draft stays visible, but the author must mark it ready. On a ready PR, check the review timeline: unresolved requested changes normally need the author's update; after that, check whether re-review was requested. A ready PR awaiting its first review needs a reviewer. If CI, reviews or ownership disagree, use the PR timeline rather than guessing. / 外部草稿仍可见，但需由作者转为待审。正式 PR 看评审时间线：未解决的修改请求通常等作者，作者更新后再看是否已请求复审；尚无首次审查看评审方。CI、评审或责任人有冲突时，以 PR 记录为准，不猜。
+- **Refresh / 刷新。** Reopen the search to get current GitHub results, then open the Issue or PR for the authoritative timeline. An empty view only describes that filter. / 重新打开筛选获取当前结果，再点进原 Issue 或 PR 查时间线。空列表只代表该筛选无匹配。
+
+### Open your PR from a fork / 从自己的 fork 提 PR
+
+For a starter issue, follow the claiming rules below before starting. / 新人题请先按下文完成认领，再开始开发。
+
+1. [Fork this repository](https://github.com/hpoenixf/fundlix/fork) to your own GitHub account. Sync an existing fork instead of making a new one. / [Fork 本仓库](https://github.com/hpoenixf/fundlix/fork) 到自己的账号；已有 fork 就同步，不必重建。
+2. Create a branch in your fork and run the checks requested by the issue or this guide. / 在自己的 fork 开分支，按题目或本指南完成自测。
+3. [Open a PR across forks](https://docs.github.com/en/pull-requests/how-tos/create-pull-requests/creating-a-pull-request-from-a-fork): base is `hpoenixf/fundlix:main`; compare is your fork branch. Link the issue and include your test results. / base 选上游 `hpoenixf/fundlix:main`，compare 选你自己的分支，并关联 Issue、贴上测试结果。
+
+External code contributions normally use a fork; write access to this repository is not required. Reporting or reviewing does not require a fork. After merge, decide whether to keep yours. / 外部代码贡献默认走 fork，不需要原仓写权限。反馈或评审无需 fork；合并后是否保留由作者决定。
 
 ### Link your pull request / 关联 PR
 

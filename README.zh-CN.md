@@ -37,7 +37,7 @@
 
 离线 CLI 可用 **Node.js 22.23.2 至 22.x**、**24.12.0 至 24.x**（均已在 Linux 验证）或 **26.15.1 至 26.x**，并需要 npm。安装依赖后，示例不需要模型密钥。Node 22 和 24 仅用于离线 CLI。自托管、账号安装等其他路径请使用已修复的 Node 26；[可复现发布构建](scripts/deploy/build-open-release.sh)和可选的[固定代理网络配置](src/web/platform-profile.mts)固定使用 **26.15.1**。
 
-在空目录运行 `npx --yes @fundlix/cli@1.9.0 demo` 即可试用[独立 CLI](packages/cli/README.md)。npm CLI 与服务端独立版本管理。四份合成示例报告会保存在当前目录的 `runs/` 下。从源码运行时，可以使用下面的 POSIX shell 命令。
+在空目录运行 `npm exec --yes --ignore-scripts --package=@fundlix/cli@latest -- fundlix demo` 即可试用 [npm 独立 CLI](https://www.npmjs.com/package/@fundlix/cli)。首次安装需要访问 npm；演示随后把四份合成报告写到 `runs/`，不需要模型密钥或数据库。要复现[已核验的 npm 2.0.2 安装](https://github.com/hpoenixf/fundlix/actions/runs/50633535029/job/156237761089)，改用 `npm exec --yes --ignore-scripts --package=@fundlix/cli@2.0.2 -- fundlix demo`。npm CLI 和服务端各自管理版本。更多命令见 [CLI 指南](packages/cli/README.md)，从源码运行则用下方的 POSIX 命令。
 
 ```sh
 # main 是持续演进的开发分支；复现固定版本时使用对应 Release tag
@@ -73,7 +73,7 @@ npm run agent -- --case document-compare
 <a id="module-map"></a>
 ## 现在有哪些模块，做到哪了？
 
-**审阅版本: v2.0.3** · [模块、源码与证据](docs/module-status.zh-CN.md) · [交互地图](https://hpoenixf.com/fundlix-article/open-etf-agent#module-map) · [完整矩阵](docs/assets/module-map.zh-CN.svg) · [六层文章原文](https://github.com/hpoenixf/fundlix-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md) · [各版验证](docs/verification/README.zh-CN.md)
+**审阅版本: v2.1.0** · [模块、源码与证据](docs/module-status.zh-CN.md) · [交互地图](https://hpoenixf.com/fundlix-article/open-etf-agent#module-map) · [完整矩阵](docs/assets/module-map.zh-CN.svg) · [六层文章原文](https://github.com/hpoenixf/fundlix-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md) · [各版验证](docs/verification/README.zh-CN.md)
 
 六层图展示公开实现范围，并非功能完成率。
 <!-- module-map:end -->
@@ -84,9 +84,9 @@ npm run agent -- --case document-compare
 
 **最近三个 GitHub 正式发布**
 
-- **[v2.0.3](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.3) · 账号 Web 接入 Fundlix Data，养老练习可读回已确认的结果。** [查询说明](docs/account-postgres-qualification.md#multiple-owner-data-sources)
-- **[v2.0.2](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.2) · 增加不依赖 Go 的 Owner 工具入口和可选账户安装器。** [范围与验收](docs/handoffs/v2.0.2-release-preflight.md)
-- **[v2.0.1](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.1) · 安装前验包，安装后核对版本与摘要。** [范围与验收](docs/handoffs/v2.0.1-release-preflight.md)
+- **[v2.1.0](https://github.com/hpoenixf/fundlix/releases/tag/v2.1.0) · 从合成报告追溯到原始 PDF，区分离线复算与模型评测，CLI 包内指南固定使用同包版本。** [范围与验证](docs/handoffs/v2.1.0-release-preflight.md)
+- **[v2.0.8](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.8) · 早晚报 Worker 日志区分未认领、跳过和失败阶段，在同一 15 分钟窗口内按类型去重。** [范围与验证](docs/handoffs/v2.0.8-release-preflight.md)
+- **[v2.0.7](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.7) · 可选的所有者定时报告，使用合成 SMTP 中继验证早报、晚报分别投递。** [范围与验证](docs/handoffs/v2.0.7-release-preflight.md)
 
 上述发布指 GitHub 开源项目；托管预发和正式环境单独升级。
 

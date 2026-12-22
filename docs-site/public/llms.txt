@@ -1,0 +1,64 @@
+# Fundlix
+
+> An open-source research and household wealth workspace. 开源投资研究与家庭财富规划工作台。
+
+The browser exercises use synthetic inputs unless marked as dated public disclosures. They are not live quotes or investment recommendations.
+浏览器试算采用模拟数据；若是实际披露，会列出文件日期和出处。示例不是实时报价或投资建议。
+
+## English: start with a question
+
+- [My fund went up. Why did it lag the index?](https://hpoenixf.com/fundlix/try/#fund-vs-benchmark): Synthetic browser exercise; no installation or key.
+- [How do you compare the CSI 300 and STAR 50 fairly?](https://hpoenixf.com/fundlix/try/#csi300-vs-star50): Synthetic browser exercise; no installation or key.
+- [Do my Nasdaq-100 and global equity funds overlap?](https://hpoenixf.com/fundlix/try/#fund-holdings-overlap): Synthetic browser exercise; no installation or key.
+- [How much could two more working years close my retirement gap?](https://hpoenixf.com/fundlix/try/#retirement-two-years): Synthetic browser exercise; no installation or key.
+- [Could my household manage six months if I couldn’t work?](https://hpoenixf.com/fundlix/try/#income-gap-insurance): Synthetic browser exercise; no installation or key.
+- [Where is a CSI 300 ETF’s management fee listed?](https://hpoenixf.com/fundlix/try/#csi300-etf-fees): Dated Shanghai Stock Exchange filing; see the source document.
+
+## English: product pages and selected reading
+
+- [Home](https://hpoenixf.com/fundlix/): See where your funds overlap, compare retirement plans and trace each finding back to its source. Run Fundlix on your own machine.
+- [Fundlix Agent](https://hpoenixf.com/fundlix/product/): Read a dated CSI 300 fund fee disclosure, then trace a separate synthetic report calculation back to both source PDFs. No account or API key needed.
+- [Fundlix Data](https://hpoenixf.com/fundlix/data/): From fund NAV to reference rates, keep the date, unit and source together. Compare feeds and check what was disclosed by a given date.
+- [Fundlix Eval](https://hpoenixf.com/fundlix/eval/): Compare agents and models on the same financial questions. Keep failures visible and rescore original answers with new rubrics.
+- [Engineering Suite](https://hpoenixf.com/fundlix/suite/): Open-source tools for developers working with coding agents. Coordinate edits, check what shipped and investigate failures from saved records. No Fundlix installation required.
+- [Try & docs](https://hpoenixf.com/fundlix/try/): Explore examples here or try the local workspace and CLI. Synthetic demos need no model key.
+- [Articles](https://hpoenixf.com/fundlix/reading/): Selected engineering notes that explain the product behind the report. Full technical lessons stay on the separate engineering site.
+- [Roadmap](https://hpoenixf.com/fundlix/roadmap/): Our direction: help people explain how their money, time and life choices fit together. Here is what exists, what is in pilot and what is planned.
+- [Plain-text overview](https://hpoenixf.com/fundlix/overview.txt)
+- [From first question to reopening the report](https://hpoenixf.com/fundlix-article/en/articles/open-etf-agent-verify-and-reopen-research)
+- [How an Agent can evolve without moving everything at once](https://hpoenixf.com/fundlix-article/en/articles/agent-independent-evolution-panorama)
+- [When can two Agent runs be compared?](https://hpoenixf.com/fundlix-article/en/articles/agent-comparison-eligible-pairs)
+- [The six-layer view: prompt to answer](https://hpoenixf.com/fundlix-article/en/articles/017-prompt-to-answer-six-layer-panorama-v3)
+
+## 简体中文：从问题开始
+
+- [基金涨了，为什么还跑输指数？](https://hpoenixf.com/fundlix/zh-CN/try/#fund-vs-benchmark): 免安装、免 Key 的模拟试算。
+- [沪深300和科创50，怎么比才公平？](https://hpoenixf.com/fundlix/zh-CN/try/#csi300-vs-star50): 免安装、免 Key 的模拟试算。
+- [纳指100和全球股票基金，买重了吗？](https://hpoenixf.com/fundlix/zh-CN/try/#fund-holdings-overlap): 免安装、免 Key 的模拟试算。
+- [如果我晚退休两年，养老缺口能少多少？](https://hpoenixf.com/fundlix/zh-CN/try/#retirement-two-years): 免安装、免 Key 的模拟试算。
+- [如果我半年不能工作，家庭现金流扛得住吗？](https://hpoenixf.com/fundlix/zh-CN/try/#income-gap-insurance): 免安装、免 Key 的模拟试算。
+- [一只沪深300 ETF 的管理费在哪看？](https://hpoenixf.com/fundlix/zh-CN/try/#csi300-etf-fees): 带日期的上交所公开文件，见原文。
+
+## 简体中文：产品与精选文章
+
+- [首页](https://hpoenixf.com/fundlix/zh-CN/): 基金买重了多少？晚两年退休，资金缺口能少多少？用 Fundlix 比较方案，沿着报告里的引用核对原始资料。
+- [Fundlix Agent](https://hpoenixf.com/fundlix/zh-CN/product/): 在上交所披露里找一笔沪深300基金管理费，再从另一份合成报告的营收增幅追到两份原始 PDF。无需登录或配置密钥。
+- [Fundlix Data](https://hpoenixf.com/fundlix/zh-CN/data/): 从基金净值到海外利率，按来源、日期和单位核对每条记录。支持双源比较，历史复盘只使用当时已披露的数据。
+- [Fundlix Eval](https://hpoenixf.com/fundlix/zh-CN/eval/): 用同一组金融问题比较不同 Agent 和模型。保留原答、评分依据和失败记录，换一套规则也能复评。
+- [研发套件](https://hpoenixf.com/fundlix/zh-CN/suite/): 给和 AI 一起写代码的开发者。动手前看谁在改同一文件，发版时核对实际运行的版本，出故障后判断能否接着做。可以独立使用，无需安装 Fundlix。
+- [试用与文档](https://hpoenixf.com/fundlix/zh-CN/try/): 先在浏览器里看案例，或在本机启动工作台与命令行。合成演示无需模型密钥。
+- [技术文章](https://hpoenixf.com/fundlix/zh-CN/reading/): 精选与产品最相关的工程文章，解释报告背后的实现。完整教程仍放在独立技术站。
+- [路线图](https://hpoenixf.com/fundlix/zh-CN/roadmap/): 我们想帮助用户说清钱、时间和人生选择怎样彼此影响。这里区分当前可用、试点和后续规划。
+- [纯文本概览](https://hpoenixf.com/fundlix/zh-CN/overview.txt)
+- [从第一次提问到重新打开](https://hpoenixf.com/fundlix-article/articles/open-etf-agent-verify-and-reopen-research)
+- [让模型、Agent 和服务各自升级](https://hpoenixf.com/fundlix-article/articles/agent-independent-evolution-panorama)
+- [什么样的两次 Agent 运行，可以放在一起比较？](https://hpoenixf.com/fundlix-article/articles/agent-comparison-eligible-pairs)
+- [从提示词到答案：六层能力全景](https://hpoenixf.com/fundlix-article/articles/017-prompt-to-answer-six-layer-panorama-v3)
+
+## Source and license / 源码与许可
+
+- [Fundlix Agent](https://github.com/hpoenixf/fundlix)
+- [Fundlix Data](https://github.com/hpoenixf/fundlix-data)
+- [Fundlix Eval](https://github.com/hpoenixf/fundlix-eval)
+- [Agent Engineering Suite](https://github.com/hpoenixf/agent-engineering-suite)
+- [MIT code license / 主仓代码许可](https://github.com/hpoenixf/fundlix/blob/main/LICENSE): Third-party source documents retain their own terms. 第三方披露材料不适用主仓代码许可。

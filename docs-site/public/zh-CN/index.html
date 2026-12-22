@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Fundlix · 首页 — 你的 24 小时 AI 私人家办</title>
+<title>基金研究与家庭养老规划 | Fundlix</title>
 <meta name="description" content="基金买重了多少？晚两年退休，资金缺口能少多少？用 Fundlix 比较方案，沿着报告里的引用核对原始资料。">
 <link rel="canonical" href="https://hpoenixf.com/fundlix/zh-CN/">
 <link rel="alternate" type="text/plain" href="https://hpoenixf.com/fundlix/zh-CN/overview.txt">
@@ -10,7 +10,7 @@
 <link rel="alternate" hreflang="x-default" href="https://hpoenixf.com/fundlix/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Fundlix">
-<meta property="og:title" content="Fundlix · 首页 — 你的 24 小时 AI 私人家办">
+<meta property="og:title" content="基金研究与家庭养老规划 | Fundlix">
 <meta property="og:description" content="基金买重了多少？晚两年退休，资金缺口能少多少？用 Fundlix 比较方案，沿着报告里的引用核对原始资料。">
 <meta property="og:url" content="https://hpoenixf.com/fundlix/zh-CN/">
 <meta property="og:locale" content="zh_CN">
@@ -21,11 +21,11 @@
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:alt" content="Fundlix 吉祥物小翎">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Fundlix · 首页 — 你的 24 小时 AI 私人家办">
+<meta name="twitter:title" content="基金研究与家庭养老规划 | Fundlix">
 <meta name="twitter:description" content="基金买重了多少？晚两年退休，资金缺口能少多少？用 Fundlix 比较方案，沿着报告里的引用核对原始资料。">
 <meta name="twitter:image" content="https://hpoenixf.com/fundlix/assets/xiaoling.png">
 <meta name="twitter:image:alt" content="Fundlix 吉祥物小翎">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebPage","url":"https://hpoenixf.com/fundlix/zh-CN/","name":"Fundlix · 首页 — 你的 24 小时 AI 私人家办","description":"基金买重了多少？晚两年退休，资金缺口能少多少？用 Fundlix 比较方案，沿着报告里的引用核对原始资料。","inLanguage":"zh-CN","isPartOf":{"@type":"WebSite","url":"https://hpoenixf.com/fundlix/","name":"Fundlix"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebPage","url":"https://hpoenixf.com/fundlix/zh-CN/","name":"基金研究与家庭养老规划 | Fundlix","description":"基金买重了多少？晚两年退休，资金缺口能少多少？用 Fundlix 比较方案，沿着报告里的引用核对原始资料。","inLanguage":"zh-CN","isPartOf":{"@type":"WebSite","url":"https://hpoenixf.com/fundlix/","name":"Fundlix"}}</script>
 <script type="module" src="../analytics.js"></script>
 <link rel="icon" type="image/png" href="../assets/xiaoling.png">
 <link rel="stylesheet" href="../docs.css">
@@ -40,7 +40,8 @@
     <p>基金买重了多少？晚两年退休，资金缺口能少多少？用 Fundlix 比较方案，沿着报告里的引用核对原始资料。</p>
     <div class="actions"><a href="#investing-questions" class="button primary">立即体验 →</a>
       <a href="https://github.com/hpoenixf/fundlix" class="button">☆ 去 GitHub 点 Star</a></div>
-    <small>直接体验合成案例，无需登录或上传持仓。</small></div>
+    <a class="proof-link" href="../zh-CN/try/#fund-vs-benchmark">我的基金涨了，为什么还跑输指数？ →</a>
+    <small>直接在浏览器核对合成示例，不用安装、登录或 Key。</small></div>
     <div class="report">
     <div class="report-head"><img width="38" height="38" src="../assets/xiaoling.png" alt="Fundlix 吉祥物小翎">
       <strong>小翎 · 基金对比</strong><small>合成示例</small></div>
@@ -83,17 +84,18 @@
     <meter min="0" max="20000" value="6000" aria-label="六个月后余额">¥6,000</meter></div></div></article></fieldset>
     <div class="extras" id="verify">更多示例
       <a href="../zh-CN/try/#fund-vs-benchmark">基金为何跑输基准？</a>
-      <a href="../zh-CN/try/#more-browser-examples">查基金费率原表 →</a>
+      <a href="../zh-CN/try/#csi300-etf-fees">沪深300基金的管理费，在哪查？ →</a>
     </div></section><section class="open-tools" id="ecosystem">
     <div class="eyebrow">开源生态</div><h2>为开发者准备的独立工具</h2>
+    <p>先在浏览器试，不用装包。想在自己的项目里用？按任务选一个就行，不必全装。</p>
     <div class="tool-grid"><a class="project" href="../zh-CN/data/"><span class="tool-label">金融数据</span>
       <strong>Fundlix Data</strong><span class="sample sample-data"><span>NY Fed <b>SOFR</b></span><span>BLS <b>CPI-U</b></span><span>ECB <b>EUR/USD</b></span></span>
-      <span>查基金净值、披露持仓、美股日线与宏观指标。核对数据的日期和来源。</span><span class="go">浏览数据目录 →</span></a><a class="project" href="../zh-CN/eval/"><span class="tool-label">Agent 评测 · 严格通过</span>
+      <span>查基金净值、披露持仓、美股日线与宏观指标。核对数据的日期和来源。</span><code>@fundlix/data</code><span class="go">浏览数据目录 →</span></a><a class="project" href="../zh-CN/eval/"><span class="tool-label">Agent 评测 · 严格通过</span>
       <strong>Fundlix Eval</strong><span class="sample sample-eval"><span>单 Agent<svg viewBox="0 0 120 8"><rect width="120" height="8" rx="4"/><rect width="32" height="8" rx="4"/></svg><b>8/30</b></span><span>双 Agent<svg viewBox="0 0 120 8"><rect width="120" height="8" rx="4"/><rect width="40" height="8" rx="4"/></svg><b>10/30</b></span></span>
-      <span>单 Agent 和双 Agent，哪个表现更好？逐题对比原答、得分和耗时。</span><span class="go">看 30 题实测 →</span></a><a class="project" href="../zh-CN/suite/"><span class="tool-label">研发套件 · 发布示例</span>
+      <span>单 Agent 和双 Agent，哪个表现更好？逐题对比原答、得分和耗时。</span><code>@fundlix/eval</code><span class="go">看 30 题实测 →</span></a><a class="project" href="../zh-CN/suite/"><span class="tool-label">研发套件 · 发布示例</span>
       <strong>Agent Engineering Suite</strong><span class="sample sample-suite"><span>Web<b>✓ 已匹配</b></span><span>Worker<b>≠ 版本不同</b></span><span>Scheduler<b>– 待核对</b></span></span>
-      <span>用九个独立模块梳理需求、审查代码、交接任务。按记录核对发布与故障恢复。</span><span class="go">探索研发流程 →</span></a>
-    </div><div class="extras">想在本地运行 Agent？
-    <a href="../zh-CN/product/#capabilities">了解工作台与命令行 →</a></div></section><section class="community" id="operate"><div><div class="eyebrow">Fundlix</div><h2>一起建设 Fundlix</h2></div><div class="actions"><a href="https://github.com/hpoenixf/fundlix/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22" class="button primary">参与贡献 ↗</a><a href="https://www.npmjs.com/org/fundlix">npm ↗</a><a href="https://github.com/hpoenixf/fundlix/releases/latest">版本发布 ↗</a><a href="https://hpoenixf.com/fundlix-article/open-etf-agent">技术文章站 ↗</a></div></section><div class="fine" id="limits">自带例子用合成数据，不下单、不读线上账户、不发邮件。结果用于研究和学习，不是投资建议。 <a href="overview.txt">阅读纯文本产品说明</a></div></div></main>
+      <span>用九个独立模块梳理需求、审查代码、交接任务。按记录核对发布与故障恢复。</span><code>@fundlix/suite</code><span class="go">探索研发流程 →</span></a>
+    </div><div class="extras">想在本地用 Agent 跑一份研究报告？ <code>@fundlix/cli</code>
+    <a href="../zh-CN/product/#capabilities">了解工作台与命令行 →</a></div></section><section class="community" id="operate"><div><div class="eyebrow">Fundlix</div><h2>一起建设 Fundlix</h2></div><div class="actions"><a href="https://github.com/hpoenixf/fundlix/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22" class="button primary">参与贡献 ↗</a><a href="https://www.npmjs.com/org/fundlix">npm ↗</a><a href="https://github.com/hpoenixf/fundlix/releases/latest">版本发布 ↗</a><a href="https://hpoenixf.com/fundlix-article/open-etf-agent">技术文章站 ↗</a></div></section><div class="fine" id="limits">自带例子用合成数据，不下单、不读线上账户、不发邮件。结果用于研究和学习，不是投资建议。 <a href="overview.txt">阅读纯文本产品说明</a> · <a href="../llms.txt">双语试用与文档索引</a></div></div></main>
 <footer class="foot"><div class="shell"><span>产品站 · 不提供投资建议</span><span><a href="https://hpoenixf.com/fundlix-article/open-etf-agent">技术文章站</a> · <a href="https://github.com/hpoenixf/fundlix">GitHub</a></span></div></footer>
 </body></html>

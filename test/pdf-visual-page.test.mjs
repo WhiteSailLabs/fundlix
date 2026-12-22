@@ -346,7 +346,7 @@ test(
   'visual consent, provider support and page bounds precede any network request',
   available,
   async (t) => {
-    const { submit, ref, work, bundle } = await setup(t);
+    const { submit, ref, work, bundle, projectDir } = await setup(t);
     for (const sendImagePage of [0, 3, 1.5, '2'])
       await assert.rejects(submit({ sendImagePage }), /PDF_INVALID_PAGE/);
     for (const key of Object.keys(authority))
@@ -367,6 +367,13 @@ test(
       renderSelectedPage({ ...bundle.pdfSnapshot, pages: ['', 'native text'] }, 2),
       /PDF_VISUAL_REQUIRES_SCAN/
     );
+    // Check the public submission entry point, not only the frozen method validator.
+    await assert.rejects(
+      submit({ methodPreview: {}, reportDelivery: 'artifact-required@1' }),
+      /TEMPLATE_METHOD_SCOPE/
+    );
+    assert.equal(existsSync(join(projectDir, 'tasks', ref.runId + '.json')), false);
+    await assert.rejects(inspectResearchTask(ref), /ENOENT/);
     await submit();
     await assert.rejects(submit({ sendImagePage: 1 }), /PROJECT_TASK_ALREADY_DEFINED/);
     await cancelResearchTask(ref);
