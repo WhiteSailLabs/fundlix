@@ -13,6 +13,18 @@ const verifier = fileURLToPath(
 const run = (file, ...args) => spawnSync(process.execPath, [file, ...args], { encoding: 'utf8' });
 const filenames = ['report.json', 'report.csv', 'report.html', 'manifest.json'];
 
+test('the original verifier entry retains its one-directory usage contract', () => {
+  for (const args of [[], ['example-one', 'example-two']]) {
+    const result = run(verifier, ...args);
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, '');
+    assert.equal(
+      result.stderr,
+      'Usage: node src/portfolio-ledger/verify-export-cli.mjs BUNDLE_DIR\n'
+    );
+  }
+});
+
 test('verify a copied synthetic export and identify individual failures', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'portfolio-receipt-'));
   t.after(() => rm(root, { recursive: true, force: true }));
