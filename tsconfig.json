@@ -13,5 +13,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["src/**/*.mts", "test/types/**/*.mts"]
+  "include": ["src/**/*.mts", "src/data/**/*.mjs", "test/types/**/*.mts"]
 }

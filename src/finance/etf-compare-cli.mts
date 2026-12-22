@@ -4,10 +4,11 @@ import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { extname } from 'node:path';
 import { parseArgs } from 'node:util';
-import { compareEtfSnapshots, parseEtfSnapshot } from './etf-compare.mts';
+import { compareEtfSnapshots, parseEtfSnapshot, validateEtfSnapshot } from './etf-compare.mts';
 
 const usage =
-  'Usage: node src/etf-compare-cli.mjs --left FILE --right FILE --start YYYY-MM-DD --end YYYY-MM-DD [--format json|html|csv]\n';
+  'Usage: node src/etf-compare-cli.mjs --left FILE --right FILE --start YYYY-MM-DD --end YYYY-MM-DD [--format json|html|csv]\n' +
+  '       node src/etf-compare-cli.mjs validate --input FILE\n';
 async function load(path: string) {
   const max = 2 * 1024 * 1024;
   const handle = await open(path, constants.O_RDONLY | constants.O_NONBLOCK);
@@ -53,6 +54,29 @@ function renderCsv({ holdings, sectors, fees, returns }: ReturnType<typeof compa
 }
 
 if (process.argv.length === 3 && process.argv[2] === '--help') process.stdout.write(usage);
+else if (process.argv[2] === 'validate')
+  try {
+    const { values, tokens } = parseArgs({
+      args: process.argv.slice(3),
+      options: { input: { type: 'string' } },
+      tokens: true
+    });
+    if (tokens.length !== Object.keys(values).length || !values.input)
+      throw new Error('INVALID_OPTIONS');
+    const { snapshot } = await load(values.input);
+    process.stdout.write(
+      JSON.stringify({ status: 'valid', ...validateEtfSnapshot(snapshot) }) + '\n'
+    );
+  } catch (error) {
+    process.stderr.write(
+      (error instanceof Error && /^[A-Z_]{3,60}$/.test(error.message)
+        ? error.message
+        : 'ETF_COMPARISON_FAILED') +
+        '\n' +
+        usage
+    );
+    process.exitCode = 1;
+  }
 else
   try {
     const { values, tokens } = parseArgs({

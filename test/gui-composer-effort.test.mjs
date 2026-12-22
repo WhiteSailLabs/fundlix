@@ -833,3 +833,35 @@ test('legacy answer missing chart anchors puts a labeled overview before the fir
   assert.equal(block.children[2].children[0].textContent, '图表概览 · 2 张');
   assert.equal(run('finish().map(n=>n.textContent).join(",")'), 'a,b');
 });
+
+test('direct data is scoped to the signed-in catalog and never submits a chat', async () => {
+  const { get, run, calls } = boot();
+  run('configureDataPanel()');
+  const panel = get('owner-direct-data');
+  assert.equal(panel.hidden, true);
+  run(`state.workspace.dataSources=[{title:'Fund NAV',handle:'hithink-nav',unit:'CNY',basis:'day',symbol:'fund code'}];
+ state.workspace.usageScope='workspace-bound';configureDataPanel();
+ api=async(path,body,timeout,scope)=>{calls.push(JSON.parse(JSON.stringify({path,body,scope})));return {status:'available',unit:'CNY',value:'1.234'}};`);
+  assert.equal(panel.hidden, false);
+  const [, picker, , fields, query, clear, result] = panel.children;
+  assert.equal(picker.children.length, 1);
+  assert.equal(query.type, 'button');
+  fields.querySelectorAll = () => fields.children.map((label) => label.children[0]);
+  fields.querySelectorAll().forEach((input, i) => {
+    input.value = ['110020.of', 'a', '2025-01-03'][i];
+  });
+  await query.onclick();
+  assert.deepEqual(structuredClone(calls), [
+    {
+      path: '/api/owner/data/query',
+      body: { handle: 'hithink-nav', symbol: '110020.OF', shareClass: 'A', on: '2025-01-03' },
+      scope: 'workspace-bound'
+    }
+  ]);
+  assert.equal(result.children[1].textContent, '1.234 CNY');
+  clear.onclick();
+  assert.equal(result.children.length, 0);
+  run('delete state.workspace.dataSources;configureDataPanel()');
+  assert.equal(panel.hidden, true);
+  assert.equal(panel.children.length, 0);
+});

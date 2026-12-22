@@ -111,6 +111,7 @@ export type ProjectRecord = {
 };
 export type Group = { policy: string; groupId: string };
 export type Approval = {
+  ownerData?: 'fundlix-public-sofr@1' | 'fundlix-owner-sources@1';
   syntheticDataApproved?: boolean;
   providerApproved?: boolean;
   dataApproved?: boolean;
@@ -182,6 +183,7 @@ export type FrozenTask = UserSelection & {
   researchControl?: string;
   chartPromptRevision?: string;
   financialMethodsRevision?: string;
+  ownerData?: Approval['ownerData'];
   ownerWebExcerptRevision?: string;
   ownerEvidenceReadRevision?: string;
   researchProfileRevision?: string;
@@ -220,6 +222,7 @@ export type Controls = {
   >[0]['searchSettings'];
   ownerWindFetch?: typeof fetch;
   publicSofrHost?: object;
+  ownerDataAuthority?: object;
   observeGuiRun?: (event: unknown) => unknown;
   observeOpenAIResponsesUsage?: DirectOptions['observeUsageShape'];
   ownerAdmission?: boolean;

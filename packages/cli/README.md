@@ -1,4 +1,4 @@
-# Fundlix CLI · 1.9.0
+# Fundlix CLI
 
 ## Install by version / 按版本安装
 
@@ -11,15 +11,15 @@ server or database. Supported Node releases start at 22.23.2, 24.12.0 and
 模型密钥、服务端或数据库。Node 支持 22.23.2、24.12.0、26.15.1 起的对应大版本。
 
 ```sh
-npm exec --yes --package=@fundlix/cli@1.9.0 -- fundlix demo
-npm install -g --ignore-scripts @fundlix/cli@1.9.0
+cli_version="$(npm view @fundlix/cli dist-tags.latest)" # @pack-version
+npm exec --yes --ignore-scripts --package="@fundlix/cli@${cli_version}" -- fundlix demo
+npm install -g --ignore-scripts "@fundlix/cli@${cli_version}"
 fundlix --version
 fundlix doctor
 ```
 
-Pin a version to reproduce a run. To upgrade, install the next verified version
-explicitly; existing saved reports do not require a new model call.
-固定安装版本便于复现。升级时明确安装下一已验证版本；读回原报告不会重跑模型。
+In the source guide the first line looks up the published stable CLI. The guide inside a tarball pins that package’s own version, including prereleases; this is not the server version. Save the chosen value to reproduce a run.
+源码指南第一行查询 npm 上的稳定 CLI 版本；安装包里的同一行固定为该包自身版本（含预发布版本），不是服务端版本。保留这个值即可复现。
 
 ## Find an offline example / 查找离线示例
 
@@ -38,9 +38,12 @@ fundlix demo --case document-compare
 
 ## Try a reviewed local tarball / 试用本地验收包
 
+Point `FUNDLIX_CLI_TARBALL` at the reviewed file. 先把这个变量设为已核对的本地包绝对路径，不从 npm 选择候选包。
+
 ```sh
-npm exec --yes --package=./fundlix-cli-1.9.0.tgz -- fundlix demo
-npm install -g --ignore-scripts ./fundlix-cli-1.9.0.tgz
+: "${FUNDLIX_CLI_TARBALL:?Set this to the absolute path of the .tgz file you reviewed}"
+npm exec --yes --ignore-scripts --package="$FUNDLIX_CLI_TARBALL" -- fundlix demo
+npm install -g --ignore-scripts "$FUNDLIX_CLI_TARBALL"
 ```
 
 ## Research / 研究项目

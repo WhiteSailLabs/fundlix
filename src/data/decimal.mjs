@@ -1,9 +1,12 @@
+// @ts-check
 // Bridge observations have at most 32 decimal places. Keep the original
 // strings for display, using a common scale for subtraction and plotting.
+/** @param {string} value */
 export function scaled(value) {
   const [whole, fraction = ''] = value.split('.');
   return BigInt(whole + fraction.padEnd(32, '0'));
 }
+/** @param {string} last @param {string} first */
 export function difference(last, first) {
   const delta = scaled(last) - scaled(first);
   const digits = String(delta < 0n ? -delta : delta).padStart(33, '0');

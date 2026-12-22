@@ -62,11 +62,27 @@ Resend 模式关闭逐项邮件，也不把之前逐项确认迁移为摘要确�
 
 ## 早晚报运行日志
 
-合并进程或独立 Worker 将标记为早报、晚报的追踪状态写到现有进程 stderr。筛选 JSON 行的 `event=daily-brief`，用同一次调度的匿名 `occurrence` 串起四个阶段：
+公共工作台的合并进程或独立 Worker 把调度检查和早晚报进展写到现有进程 stderr。先在对应 Worker 的日志里查 `event=daily-brief-scheduler` 和 `beijingMinute`：
 
-- `schedule/claimed`：PostgreSQL 已认领这次调度，不表示模型或邮件已调用。
+- `no-claim`：已运行调度检查，但这轮没有认领。未到点、暂停、配置需重新确认、已被认领等都可能如此；这行不单独证明哪一种，也不证明该时段以后不会认领。要区分，请回查追踪配置和账本。
+- `skipped`：本轮因已有调度检查、工作容量、配置变化、调度锁不可用或隔离试跑缺少批准而跳过；看 `reason`。
+- `failed`：本轮检查抛出异常；看 `phase` 区分检查锁、读待结算任务、查旧投递、核对配置或申请认领等阶段。没有日志不代表没有运行：先核对实际 Worker 版本、启用模式和 stderr 是否被采集。
+
+同一进程在每个 15 分钟窗口内，同一调度检查状态和原因最多记一次。上述检查行不是特定报告的事件。已确认认领的早晚报，用 `event=daily-brief` 的 `beijingSlot` 找到计划时段，再用同一匿名 `occurrence` 串起四个阶段：
+
+- `schedule/claimed`：PostgreSQL 已认领这次调度；`beijingSlot` 是账本里的计划时间，不是开始生成或邮件到达时间。
 - `model/provider-rejected`：已收到供应商 HTTP 拒绝，记录状态码；实际路由与配置批准的模型匹配时也记录模型标识。401 不等于密钥过期。
 - `generation`：记录已落定的任务状态。有最终正文发布凭据或报告回执时标记 `receipt-present`；两者都没有时标记 `no-canonical-report`。这不意味着检查过所有暂存字节，也不是重新验收正文。
 - `delivery`：只记录这条追踪的主投递。`not-attempted` 表示生成未完成或主投递未启用；`not-dispatched` 是投递模块确认未提交；`attempted-unknown` 有尝试记录但结果不明；`unknown` 没有可确定的结果；`relay-accepted` 只表示中继接收，不代表进收件箱。副本和摘要都有独立回执，不混在这里。
 
 日志不写问题、正文、收件人、原始账号或任务标识、凭据、供应商响应内容、异常文本或堆栈。漏一条日志不代表阶段未发生；发生进程中断时查原任务与投递回执。日志不授权重跑、换模型或重发。
+
+### 切换后的无邮件验收
+
+不要用「进程正常」代替晚报验收。可在隔离预发 Project 保存一条尚未到点的合成晚报追踪并关闭投递。切换前确认追踪已启用、计划时段正确、无需重新确认，且当天尚无对应记录；按先停旧 Worker、后启新 Worker 的顺序切换。到点后分别核对：
+
+1. 同一追踪在 `GET /api/daily-watch` 的 `history` 有且只有一条对应 `scheduledAt` 的记录，Run 落定为 `completed`。使用现有已认证 Owner 工作台，别把带问题、收件预览或确认令牌的整份响应抄进日志。
+2. 用该条记录的原 `conversationId` 和 `messageId` 查 `GET /api/conversations/{conversationId}/messages/{messageId}/body`。确认 HTTP 200、原正文和摘要值；`409 BODY_NOT_PUBLISHED` 不算已发布。冷启动后再读，同一 Run 和原文摘要不变，不应新增调度或投递。
+3. 验证 `emailStatus: off`，对应 `delivery/not-attempted`。这是有意不发邮件的报告验收，不是邮件交付验收，也不允许补发或重跑现有真实追踪。
+
+隔离 PostgreSQL 回归使用合成模型结果和不会发信的替身；真正的托管部署只有完成其对应读回后才能声称通过。

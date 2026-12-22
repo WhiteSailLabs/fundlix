@@ -18,6 +18,10 @@ export default [
     rules: commonRules
   },
   {
+    files: ['src/data/**/*.mjs'],
+    rules: { ...controlFlowRules, 'no-unused-vars': ['error', {args: 'after-used', caughtErrors: 'all'}] }
+  },
+  {
     files: ['src/**/*.mts'],
     languageOptions: { parser: tsParser, sourceType: 'module' },
     rules: { ...commonRules, ...controlFlowRules }

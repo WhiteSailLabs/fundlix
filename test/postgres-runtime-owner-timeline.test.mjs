@@ -2052,7 +2052,7 @@ test(
     await assert.rejects(household(host, review, () => first.expires + 1));
     const r = await ok(review);
     const cmd = { action: 'confirm', draft: first.draft, confirm: true, preview: r.preview };
-    assert.equal((await call({ ...cmd, preview: '0'.repeat(64) })).status, 403);
+    assert.equal((await call({ ...cmd, preview: '0'.repeat(64) })).status, 409);
     const receipts = await Promise.all([ok(cmd), ok(cmd)]);
     assert.equal(receipts.filter((v) => !v.duplicate).length, 1);
     const original = r.preview;
@@ -2062,7 +2062,7 @@ test(
     const stale = await prepare(original, sample());
     const checked = await ok({ action: 'review', draft: next.draft });
     const { version } = await ok({ ...cmd, draft: next.draft, preview: checked.preview });
-    assert.equal((await call({ action: 'review', draft: stale.draft })).status, 403);
+    assert.equal((await call({ action: 'review', draft: stale.draft })).status, 409);
     const cold = await household(host, open);
     assert.equal(cold.head, version);
     assert.equal(cold.baseline, original);
@@ -2112,7 +2112,7 @@ test(
     grant.operations = ['read'];
     grant.revoked = [original];
     await save();
-    assert.equal((await call(compare)).status, 403);
+    assert.equal((await call(compare)).status, 410);
     assert.equal((await call({ ...m, action: 'resolve', handled: true })).status, 403);
     assert.doesNotMatch(JSON.stringify(await ok(open)), new RegExp(original));
     await rm(file);

@@ -1,3 +1,9 @@
+// @ts-check
+/**
+ * @typedef {import('./connectors.mjs').McpEndpoint & Pick<import('./connectors.mjs').ConnectorConfig,'capabilities'> & {allowProcess?: boolean, textOnly?: boolean, discover?: boolean}} McpConnection
+ * @typedef {{enabled?: boolean, allowExternal?: boolean, cost?: string} & ({type: 'local', file: string} | {type: 'official', file: string} | McpConnection | {type: 'wind', query: unknown} | (import('./connectors.mjs').HttpEndpoint & Pick<import('./connectors.mjs').ConnectorConfig,'capabilities'>))} Connection
+ * @typedef {{allowModel?: boolean, connections?: Record<string,Connection>, skills?: import('./research.mjs').Skill[], maxReads?: number}} Config
+ */
 import { openSync, readSync, fstatSync, constants, closeSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
@@ -5,6 +11,7 @@ import { createHash } from 'node:crypto';
 import { localProvider } from '../../packages/data-bridge/index.mjs';
 import { createDataSession, renderDataReport } from './research.mjs';
 
+/** @param {string} path */
 function read(path) {
   const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
   try {
@@ -17,9 +24,11 @@ function read(path) {
     closeSync(fd);
   }
 }
+/** @param {string} file @param {string[]} [approvals] */
 export async function openDataSession(file, approvals = []) {
   const path = resolve(file);
   const raw = read(path);
+  /** @type {Config} */
   let config;
   try {
     config = JSON.parse(raw);
@@ -29,9 +38,13 @@ export async function openDataSession(file, approvals = []) {
   if (config?.allowModel !== true) throw new Error('DATA_MODEL_ACCESS_REQUIRED');
   const connections = Object.entries(config.connections ?? {});
   if (!connections.length || connections.length > 16) throw new Error('INVALID_DATA_CONFIG');
+  /** @type {import('./research.mjs').Unavailable[]} */
   const unavailable = [];
+  /** @type {Record<string,import('./research.mjs').Provider>} */
   const providers = Object.create(null);
+  /** @type {Record<string,import('./research.mjs').TextReader>} */
   const readers = Object.create(null);
+  /** @type {(() => Promise<unknown>)[]} */
   const releases = [];
   const close = async () => {
     await Promise.allSettled(releases.map((fn) => fn()));
@@ -51,6 +64,7 @@ export async function openDataSession(file, approvals = []) {
       if (!authorize()) throw new Error('DATA_ACCESS_REVOKED');
       try {
         if (c.type === 'local' || c.type === 'official') {
+          /** @type {unknown} */
           let data;
           try {
             data = JSON.parse(read(resolve(dirname(path), c.file)));
@@ -60,7 +74,13 @@ export async function openDataSession(file, approvals = []) {
           providers[id] =
             c.type === 'local'
               ? localProvider(data)
-              : await (await import('./official.mjs')).officialProvider(data);
+              : await (
+                  await import('./official.mjs')
+                ).officialProvider(
+                  /** @type {Parameters<typeof import('./official.mjs').officialProvider>[0]} */ (
+                    data
+                  )
+                );
         } else {
           if (c.allowExternal !== true || c.cost !== 'free')
             throw new Error('DATA_EXTERNAL_ACCESS_DENIED');
@@ -88,8 +108,9 @@ export async function openDataSession(file, approvals = []) {
           providers[id] = connector.provider;
         }
       } catch (error) {
-        const reason = error?.message;
+        const reason = /** @type {{message: string}|undefined} */ (error)?.message;
         if (
+          reason === undefined ||
           ![
             'INVALID_DATA_FILE',
             'OFFICIAL_SDK_UNAVAILABLE',
@@ -131,9 +152,13 @@ export async function openDataSession(file, approvals = []) {
     return {
       ...session,
       close,
-      async save(result) {
+      /** @param {Awaited<ReturnType<typeof import('../agent/run.mts').runLocal>>} outcome */
+      async save(outcome) {
         const evidence = session.evidence();
         if (!evidence.length) return {};
+        // Only the local driver supplies this result after a completed turn with committed Data.
+        // Its shared return type also lists durable receipts that are unavailable on this path.
+        const result = /** @type {{directory: string, runId: string, answer: string}} */ (outcome);
         const report = join(result.directory, 'data-report.html');
         await writeFile(
           join(result.directory, 'data-evidence.json'),

@@ -37,11 +37,11 @@ test('localization: English routes require an available edition, otherwise expli
   l.articles[slug].englishAvailable = false;
   const fallback = renderTable(m, m.verifiedAt, versions, 'en', l);
   const row = fallback.split('\n').find(line => line.includes('/articles/' + slug + ')'));
-  assert.ok(row.includes('https://hpoenixf.com/eff-agent-article/articles/' + slug + ') (Chinese original)'));
+  assert.ok(row.includes('https://hpoenixf.com/fundlix-article/articles/' + slug + ') (Chinese original)'));
   assert.ok(!row.includes('/en/articles/' + slug));
   l.articles[slug].englishAvailable = true;
   const translated = renderTable(m, m.verifiedAt, versions, 'en', l);
-  assert.ok(translated.includes('https://hpoenixf.com/eff-agent-article/en/articles/' + slug + ')'));
+  assert.ok(translated.includes('https://hpoenixf.com/fundlix-article/en/articles/' + slug + ')'));
   assert.throws(() => renderTable(m, m.verifiedAt, versions, 'fr', l), /Unsupported/);
 });
 

@@ -1,0 +1,37 @@
+{
+  "kind": "verified-synthetic-report-excerpt",
+  "manifestSha256": "5afe6c5c2da2b9bf18a335e5f646766fad876cd8c2ba75ca298452ad93455d09",
+  "datasetSha256": "11338eaf9d5cd517e95b91a0cee9e013c03dd9ddab4e95e7036ac84b0b584086",
+  "traceSha256": "bd5d6520385c29e8535e18128f402dce1b593f1481076f322e7b484f660df108",
+  "reportSha256": "51727defb3a4544400a4dcf8045dcf505c9ed0063a4e118237a943c714aa11af",
+  "calculationId": "orion-revenue-growth",
+  "operandReceiptIds": [
+    "financial-metric:sha256:62c08286d15a39e138bc7fd1c55a87859d9f24444978eec1da1b5a2b608d97fc",
+    "financial-metric:sha256:ef3f0c765d02736467c36db319b2b942a729166c07031e37ae5d382463b17d8a"
+  ],
+  "ratioIncrease": 0.2,
+  "rows": [
+    {
+      "id": "orion-revenue-2024",
+      "disclosureId": "orion-fy2024",
+      "originalSha256": "0cc5b18a7eddb43cbe760175456640877da5f5ba12f8260fccd4318ddbb5022d",
+      "receiptId": "financial-metric:sha256:62c08286d15a39e138bc7fd1c55a87859d9f24444978eec1da1b5a2b608d97fc",
+      "page": 1,
+      "sourceRef": "orion-fy2024@39d10239cf465d69a24ff6deaf56a18e67282e83da810dce201a9ba4ea8ddc3f:p1",
+      "raw": "1,000",
+      "normalizedValue": 1000,
+      "unit": "USD million"
+    },
+    {
+      "id": "orion-revenue-2025",
+      "disclosureId": "orion-fy2025",
+      "originalSha256": "03ca994eb0da2af67e49fcee1fa15aea639efb0c7b8fe803128361727999d0c0",
+      "receiptId": "financial-metric:sha256:ef3f0c765d02736467c36db319b2b942a729166c07031e37ae5d382463b17d8a",
+      "page": 1,
+      "sourceRef": "orion-fy2025@97f4c91756f59f30d925bbebbcdee64ee0e7c35c0dafa9f9b0bc69b2ad13f6d4:p1",
+      "raw": "1.2",
+      "normalizedValue": 1200,
+      "unit": "USD million"
+    }
+  ]
+}

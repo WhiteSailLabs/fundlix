@@ -111,8 +111,8 @@ grep -Fxq "version=${version#v}" "$work/release.receipt" &&
   grep -Eq '^commit=[a-f0-9]{40}$' "$work/release.receipt" &&
   grep -Eq '^tree=[a-f0-9]{40}$' "$work/release.receipt" || fail 'Bundle receipt does not match the requested version or platform.'
 
+[[ $(wc -l < "$work/entries") == 4 ]] || fail 'CLI entry or release receipt is missing or duplicated.'
 if (( verify_only )); then
-  [[ $(wc -l < "$work/entries") == 4 ]] || fail 'CLI entry or release receipt is missing or duplicated.'
   printf 'Verified Fundlix %s linux/x64 SHA-256 %s\n' "$version" "$digest"
   exit 0
 fi

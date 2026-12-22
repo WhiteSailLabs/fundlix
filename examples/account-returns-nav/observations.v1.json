@@ -1,0 +1,52 @@
+{
+  "snapshot": "csi300-quarterly-nav-2025-q1-q3.v1",
+  "fund": "华夏沪深300交易型开放式指数证券投资基金",
+  "id": "510330",
+  "currency": "CNY",
+  "navBasis": "unadjusted-unit-nav, CNY/unit; not exchange close",
+  "knownBy": "2025-10-28",
+  "nav": [
+    {
+      "key": "q1",
+      "asOf": "2025-03-31",
+      "quarterlyReportPublishedOn": "2025-04-22",
+      "yuanPerUnit": "4.0076",
+      "source": "https://www.sse.com.cn/disclosure/fund/announcement/c/new/2025-04-22/510330_20250422_TPUW.pdf#page=9",
+      "section": "4.4.2"
+    },
+    {
+      "key": "q2",
+      "asOf": "2025-06-30",
+      "quarterlyReportPublishedOn": "2025-07-21",
+      "yuanPerUnit": "4.1009",
+      "source": "https://www.sse.com.cn/disclosure/fund/announcement/c/new/2025-07-21/510330_20250721_ZVQC.pdf#page=3",
+      "section": "3.1"
+    },
+    {
+      "key": "q3",
+      "asOf": "2025-09-30",
+      "quarterlyReportPublishedOn": "2025-10-28",
+      "yuanPerUnit": "4.8120",
+      "source": "https://www.sse.com.cn/disclosure/fund/announcement/c/new/2025-10-28/510330_20251028_4HQR.pdf#page=3",
+      "section": "3.1"
+    }
+  ],
+  "cashDistribution": {
+    "announcementOn": "2025-07-09",
+    "registeredOn": "2025-07-11",
+    "exDate": "2025-07-14",
+    "paymentOn": "2025-07-17",
+    "yuanPerTenUnits": "0.600",
+    "source": "https://www.sse.com.cn/disclosure/fund/announcement/c/new/2025-07-09/510330_20250709_NUD0.pdf",
+    "section": "1–2"
+  },
+  "assumedAccount": {
+    "fictional": true,
+    "openingUnits": 100,
+    "additionalUnits": 100,
+    "quotedMarkExecution": true,
+    "feesCents": 0,
+    "initialCashCents": 0,
+    "distributionTreatment": "cash kept inside account; not reinvested; no interest. No splits or FX in the selected domestic CNY interval."
+  }
+}

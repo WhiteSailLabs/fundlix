@@ -17,6 +17,7 @@ import {
 } from '../gui-host/daily-scheduled-grant-binding.mts';
 import { dailySlot } from '../gui-host/daily-watch.mts';
 type Approval = {
+  ownerData?: 'fundlix-public-sofr@1' | 'fundlix-owner-sources@1';
   syntheticDataApproved?: boolean;
   providerApproved?: boolean;
   dataApproved?: boolean;
