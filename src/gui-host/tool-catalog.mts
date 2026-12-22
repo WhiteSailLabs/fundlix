@@ -59,19 +59,28 @@ export function ownerToolCatalog({
       : [])
   ];
   const tools = [
-    { label: 'PDF 附件阅读', note: '上传 PDF 后可用；按文档能力提供页码和表格单元读取。' }
+    {
+      id: 'pdf-attachment',
+      label: 'PDF 附件阅读',
+      note: '上传 PDF 后可用；按文档能力提供页码和表格单元读取。'
+    }
   ];
   if (ownerData)
     tools.push({
+      id: 'fundlix-data',
       label: 'Fundlix Data',
       note: multiSource
         ? '查询 SOFR、通胀、汇率和已授权的金融数据。个人行情可在下方直接查询。'
         : '按生效日只读查询纽约联储 SOFR。'
     });
   if (connectivity.web) {
-    tools.push({ label: '公开网页阅读', note: '读取并回查公开 HTTPS 原文。' });
+    tools.push({ id: 'web-read', label: '公开网页阅读', note: '读取并回查公开 HTTPS 原文。' });
     if (connectivity.linkedPdf)
-      tools.push({ label: '公开 PDF 链接阅读', note: '先读取包含链接的原网页。' });
+      tools.push({
+        id: 'linked-pdf',
+        label: '公开 PDF 链接阅读',
+        note: '先读取包含链接的原网页。'
+      });
     for (const [i, id] of [
       connectivity.search,
       ...(connectivity.searchAlternates ?? [])
@@ -79,6 +88,7 @@ export function ownerToolCatalog({
       if (!id || !knownProvider(id)) continue;
       const paid = id !== 'exa-public-preview';
       tools.push({
+        id: 'web-search/' + id,
         label: '公开网页搜索 · ' + providers[id],
         note: i
           ? '补充搜索：仅在 Exa 成功且证据有缺口时可用，可能计费。'
@@ -89,11 +99,16 @@ export function ownerToolCatalog({
     }
   }
   if (connectivity.wind)
-    tools.push({ label: 'Wind 基金日收盘价', note: '按需使用已获授权的数据源。' });
+    tools.push({
+      id: 'wind-close',
+      label: 'Wind 基金日收盘价',
+      note: '按需使用已获授权的数据源。'
+    });
   if (dailyBrief)
     tools.push({
+      id: 'daily-brief',
       label: '每日跟踪简报',
       note: '仅由已配置的每日跟踪任务使用，不在聊天中手动选择。'
     });
-  return { skills, tools };
+  return { schema: 'owner-tool-catalog@1', skills, tools };
 }
