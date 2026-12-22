@@ -53,6 +53,28 @@ def _attested(att,pin):
     except (InvalidSignature,ValueError):raise Stop("INVALID_STAGE_SIGNATURE")
     return loadj(data)
 
+QUESTION_COUNTS = (10, 20, 30)
+LEGACY_GROUPS = {"fixed": 3, "seeded": 3, "change": 4}
+
+def plan_size(plan):
+    if plan["schema"] == "fundlix-release-preflight-plan@2":
+        need("questionCount" not in plan, "LEGACY_PLAN_COUNT_OVERRIDE")
+        need(not {"minPassRateBps","minQualified","caseGroups"}.intersection(plan), "LEGACY_PLAN_POLICY_OVERRIDE")
+        return 10
+    need(plan["schema"] == "fundlix-release-preflight-plan@3", "PLAN_CANDIDATE_MISMATCH")
+    n = plan.get("questionCount")
+    need(isint(n) and n in QUESTION_COUNTS, "INVALID_FROZEN_QUESTION_COUNT")
+    rate, minimum = plan.get("minPassRateBps"), plan.get("minQualified")
+    need(isint(rate) and 9000 <= rate <= 10000 and isint(minimum)
+         and minimum == (n * rate + 9999) // 10000, "INVALID_FROZEN_QUALIFICATION")
+    groups = plan.get("caseGroups")
+    need(type(groups) is dict and set(groups) == {"fixed","seeded","change"}
+         and all(isint(v) and v > 0 for v in groups.values()) and sum(groups.values()) == n,
+         "TIER_COMPOSITION_MISMATCH")
+    budget = plan["profile"].get("maxRequestsPerVersion")
+    need(isint(budget) and n <= budget <= 200, "STAGE_BUDGET_NOT_BOUND")
+    return n
+
 def check(b,root,pin=None,now=None):
     need(b["schema"]=="fundlix-release-doctor.input/v1","UNKNOWN_SCHEMA")
     c=b["candidate"];ver=c["version"];src=c["sha"];tree=c["tree"]
@@ -82,21 +104,23 @@ def check(b,root,pin=None,now=None):
     raw=filebytes(root,f["path"],pathlib.PurePosixPath(f["path"]).name,2*1024*1024)
     need(sha(raw)==f["sha256"],"PLAN_DIGEST_MISMATCH")
     plan=loadj(raw); tasks=payloads["tasks"];manifest=payloads["manifest"];book=payloads["casebook"]
-    need((plan["schema"],plan["version"],plan["candidateSha"],plan["candidateTree"],plan["eval"]["sourceCommit"])==("fundlix-release-preflight-plan@2",ver,src,tree,c["evalSha"]),"PLAN_CANDIDATE_MISMATCH")
+    n=plan_size(plan); tiered="questionCount" in plan
+    need((plan["version"],plan["candidateSha"],plan["candidateTree"],plan["eval"]["sourceCommit"])==(ver,src,tree,c["evalSha"]),"PLAN_CANDIDATE_MISMATCH")
     need(tasks["casebookSha256"]==files["casebook"]["sha256"] and manifest["schema"]=="fundlix-cli-report-manifest@1" and manifest["sourceType"]=="operator-capture" and book["schema"]=="fundlix-eval-cases@1","BATCH_SOURCE_MISMATCH")
     def index(rows,k):
-        need(isinstance(rows,list) and len(rows)==10 and all(identity(x[k]) for x in rows),"FROZEN_BATCH_NOT_TEN")
-        d={x[k]:x for x in rows};need(len(d)==10,"DUPLICATE_CASE");return d
+        need(isinstance(rows,list) and len(rows)==n and all(identity(x[k]) for x in rows),"FROZEN_BATCH_SIZE_MISMATCH" if tiered else "FROZEN_BATCH_NOT_TEN")
+        d={x[k]:x for x in rows};need(len(d)==n,"DUPLICATE_CASE");return d
     cp=index(plan["cases"],"caseId");ts=index(tasks["tasks"],"caseId");ms=index(manifest["cases"],"caseId");bs=index(book["cases"],"id")
     need(cp.keys()==ts.keys()==ms.keys()==bs.keys(),"MIXED_CASESETS")
-    groups=dict(fixed=3,seeded=3,change=4)
-    need(collections.Counter(x["group"] for x in cp.values())==groups,"NOT_3_3_4")
+    # The verified plan owns the mix. Only legacy evidence has a fixed 3/3/4 mix.
+    groups=plan["caseGroups"] if tiered else LEGACY_GROUPS
+    need(collections.Counter(x["group"] for x in cp.values())==groups,"TIER_COMPOSITION_MISMATCH" if tiered else "NOT_3_3_4")
     strata=plan["selection"]["strata"]
     need(isinstance(plan["selection"]["seed"],str) and plan["selection"]["seed"].strip() and len(strata)==3 and {s["id"] for s in strata}=={"fixed","seeded","changes"},"STRATA_MISMATCH")
     for s in strata:
         group="change" if s["id"]=="changes" else s["id"]
         ids={k for k,r in cp.items() if r["group"]==group}
-        need(s["count"]==groups[group] and len(s["selected"])==s["count"] and set(s["selected"])==ids and ids<=set(s["candidates"]),"STRATA_MISMATCH")
+        need((not tiered or isint(s["count"])) and s["count"]==groups[group] and len(s["selected"])==s["count"] and set(s["selected"])==ids and ids<=set(s["candidates"]),"STRATA_MISMATCH")
     runs={}
     for key,t in ts.items():
         m=ms[key];p=cp[key];entry=bs[key];run=t["runId"];pr=t["promptSha256"]
@@ -108,6 +132,7 @@ def check(b,root,pin=None,now=None):
         if p["group"]=="change":need(oid(p["change"]["commit"]) and isinstance(p["change"]["assertion"],str) and len(p["change"]["assertion"].strip())>0,"CHANGE_CASE_UNLINKED")
         runs[run]=key
     binding=dict(repo=c["repo"],branch=c["branch"],version=ver,sha=src,tree=tree,evalSha=c["evalSha"],artifactId=art["id"],artifactRunId=art["runId"],archiveSha256=art["zipSha256"],tarSha256=art["tarSha256"],planSha256=f["sha256"],tasksSha256=files["tasks"]["sha256"],manifestSha256=files["manifest"]["sha256"],casebookSha256=files["casebook"]["sha256"])
+    if tiered: binding.update({k:plan[k] for k in ("questionCount","minPassRateBps","minQualified")})
     # Snapshot statements alone cannot grant access. With no admitted Stage, only
     # a separately reviewed, per-candidate unsent batch observation may show 0/0/0.
     if b.get("stage") is None:
@@ -117,11 +142,11 @@ def check(b,root,pin=None,now=None):
         if confirmed:res["countsAsOf"]=snap["asOf"]
     else:
         att=_attested(b["stage"],pin); clock=now or datetime.datetime.now(datetime.timezone.utc)
-        need(att["schema"]=="fundlix.stage-observation/v1" and att["binding"]==binding,"STAGE_BINDING_MISMATCH")
+        need(att["schema"]=="fundlix.stage-observation/v1" and (canon(att["binding"])==canon(binding) if tiered else att["binding"]==binding),"STAGE_BINDING_MISMATCH")
         need(att["stageOnly"] is True and att["isolated"] is True and att["productionAccess"] is False and att["mailEnabled"] is False and att["schedulerEnabled"] is False and att["singleExecutor"] is True and att["scope"]=="observe-frozen-batch" and att["providerProfile"]==plan['profile']['model'],"STAGE_NOT_ISOLATED")
         issued,exp=stamp(att["issuedAt"]),stamp(att["expiresAt"])
         need(issued<=clock<exp and exp-issued<=datetime.timedelta(hours=24),"STAGE_PROOF_EXPIRED_OR_FUTURE")
-        rows=att["runs"];need(isinstance(rows,list) and len(rows)==10,"INCOMPLETE_RUN_INVENTORY")
+        rows=att["runs"];need(isinstance(rows,list) and len(rows)==n,"INCOMPLETE_RUN_INVENTORY")
         seen=set();sent=orig=passed=0;unknown=False;pending=False
         for row in rows:
             rid=row["runId"];need(rid in runs and rid not in seen and row["caseId"]==runs[rid],"FOREIGN_OR_DUPLICATE_RUN")
@@ -142,6 +167,7 @@ def check(b,root,pin=None,now=None):
         elif any(r["state"] in ("not_sent","sent") for r in rows) or pending:res=emit("BATCH_IN_PROGRESS",None,"READ_BACK_EXISTING_RUN",counts)
         else:res=emit("BATCH_OBSERVED",None,"COMPARE_COUNTS_WITH_VERSION_POLICY",counts)
         res["countsAsOf"]=att["issuedAt"]
+    res["denominator"]=n
     res["binding"]=binding
     return res
 
