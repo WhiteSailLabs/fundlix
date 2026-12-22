@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { scheduleRows, readScheduleManagement } from '../dist/browser/schedule-management-page.mjs';
+import {
+  scheduleFromChat,
+  scheduleRows,
+  readScheduleManagement
+} from '../dist/browser/schedule-management-page.mjs';
 
 test('management has readable status, schedule and last execution for different task kinds', () => {
   const rows = scheduleRows({
@@ -92,4 +96,26 @@ test('failed, stale or unavailable details cannot erase the verified required li
     }),
     /authoritative list unavailable/
   );
+});
+
+test('chat scheduling resolves Beijing time without turning a one-time request into daily execution', () => {
+  const now = Date.parse('2026-12-31T17:30:00+08:00');
+  assert.deepEqual(scheduleFromChat('创建定时任务6pm告诉我 1+1等于多少', now), {
+    localTime: '18:00',
+    onceOn: '2026-12-31',
+    question: '1+1等于多少'
+  });
+  assert.deepEqual(scheduleFromChat('设置定时任务 每天下午6点半 提醒我复盘', now), {
+    localTime: '18:30',
+    question: '复盘'
+  });
+  assert.equal(scheduleFromChat('创建定时任务 9:30 看新闻', now).onceOn, '2027-01-01');
+  for (const text of [
+    '怎么创建定时任务',
+    '创建定时任务25:00回答问题',
+    '创建定时任务下午6点提醒我',
+    '创建定时任务 18:70 告诉我新闻',
+    '今天发生了什么事情'
+  ])
+    assert.equal(scheduleFromChat(text, now), undefined);
 });

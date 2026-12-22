@@ -1,3 +1,5 @@
+import { accountMemory } from '../owner-memory/account.mts';
+import { scheduleManagementView } from '../schedule/management-view.mts';
 import { ownerCatalog, ownerDirectRead } from '../data/owner-readonly.mjs';
 import {
   PROFILE as PUBLIC_SOFR_PROFILE,
@@ -161,7 +163,7 @@ import {
 import { ownerAnswerFeedback } from '../feedback/workspace.mts';
 import { sha256 } from '../artifacts/source.mts';
 import { verifiedPostgresTables } from '../postgres/async-transaction.mts';
-import { dailyTables } from '../postgres/schema.mts';
+import { dailyTables, memoryTables } from '../postgres/schema.mts';
 import { acquirePostgresScheduledWorker } from '../postgres/scheduled-worker.mts';
 
 type Config = ReturnType<typeof validateResearchConfig>;
@@ -1913,7 +1915,19 @@ async function openWorkspace(
       if (dailyFlight === work) dailyFlight = null;
     }
   }
+  const builtinMemory =
+    authenticatedOwnerResearch &&
+    !ownerMemoryManagement &&
+    !ownerMemoryRecall &&
+    !resolveOwnerMemoryCapture &&
+    postgresUrl &&
+    mountOrigin &&
+    timelineScope &&
+    memoryTables.every((table) => qualifiedTables.includes(table))
+      ? accountMemory(postgresUrl, mountOrigin, demo.projectId)
+      : undefined;
   async function memoryAvailable(req: IncomingMessage) {
+    if (builtinMemory) return true;
     if (!live || !ownerMemoryManagement || processRole === 'scheduled-worker') return false;
     try {
       return (await ownerMemoryManagement.available(req)) === true;
@@ -1921,7 +1935,11 @@ async function openWorkspace(
       return false;
     }
   }
+  // Account mounts already own their daily watches. Never fall back around a
+  // host-supplied management endpoint that declined the current request.
+  const accountDaily = authenticatedOwnerResearch && !scheduleManagement ? daily : null;
   async function scheduleManagementAvailable(req: IncomingMessage) {
+    if (accountDaily) return true;
     if (!live || !scheduleManagement || processRole === 'scheduled-worker') return false;
     try {
       return (await scheduleManagement.available(req)) === true;
@@ -2031,6 +2049,50 @@ async function openWorkspace(
         );
       }
       if (pathname === '/api/schedule-management') {
+        if (accountDaily) {
+          if (req.method !== 'GET') reject(405, 'METHOD_NOT_ALLOWED');
+          const items = await accountDaily.list({
+            emailVersion,
+            configVersion: dailyConfigVersion,
+            digestVersion
+          });
+          const digest = await accountDaily.digest.describe(digestVersion);
+          const view = scheduleManagementView({
+            once: { items: [] },
+            watch: {
+              items: items.filter((item) => !item.onceOn),
+              autorun: await accountDaily.workerActive(),
+              timeZone: DAILY_TIME_ZONE,
+              digest: { ...digest, available: !!digestProfile }
+            }
+          });
+          const today = dailySlot(Date.now(), '00:00').date;
+          for (const item of items) {
+            if (!item.onceOn) continue;
+            const last = item.history[0];
+            view.items.push({
+              kind: 'once',
+              id: item.id,
+              timeZone: item.timeZone,
+              scheduledAt: item.onceOn + ' ' + item.localTime,
+              state:
+                last?.status ??
+                (!item.enabled
+                  ? 'cancelled'
+                  : item.requiresReview
+                    ? 'needs-review'
+                    : item.onceOn < today
+                      ? 'missed'
+                      : 'confirmed'),
+              email: 'not-configured',
+              capabilities: { cancel: item.enabled && !last && item.onceOn >= today }
+            });
+          }
+          return send(200, view, undefined, {
+            'cache-control': 'private, no-store',
+            vary: 'Cookie'
+          });
+        }
         if (!scheduleManagement || !(await scheduleManagementAvailable(req)))
           reject(404, 'NOT_FOUND');
         if (req.method !== 'GET') reject(405, 'METHOD_NOT_ALLOWED');
@@ -2054,7 +2116,16 @@ async function openWorkspace(
       const memoryPath =
         pathname === '/api/owner/memories' || pathname.startsWith('/api/owner/memories/');
       if (memoryPath) {
-        if (!ownerMemoryManagement || !(await memoryAvailable(req))) reject(404, 'NOT_FOUND');
+        const handleMemory =
+          builtinMemory ?? ownerMemoryManagement?.handle.bind(ownerMemoryManagement);
+        if (!handleMemory || !(await memoryAvailable(req))) reject(404, 'NOT_FOUND');
+        if (builtinMemory && requestedTimelineScope !== timelineScope)
+          return send(
+            412,
+            { error: 'OWNER_TIMELINE_WORKSPACE_CHANGED' },
+            undefined,
+            timelineHeaders
+          );
         if (!['GET', 'POST', 'PATCH', 'DELETE'].includes(req.method ?? ''))
           reject(405, 'METHOD_NOT_ALLOWED');
         if (req.method !== 'GET' && req.headers.origin !== origin)
@@ -2069,7 +2140,7 @@ async function openWorkspace(
           req.method === 'GET'
             ? undefined
             : new Uint8Array(await readBody(req, OWNER_MEMORY_JSON_LIMIT));
-        const result = await ownerMemoryManagement.handle(
+        const result = await handleMemory(
           new Request(new URL(target, origin), {
             method: req.method,
             headers: requestHeaders,
@@ -2330,7 +2401,7 @@ async function openWorkspace(
         if (req.url === '/api/daily-watch' && daily)
           return send(200, {
             timeZone: DAILY_TIME_ZONE,
-            autorun: dailyAutorun,
+            autorun: accountDaily ? await accountDaily.workerActive() : dailyAutorun,
             emailAvailable: !digestProfile && !!emailConsentToken,
             ...(!digestProfile && emailConsentToken ? { emailConsentToken } : {}),
             ...(!digestProfile && emailPreview ? { emailPreview } : {}),
@@ -2508,6 +2579,11 @@ async function openWorkspace(
         if (input && Object.hasOwn(input, 'consentToken')) delete input.consentToken;
         return send(200, await daily.digest.save(input, digestVersion));
       }
+      const cancelOnce = /^\/api\/daily-watch\/(w[0-9a-f]{24})\/cancel-once$/.exec(target);
+      if (cancelOnce && accountDaily) {
+        if (!exact(await inputFor(req), [])) reject(400, 'GUI_DAILY_WATCH_INVALID');
+        return send(200, await accountDaily.cancelOnce(cancelOnce[1]));
+      }
       const dailyMatch = dailyPath.exec(target);
       if (dailyMatch && daily) {
         const input = await inputFor(req);
@@ -2517,6 +2593,7 @@ async function openWorkspace(
         )
           reject(409, 'GUI_DIGEST_RECONFIRM');
         if (input && Object.hasOwn(input, 'digestConsentToken')) delete input.digestConsentToken;
+        if (input?.onceOn !== undefined && !accountDaily) reject(400, 'GUI_ONCE_INVALID');
         if (input?.emailEnabled === true && (digestProfile || !emailConsentToken))
           reject(400, 'GUI_DAILY_EMAIL_NOT_CONFIGURED');
         if (input?.emailEnabled === true && input?.emailConsentToken !== emailConsentToken)

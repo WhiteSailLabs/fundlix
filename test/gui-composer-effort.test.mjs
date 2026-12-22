@@ -239,7 +239,7 @@ test('History only reports authoritative request and wire status, not provider a
   assert.equal(run('effortHistory(undefined)'), null);
 });
 
-test('daily forms live in one initially hidden template; the sidebar points to the full page', () => {
+test('daily forms live in one initially hidden template; the toolbar points to the full page', () => {
   assert.doesNotMatch(html, /<summary class="daily-capsule"/);
   assert.match(
     html,
@@ -638,10 +638,13 @@ test('Stop never uses a foreign, unknown or ambiguous Run; switching does not re
   assert.equal(get('notice').hidden, true);
 });
 
-test('the masthead contains only panel navigation, with model mode inside the permission popover', () => {
+test('the masthead keeps workspace tools visible, with model mode inside the permission popover', () => {
   const masthead = html.match(/<header class="masthead"[^>]*>([\s\S]*?)<\/header>/);
   assert.ok(masthead);
-  assert.equal((masthead[1].match(/<button\b/g) ?? []).length, 2);
+  assert.match(
+    masthead[1],
+    /<nav[^>]*>[^]*id="owner-memory-link"[^]*id="schedule-management-link"[^]*<\/nav>/
+  );
   assert.doesNotMatch(masthead[1], /mode-badge|brand-symbol|subbrand/);
   assert.match(html, /<details id="mode-disclosure"[\s\S]*?<p id="mode-badge"/);
 });

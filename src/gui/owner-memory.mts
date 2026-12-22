@@ -453,6 +453,7 @@ export function mountOwnerMemory({
     if (
       errorStatus(error) === 401 ||
       errorStatus(error) === 403 ||
+      errorStatus(error) === 412 ||
       (importAvailable && errorStatus(error) === 404)
     ) {
       unavailable();
