@@ -221,6 +221,13 @@ for (const prefix of ['', zh]) {
     assert.ok(hasLink(productHtml, productPage, base + prefix + 'try/#' + id));
     assert.ok(docs.get(prefix + 'try/').includes('id="' + id + '"'));
   }
+  assert.ok(productHtml.includes('id="report-execution"') && productHtml.includes('read_pdf_page') && productHtml.includes('accounting basis mismatch'));
+  assert.ok(evalHtml.includes('id="pilot-limits"') && evalHtml.includes('5.167 s') && evalHtml.includes('33.682 s') && evalHtml.includes('phase-one-results.test.mjs'));
+  for (const page of [evalHtml, productHtml]) {
+    const footer = page.split('<footer class="foot">')[1].split('</footer>')[0];
+    for (const url of ['https://github.com/hpoenixf"', 'https://github.com/hpoenixf/fundlix/blob/main/LICENSE"', 'https://github.com/hpoenixf/fundlix/issues"'])
+      assert.ok(footer.includes('href="' + url), 'Page footer: ' + url);
+  }
   const suiteHtml = docs.get(suitePage);
   for (const fragment of ['npm install --save-exact @fundlix/eval@0.5.0', 'npx fundlix-eval pilot demo', 'npx fundlix-eval batch demo demo-cli-batch', 'href="https://www.npmjs.com/package/@fundlix/eval"'])
     assert.ok(evalHtml.includes(fragment), evalPage + ' missing ' + fragment);

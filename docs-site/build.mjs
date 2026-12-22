@@ -469,6 +469,44 @@ function productReadback(lang, inner) {
   return [hero, filing + calc];
 }
 
+// Keep the engineering notes about the published examples; neither page runs a model.
+function reportExecution(zh) {
+  const t = (en, cn) => zh ? cn : en;
+  const steps = [
+    t('Select the original PDF pages and accounting basis. The plan records the metric, row, currency, unit and dates. Source files, selections and the lock stay in the local workspace.', '选资料：在本地工作区保存原始 PDF 指定页、表行、计量单位、期间和会计口径，把选择写入报告计划和锁定清单。'),
+    t('Calculate without a model. Only compare figures on the same basis. Comparing GAAP net income with an unreconciled non-GAAP value returns “not comparable”; the growth rate is missing, not zero.', '再计算：确定性代码只比较相同口径。把 GAAP 净利润和未经调整对齐的非 GAAP 数值放在一起，会得到「不可比」；增长率缺失，不是零。'),
+    t('Reopen the report bundle. Verification rebuilds the files from the locked evidence. Repeating the check on the same files is safe; retrying cannot make incompatible inputs comparable. Correct the plan and generate a new bundle instead.', '最后回读：用锁定的来源重新生成并比对报告文件。同一份报告可反复核验，但重试不能解决口径不一致。需修正计划、另生成一份报告。')
+  ];
+  return section(t('Where does the model enter this calculation?', '这一步真的需要模型吗？'), '<ol>' +
+    steps.map(s => '<li>' + text(s) + '</li>').join('') + '</ol>' +
+    para(t('It does not. In a separately authorized interactive research session, a model can request read_pdf_page or read_pdf_cell to locate evidence. The offline report above did not call either tool or a model. An unreadable page is not permission to invent a value.', '上面的离线算例没用模型。在另行授权的交互研究里，模型可以请求 read_pdf_page 或 read_pdf_cell 定位依据；这不是本次离线报告的步骤。页面读不出就保留缺失，不能用猜测补数。')) +
+    code("node --test --test-name-pattern='accounting basis mismatch' test/financial-report-cli.test.mjs") +
+    '<p>' + link(guide('src/finance/report/financial-report-report.mts'), t('Lock, generate and verify', '锁定、生成与核验源码')) + ' · ' +
+    link(guide('test/financial-report-cli.test.mjs'), t('Failure and replay tests', '失败与回放测试')) + ' · ' +
+    link(guide('src/research-project/project.mts'), t('Interactive tool boundary', '交互工具边界')) + '</p>', 'report-execution');
+}
+
+function pilotLimits(zh) {
+  const t = (en, cn) => zh ? cn : en;
+  const pinned = evalRepository + '/blob/' + evalRevision + '/pilot/results/';
+  return section(t('What do those 30 tasks actually measure?', '这 30 题究竟测了什么？'),
+    para(t('Historical Phase 1: Fundlix commit 027f355, gpt-5.4-mini-2026-03-17, 30 fictional tasks per arm. The same task, scoring and model were used for direct answers and researcher + answerer. No web or tools; the first pair and failures stay in the denominator.',
+      '这是历史 Phase 1：Fundlix 版本 027f355，模型 gpt-5.4-mini-2026-03-17，每组 30 道虚构金融题。单 Agent 直接作答和研究员＋作答者使用同一题面、模型和判据；不用网页和工具，首题和失败都不剔除。')) +
+    trialTable(t('From attempt to original-answer readback · nearest-rank time', '从开始执行到回读原答 · 最近秩分位数'),
+      [t('Measure','指标'), t('Single', '单 Agent'), t('Pair','双 Agent')],
+      [['p50 / p95', '2.329 s / 5.167 s', '4.819 s / 33.682 s'], [t('Timed attempts', '纳入耗时的尝试'), '30', '30'],
+       [t('Missing original answers', '未取回原答'), '0', '5'], [t('Actual tokens / amount paid', '实际 token / 实付'), t('Unknown / unknown','未知 / 未知'), t('Unknown / unknown','未知 / 未知')]]) +
+    para(t('Five final answers were missing in the pair: one upstream outcome was unknown and four later attempts timed out in the local queue. Its p95 includes that waiting, the researcher, client startup and readback, not scoring. It is not model inference time.',
+      '双 Agent 缺少的 5 份原答，1 次上游结果未知，随后 4 次在本地排队超时。p95 包含这些等待、研究员、客户端启动和原答读回，不含评分；不能当作模型推理时间。')) +
+    para(t('For the margin question, the pair had the right number and citation but added the result after its formula. The strict derivation field failed; that does not establish an arithmetic error. Actual usage and bills were not collected. These results do not justify extra agents for every task.',
+      '一道利润率题里，双 Agent 的数字和引用都对，但在算式后多写了结果，严格的推导字段没过。这不是算错的证据。本次没有实耗 token 和账单，不能据此算每题成本，也不足以默认给所有任务加一个 Agent。')) +
+    '<p>' + link(pinned + 'README.md', t('Methods, limits and all 30 pairs', '方法、限制和 30 对逐题结果')) + ' · ' +
+    link(pinned + 'phase1.json', t('Saved result rows', '公开结果文件')) + '</p>' +
+    para(t('From a checkout of Fundlix Eval at ' + evalRevision + ', check the saved counts offline; this does not rerun the model:',
+      '切到 Fundlix Eval 的 ' + evalRevision + ' 后，离线检查已保存的计数；不是重新调用模型：')) +
+    code('node --test test/phase-one-results.test.mjs'), 'pilot-limits');
+}
+
 function pageContent(lang, i) {
   const c = copy[lang];
   const isZh = lang === 'zh';
@@ -544,7 +582,7 @@ function pageContent(lang, i) {
             link(inner(5), c.suite.eval) +
             '</p>',
           'developer-suite'
-        ) + productMatrix(lang, i)
+        ) + reportExecution(isZh) + productMatrix(lang, i)
     ];
   }
 
@@ -689,7 +727,7 @@ function pageContent(lang, i) {
     const savedReports = isZh ? '直接评测-fundlix-cli-运行结果' : 'score-a-fundlix-cli-report';
     return [
       experiment(lang, c, evalRepository, evalRevision),
-      casebook(lang, evalRepository, evalRevision) +
+      casebook(lang, evalRepository, evalRevision) + pilotLimits(isZh) +
       section(
         e.demoTitle,
         para(e.demoDetail) +
@@ -922,6 +960,9 @@ function render(lang, i) {
       link(tech(lang), c.techSite) +
       ' · ' +
       link(repository, c.github) +
+      ([1, 5].includes(i) ? ' · ' + link('https://github.com/hpoenixf', zh ? '维护者' : 'Maintainer') +
+        ' · ' + link(guide('LICENSE'), zh ? '代码许可：MIT' : 'Code license: MIT') +
+        ' · ' + link(repository + '/issues', zh ? '反馈' : 'Feedback') : '') +
       '</span></div></footer>',
     '</body></html>',
     ''
