@@ -80,6 +80,33 @@ test('only main and release branch intent pushes, all four successful same-commi
   assert.doesNotMatch(writer.split('run: |')[1], /\$\{\{/);
 });
 
+test('automatic back-merge checks stay outside the ordinary squash queue', () => {
+  const queue = workflow('owner-pr-merge');
+  assert.ok(queue.includes("!startsWith(github.event.workflow_run.head_branch, 'release/')"));
+  assert.ok(queue.includes("not p['head']['ref'].startswith('release/')"));
+});
+
+test('automatic installation binds the branch, tag and triggering commit', () => {
+  const install = workflow('public-release-install');
+  assert.ok(install.includes('PUBLICATION_BRANCH: ${{ github.event.workflow_run.head_branch }}'));
+  assert.ok(
+    install.includes('EXPECTED_PUBLICATION_SHA: ${{ github.event.workflow_run.head_sha }}')
+  );
+  const guard = install.indexOf('"$PUBLICATION_BRANCH" != "release/${tag#v}"');
+  assert.ok(guard > 0 && guard < install.indexOf("printf 'tag="));
+  for (const step of ['Install anonymously', 'Summarize verified', 'actions/upload-artifact@']) {
+    const start = install.indexOf(step);
+    assert.ok(start > 0);
+    assert.match(install.slice(start).split('\n')[1], /if: steps.release.outputs.tag != ''/);
+  }
+  const script = readFileSync(
+    new URL('../scripts/ci/public-release-install.sh', import.meta.url),
+    'utf8'
+  );
+  const check = script.indexOf('"$publication" != "$EXPECTED_PUBLICATION_SHA"');
+  assert.ok(check > 0 && check < script.indexOf('raw-publication-contract'));
+});
+
 test('release stays on the portable Linux lanes without a separate macOS workflow', () => {
   const portable = workflow('quickstart');
   assert.equal(
@@ -334,7 +361,7 @@ function fixture(options = {}) {
             : sha;
       return ok([
         { name: 'workflows', sha: rev === before && options.workflowChange ? before : head },
-        { name: 'release.json', sha: digest }
+        { name: 'release.json', sha: rev === candidate && options.tagDrift ? before : digest }
       ]);
     }
     switch (path) {
@@ -347,7 +374,11 @@ function fixture(options = {}) {
       case 'releases/71/assets?per_page=3':
         return ok(assets);
       case 'commits/' + sha:
-        return ok({ sha, parents: [{ sha: before }], commit: { tree: { sha: liveTree } } });
+        return ok({
+          sha,
+          parents: [{ sha: options.firstParent ?? before }],
+          commit: { tree: { sha: liveTree } }
+        });
       case 'commits/' + before:
         return ok({ sha: before, commit: { tree: { sha: candidateTree } } });
       case 'commits/' + tag:
@@ -408,7 +439,7 @@ function fixture(options = {}) {
       case 'contents/.github/release.json?ref=' + before:
         return file(options.previousIntent);
       case 'contents/package.json?ref=' + sha:
-        return file({ version: '1.1.18' });
+        return file({ version: options.currentVersion ?? '1.1.18' });
       case 'contents/package.json?ref=' + before:
         return file({ version: options.oldVersion ?? '1.1.17' });
       case 'contents/package.json?ref=' + candidate:
@@ -867,6 +898,39 @@ function deploymentFixture(options = {}) {
     deployment: { ...options, files, zip, artifact, run }
   };
 }
+
+test('a branch advance carrying a published ancestor only reads the prior release', async () => {
+  const opts = deploymentFixture();
+  const assets = [...opts.deployment.files].map(([name, bytes]) => mockAsset(name, bytes));
+  const base = {
+    ...opts,
+    branch: 'release/1.1.19',
+    currentVersion: '1.1.19',
+    firstParent: head,
+    previous: before,
+    releases: [{ ...release, id: 71 }],
+    deployment: { ...opts.deployment, assets, denyRead: true }
+  };
+  const carry = fixture(base);
+  await carry.run();
+  assert.deepEqual(carry.posts, []);
+  assert.ok(carry.requests.some((url) => url.includes('/releases/71/assets')));
+  assert.ok(carry.requests.every((url) => !url.includes('/actions/')));
+  for (const patch of [
+    { firstParent: before },
+    { approved: before },
+    { tagDrift: true },
+    { currentVersion: '1.1.18' },
+    { backMergeMissingTag: true },
+    { releases: [{ ...release, id: 71, draft: true }] },
+    { releases: [{ ...release, id: 71, body: 'different notes' }] },
+    { deployment: { ...base.deployment, assets: assets.slice(1) } }
+  ]) {
+    const f = fixture({ ...base, ...patch });
+    await assert.rejects(f.run());
+    assert.deepEqual(f.posts, []);
+  }
+});
 
 test('promote one verified Stage ZIP with byte-identical release assets', async () => {
   const options = deploymentFixture({ lostAsset: bundleName, lostPublish: true });

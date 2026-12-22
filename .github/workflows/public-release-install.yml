@@ -48,6 +48,7 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           INPUT_TAG: ${{ inputs.tag }}
+          PUBLICATION_BRANCH: ${{ github.event.workflow_run.head_branch }}
           PUBLICATION_SHA: ${{ github.event.workflow_run.head_sha }}
         shell: bash
         run: |
@@ -61,22 +62,30 @@ jobs:
             tag=$(jq -er .tag_name "$RUNNER_TEMP/stable-release.json")
           fi
           if [[ "$EVENT" == workflow_run ]]; then
-            [[ "$PUBLICATION_SHA" =~ ^[a-f0-9]{40}$ ]]
+            [[ "$PUBLICATION_SHA" =~ ^[a-f0-9]{40}$ ]] || exit 1
             curl -qfsSL --proto '=https' --proto-redir '=https' --max-filesize 65536 \
               "https://raw.githubusercontent.com/hpoenixf/fundlix/$PUBLICATION_SHA/.github/release.json" \
               -o "$RUNNER_TEMP/publication.json"
             jq -e '.publish == true' "$RUNNER_TEMP/publication.json" >/dev/null
             tag="v$(jq -er .version "$RUNNER_TEMP/publication.json")"
           fi
-          [[ "$tag" =~ ^v(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$ ]]
+          [[ "$tag" =~ ^v(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$ ]] || exit 1
+          if [[ "$EVENT" == workflow_run && "$PUBLICATION_BRANCH" != "release/${tag#v}" ]]; then
+            echo "Inherited release on another version branch. No installation or receipt."
+            exit 0
+          fi
           printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
       - name: Install anonymously and verify the official package and offline CLI
+        if: steps.release.outputs.tag != ''
         env:
+          EXPECTED_PUBLICATION_SHA: ${{ github.event.workflow_run.head_sha }}
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
         run: bash scripts/ci/public-release-install.sh "$RELEASE_TAG" "$RUNNER_TEMP/public-install-receipt"
       - name: Summarize verified public identity
+        if: steps.release.outputs.tag != ''
         run: cat "$RUNNER_TEMP/public-install-receipt/verification.json" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: steps.release.outputs.tag != ''
         with:
           name: public-linux-install-${{ steps.release.outputs.tag }}
           path: ${{ runner.temp }}/public-install-receipt/*.json
