@@ -34,6 +34,7 @@ type Item = { id: string; timeZone: string } & (
       state: string;
       scheduledAt: string;
       email: 'not-configured';
+      latest?: NonNullable<ReturnType<typeof recent>>;
       capabilities: { cancel: boolean };
     }
   | ({ localTime: string; capabilities: { edit: boolean }; latest: ReturnType<typeof recent> } & (
@@ -106,6 +107,31 @@ export function scheduleManagementView({ once, watch }: ManagementSources) {
     });
   }
   return { schemaVersion: 'schedule-management-view@1' as const, items };
+}
+
+// Account-backed one-time watches already have a scoped occurrence history. Expose
+// the same public date/state pair as daily watches, never the rest of an occurrence.
+export function accountOnceScheduleItem(item: Watch, scheduledDay: string, today: string): Item {
+  const last = item.history?.[0];
+  const latest = recent(item.history);
+  return {
+    kind: 'once',
+    id: item.id,
+    timeZone: item.timeZone,
+    scheduledAt: scheduledDay + ' ' + item.localTime,
+    state:
+      last?.status ??
+      (!item.enabled
+        ? 'cancelled'
+        : item.requiresReview
+          ? 'needs-review'
+          : scheduledDay < today
+            ? 'missed'
+            : 'confirmed'),
+    ...(latest?.date ? { latest } : {}),
+    email: 'not-configured',
+    capabilities: { cancel: item.enabled && !last && scheduledDay >= today }
+  };
 }
 
 function recent(history: History | undefined) {
