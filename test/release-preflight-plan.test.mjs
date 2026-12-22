@@ -18,12 +18,15 @@ import {
   buildPlan,
   frozenTier,
   resolvePolicy,
+  resolveCaseGroups,
+  verifyFrozenPlanBytes,
   coverageHistory,
   prepareNative,
   releasePlanEvidence,
   verifyPlan
 } from '../scripts/release-preflight-plan.mjs';
 import { verifyInstalledCandidate } from '../scripts/release-preflight-rehearse.mjs';
+import { fixtureSelection } from './fixtures/frozen-tier-selection.mjs';
 
 const sourceFolder = resolve('test-output');
 const script = resolve('scripts/release-preflight-plan.mjs');
@@ -1155,26 +1158,73 @@ test('rehearsal never executes an altered observer dependency', { skip: !canRehe
   assert.deepEqual(readdirSync(f.scratch), []);
 });
 
-test('only frozen @3 may name a tier; never infer denominator from results', () => {
-  const cases = Array(20);
-  assert.equal(
-    frozenTier({
-      schema: 'fundlix-release-preflight-plan@3',
-      questionCount: 20,
-      minPassRateBps: 9000,
-      minQualified: 18,
-      caseGroups: { fixed: 5, seeded: 5, change: 10 },
-      cases
-    }).change,
-    10
-  );
+test('one pinned default group policy is exposed without authorizing a run', () => {
+  for (const [n, expected] of [
+    [10, { fixed: 3, seeded: 3, change: 4 }],
+    [20, { fixed: 5, seeded: 5, change: 10 }],
+    [30, { fixed: 6, seeded: 6, change: 18 }]
+  ]) {
+    assert.deepEqual(resolveCaseGroups(n), expected);
+    const result = spawnSync(process.execPath, [script, 'resolve-case-groups', String(n)], {
+      encoding: 'utf8'
+    });
+    assertStatus(result, 0);
+    assert.deepEqual(JSON.parse(result.stdout), expected);
+  }
+  assert.throws(() => resolveCaseGroups(15), /UNSUPPORTED_QUESTION_COUNT/);
+  for (const invalid of ['15', '020', '20.0', '+20'])
+    assertStatus(spawnSync(process.execPath, [script, 'resolve-case-groups', invalid]), 1);
+});
+
+test('modern consumers validate the actual frozen group division and do not infer default proportions', () => {
+  const cases = Array.from({ length: 20 }, (_, i) => ({
+    caseId: 'group-fixture-' + i,
+    group: i < 4 ? 'fixed' : i < 9 ? 'seeded' : 'change'
+  }));
+  const plan = {
+    schema: 'fundlix-release-preflight-plan@3',
+    questionCount: 20,
+    minPassRateBps: 9000,
+    minQualified: 18,
+    caseGroups: { fixed: 4, seeded: 5, change: 11 },
+    cases,
+    ...fixtureSelection(cases)
+  };
+  assert.deepEqual(frozenTier(plan), {
+    planned: 20,
+    fixed: 4,
+    seeded: 5,
+    change: 11,
+    minQualified: 18
+  });
+  const bytes = Buffer.from(JSON.stringify(plan, null, 2) + '\n');
+  assert.match(verifyFrozenPlanBytes(plan, bytes), /^[a-f0-9]{64}$/);
   for (const bad of [
-    { schema: 'fundlix-release-preflight-plan@2', questionCount: 20, cases },
-    { schema: 'fundlix-release-preflight-plan@3', questionCount: '20', cases },
-    { schema: 'fundlix-release-preflight-plan@3', questionCount: 30, cases },
-    { schema: 'unknown', questionCount: 20, cases }
+    { ...plan, schema: 'fundlix-release-preflight-plan@2' },
+    { ...plan, questionCount: '20' },
+    { ...plan, questionCount: 10, minQualified: 9 },
+    { ...plan, schema: 'unknown' },
+    { ...plan, caseGroups: { fixed: 5, seeded: 5, change: 10 } },
+    { ...plan, caseGroups: { fixed: true, seeded: 8, change: 11 } },
+    { ...plan, caseGroups: { fixed: 0, seeded: 9, change: 11 } },
+    { ...plan, caseGroups: { fixed: 4, seeded: 5, change: 11, other: 0 } },
+    { ...plan, cases: [...cases.slice(0, -1), cases[0]] }
   ])
     assert.throws(() => frozenTier(bad), /UNVERIFIED_PLAN_SHAPE/);
+  const wrongStrata = structuredClone(plan);
+  wrongStrata.selection.strata[1].count++;
+  assert.throws(() => frozenTier(wrongStrata), /FROZEN_STRATA_MISMATCH/);
+  const wrongSelection = structuredClone(plan);
+  wrongSelection.selection.strata[0].selected[0] = cases[0].caseId;
+  assert.throws(() => frozenTier(wrongSelection), /FROZEN_STRATA_MISMATCH/);
+  const wrongDigest = structuredClone(plan);
+  wrongDigest.eval.selectionSha256 = 'f'.repeat(64);
+  assert.throws(() => frozenTier(wrongDigest), /FROZEN_SELECTION_DIGEST_MISMATCH/);
+  assert.throws(() => verifyFrozenPlanBytes(wrongDigest, bytes), /FROZEN_PLAN_MISMATCH/);
+  assert.deepEqual(
+    frozenTier({ schema: 'fundlix-release-preflight-plan@2', cases: cases.slice(0, 10) }),
+    { planned: 10, fixed: 3, seeded: 3, change: 4, minQualified: 9 }
+  );
 });
 
 for (const [n, distribution] of [

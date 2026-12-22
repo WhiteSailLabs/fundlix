@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { fixtureSelection } from './fixtures/frozen-tier-selection.mjs';
 
 const sha = (s) => createHash('sha256').update(s).digest('hex');
 const runner = fileURLToPath(new URL('../scripts/release-render-intent.mjs', import.meta.url));
@@ -22,10 +23,14 @@ function input(t, version, topic, tier) {
   const candidateSha = 'c'.repeat(40),
     base = '1'.repeat(40);
   const planned = tier ?? 10;
-  const fixed = planned === 10 ? 3 : planned === 20 ? 5 : 6;
+  const { fixed, seeded, change } = {
+    10: { fixed: 3, seeded: 3, change: 4 },
+    20: { fixed: 4, seeded: 5, change: 11 },
+    30: { fixed: 6, seeded: 6, change: 18 }
+  }[planned];
   const cases = Array.from({ length: planned }, (_, i) => ({
     caseId: 'test-' + i,
-    group: i < fixed ? 'fixed' : i < 2 * fixed ? 'seeded' : 'change',
+    group: i < fixed ? 'fixed' : i < fixed + seeded ? 'seeded' : 'change',
     rubricVersion: '2',
     promptSha256: sha(topic + ' ' + i),
     rubricSha256: sha('test rubric ' + i)
@@ -37,7 +42,8 @@ function input(t, version, topic, tier) {
           questionCount: tier,
           minPassRateBps: 9000,
           minQualified: Math.ceil(tier * 0.9),
-          caseGroups: { fixed, seeded: fixed, change: tier - fixed * 2 },
+          caseGroups: { fixed, seeded, change },
+          ...fixtureSelection(cases),
           changeCoverage: []
         }
       : {}),

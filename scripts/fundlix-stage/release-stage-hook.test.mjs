@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync, symlinkSync } from 'node
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { fixtureSelection } from '../../test/fixtures/frozen-tier-selection.mjs';
 import { runRelease } from './release-flow.mjs';
 import { observePersistedStage, readStageSnapshot, snapshotKey } from './release-stage-hook.mjs';
 
@@ -233,32 +234,102 @@ test('the existing release-flow can observe but cannot use this hook as the publ
 });
 
 test('tiered snapshot binds frozen size and records runtime and scoring separately without authorizing', () => {
-  const version = '4.5.6', candidate = '1'.repeat(40);
+  const version = '4.5.6',
+    candidate = '1'.repeat(40);
   for (const total of [10, 20, 30]) {
     const seed = batch(version, candidate);
     const p = JSON.parse(seed.evidence.planBytes);
-    p.schema = 'fundlix-release-preflight-plan@3'; p.questionCount = total; p.profile.maxRequestsPerVersion = 200;
-    const fixed = {10:3, 20:5, 30:6}[total];
-    Object.assign(p,{minPassRateBps:9000,minQualified:Math.ceil(total*.9),caseGroups:{fixed,seeded:fixed,change:total-fixed*2}});
-    p.cases = Array.from({length:total}, (_, i) => ({
-      ...p.cases[0], caseId:'fixture-'+i, group:i<fixed?'fixed':i<fixed*2?'seeded':'change', rubricSha256:sha('rubric'+i) }));
-    const planBytes = bytes(p), planSha256 = sha(planBytes), ref = {version, candidate, planSha256, questionCount:total,minPassRateBps:p.minPassRateBps,minQualified:p.minQualified};
+    p.schema = 'fundlix-release-preflight-plan@3';
+    p.questionCount = total;
+    p.profile.maxRequestsPerVersion = 200;
+    const quotas = {
+      10: { fixed: 3, seeded: 3, change: 4 },
+      20: { fixed: 4, seeded: 5, change: 11 },
+      30: { fixed: 6, seeded: 6, change: 18 }
+    }[total];
+    const { fixed, seeded } = quotas;
+    Object.assign(p, {
+      minPassRateBps: 9000,
+      minQualified: Math.ceil(total * 0.9),
+      caseGroups: quotas
+    });
+    p.cases = Array.from({ length: total }, (_, i) => ({
+      ...p.cases[0],
+      caseId: 'fixture-' + i,
+      group: i < fixed ? 'fixed' : i < fixed + seeded ? 'seeded' : 'change',
+      rubricSha256: sha('rubric' + i)
+    }));
+    Object.assign(p, fixtureSelection(p.cases));
+    const planBytes = bytes(p),
+      planSha256 = sha(planBytes),
+      ref = {
+        version,
+        candidate,
+        planSha256,
+        questionCount: total,
+        minPassRateBps: p.minPassRateBps,
+        minQualified: p.minQualified
+      };
     const original = JSON.parse(seed.evidence.resultsBytes);
-    const rows = p.cases.map((k,i) => { const runId='synthetic-run-'+i, answerSha256=sha('original'+i);
-      return { caseId:k.caseId, runId, dispatch:'sent', original:{runId, answerSha256}, eval:{verdict:i===0?'blocked':'pass', answerSha256, rubricSha256:k.rubricSha256} }; });
-    const resultsBytes = bytes({...original, planSha256, rows});
-    const term = {...ref,phase:'complete', code:'BATCH_OBSERVED', next:'REPORT_RESULTS', denominator:total,
-      counts:{sent:total,confirmedSent:total,originals:total,qualified:total-1,unknown:0},
-      inventoryKey:sha('inventory'),observerKey:sha('observer'),observerRevision:'f'.repeat(40)};
+    const rows = p.cases.map((k, i) => {
+      const runId = 'synthetic-run-' + i,
+        answerSha256 = sha('original' + i);
+      return {
+        caseId: k.caseId,
+        runId,
+        dispatch: 'sent',
+        original: { runId, answerSha256 },
+        eval: { verdict: i === 0 ? 'blocked' : 'pass', answerSha256, rubricSha256: k.rubricSha256 }
+      };
+    });
+    const resultsBytes = bytes({ ...original, planSha256, rows });
+    const term = {
+      ...ref,
+      phase: 'complete',
+      code: 'BATCH_OBSERVED',
+      next: 'REPORT_RESULTS',
+      denominator: total,
+      counts: {
+        sent: total,
+        confirmedSent: total,
+        originals: total,
+        qualified: total - 1,
+        unknown: 0
+      },
+      inventoryKey: sha('inventory'),
+      observerKey: sha('observer'),
+      observerRevision: 'f'.repeat(40)
+    };
     for (const runtimeHealthy of [true, false, undefined]) {
-      const out=readStageSnapshot(ref,{planBytes,resultsBytes,stageTranscript:bytes({...term,runtimeHealthy})});
-      assert.equal(out.releaseEligible,false); assert.equal(out.redline,1); assert.equal(out.unscored,0);
-      assert.equal(out.runtimeHealthy,runtimeHealthy===true);
+      const out = readStageSnapshot(ref, {
+        planBytes,
+        resultsBytes,
+        stageTranscript: bytes({ ...term, runtimeHealthy })
+      });
+      assert.equal(out.releaseEligible, false);
+      assert.equal(out.redline, 1);
+      assert.equal(out.unscored, 0);
+      assert.equal(out.runtimeHealthy, runtimeHealthy === true);
     }
-    assert.throws(()=>readStageSnapshot({...ref,minPassRateBps:10000,minQualified:total},{planBytes,resultsBytes}),/BINDING_MISMATCH/);
-    const {version:legacyVersion,candidate:legacyCandidate,planSha256:legacyPlan}=ref;
-    const legacy={version:legacyVersion,candidate:legacyCandidate,planSha256:legacyPlan};
-    assert.throws(()=>readStageSnapshot(legacy,{planBytes,resultsBytes}),/BINDING_MISMATCH/);
-    assert.throws(()=>readStageSnapshot(ref,{planBytes,resultsBytes,stageTranscript:bytes({...term,denominator:0})}),/INVALID_STAGE_TRANSCRIPT/);
+    assert.throws(
+      () =>
+        readStageSnapshot(
+          { ...ref, minPassRateBps: 10000, minQualified: total },
+          { planBytes, resultsBytes }
+        ),
+      /BINDING_MISMATCH/
+    );
+    const { version: legacyVersion, candidate: legacyCandidate, planSha256: legacyPlan } = ref;
+    const legacy = { version: legacyVersion, candidate: legacyCandidate, planSha256: legacyPlan };
+    assert.throws(() => readStageSnapshot(legacy, { planBytes, resultsBytes }), /BINDING_MISMATCH/);
+    assert.throws(
+      () =>
+        readStageSnapshot(ref, {
+          planBytes,
+          resultsBytes,
+          stageTranscript: bytes({ ...term, denominator: 0 })
+        }),
+      /INVALID_STAGE_TRANSCRIPT/
+    );
   }
 });

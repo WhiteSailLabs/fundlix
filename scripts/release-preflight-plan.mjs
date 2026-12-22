@@ -46,16 +46,105 @@ export function validTierRule(rule) {
   return [10,20,30].includes(rule?.questionCount) && validRate(rule.minPassRateBps) &&
     rule.minQualified === minimum(rule.questionCount, rule.minPassRateBps);
 }
+const groupKeys = ['fixed', 'seeded', 'change'];
+const legacyGroups = { fixed: 3, seeded: 3, change: 4 };
+const selectionSchema = 'fundlix-eval-frozen-selection@1';
+
+export function resolveCaseGroups(n) {
+  require([10, 20, 30].includes(n), 'UNSUPPORTED_QUESTION_COUNT');
+  const [fixed, seeded, change] = tierSplits[n];
+  return { fixed, seeded, change };
+}
+
+// Matches pinned Eval selectionJson over these strictly defined JSON fields.
+function canonicalSelection(value) {
+  if (Array.isArray(value)) return value.map(canonicalSelection);
+  if (value !== null && typeof value === 'object')
+    return Object.fromEntries(
+      Object.keys(value)
+        .sort()
+        .map((k) => [k, canonicalSelection(value[k])])
+    );
+  return value;
+}
+
+function assertFrozenGroups(plan, groups) {
+  const expected = Object.fromEntries(groupKeys.map((k) => [k, []]));
+  const used = new Set();
+  for (const c of plan.cases) {
+    require(c &&
+      typeof c.caseId === 'string' &&
+      id.test(c.caseId) &&
+      Object.hasOwn(expected, c.group) &&
+      !used.has(c.caseId), 'UNVERIFIED_PLAN_SHAPE');
+    expected[c.group].push(c.caseId);
+    used.add(c.caseId);
+  }
+  require(groupKeys.every((k) => expected[k].length === groups[k]), 'UNVERIFIED_PLAN_SHAPE');
+  const source = plan.selection;
+  const sha256 = (v) => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
+  require(shape(source, ['schema', 'seed', 'casebookSha256', 'rubricVersion', 'strata']) &&
+    source.schema === selectionSchema &&
+    source.rubricVersion === '2' &&
+    typeof source.seed === 'string' &&
+    /^[A-Za-z0-9._-]{1,128}$/.test(source.seed) &&
+    sha256(source.casebookSha256) &&
+    Array.isArray(source.strata) &&
+    source.strata.length === 3, 'FROZEN_STRATA_MISMATCH');
+  const pooled = new Set();
+  for (const [i, key] of ['change', 'fixed', 'seeded'].entries()) {
+    const name = key === 'change' ? 'changes' : key;
+    const row = source.strata[i];
+    require(shape(row, ['id', 'count', 'candidates', 'selected']) &&
+      row.id === name &&
+      row.count === groups[key] &&
+      Array.isArray(row.candidates) &&
+      Array.isArray(row.selected) &&
+      row.candidates.length >= row.count &&
+      row.candidates.length <= 200 &&
+      (key === 'seeded' || row.candidates.length === row.count) &&
+      row.candidates.every(
+        (candidate, j) =>
+          typeof candidate === 'string' &&
+          id.test(candidate) &&
+          !pooled.has(candidate) &&
+          (j === 0 || row.candidates[j - 1] < candidate)
+      ), 'FROZEN_STRATA_MISMATCH');
+    row.candidates.forEach((x) => pooled.add(x));
+    const rank = (x) => digest(JSON.stringify([selectionSchema, source.seed, name, x]));
+    const picked = row.candidates
+      .map((x) => [rank(x), x])
+      .sort(([a, x], [b, y]) => (a < b ? -1 : a > b ? 1 : x < y ? -1 : x > y ? 1 : 0))
+      .slice(0, row.count)
+      .map(([, x]) => x)
+      .sort();
+    require(JSON.stringify(row.selected) === JSON.stringify(picked) &&
+      JSON.stringify(picked) === JSON.stringify(expected[key].sort()), 'FROZEN_STRATA_MISMATCH');
+  }
+  require(sha256(plan.eval?.selectionSha256) &&
+    plan.eval.selectionSha256 ===
+      digest(json(canonicalSelection(source))), 'FROZEN_SELECTION_DIGEST_MISMATCH');
+}
+
 export function frozenTier(plan) {
   const legacy = plan?.schema === 'fundlix-release-preflight-plan@2';
   const n = legacy ? 10 : plan?.questionCount;
-  require((legacy ? !['questionCount','minPassRateBps','minQualified','caseGroups'].some(k => Object.hasOwn(plan,k)) :
-    plan?.schema === 'fundlix-release-preflight-plan@3' && validTierRule(plan)) &&
-    [10, 20, 30].includes(n) && plan.cases?.length === n, 'UNVERIFIED_PLAN_SHAPE');
-  const [fixed, seeded, change] = tierSplits[n];
-  require(legacy || (shape(plan.caseGroups, ['fixed','seeded','change']) && plan.caseGroups.fixed === fixed &&
-    plan.caseGroups.seeded === seeded && plan.caseGroups.change === change), 'UNVERIFIED_PLAN_SHAPE');
-  return { planned:n, fixed, seeded, change, minQualified:legacy ? 9 : plan.minQualified };
+  require((legacy
+    ? !['questionCount', 'minPassRateBps', 'minQualified', 'caseGroups'].some((k) =>
+        Object.hasOwn(plan, k)
+      )
+    : plan?.schema === 'fundlix-release-preflight-plan@3' && validTierRule(plan)) &&
+    [10, 20, 30].includes(n) &&
+    plan.cases?.length === n, 'UNVERIFIED_PLAN_SHAPE');
+  const groups = legacy ? legacyGroups : plan.caseGroups;
+  if (!legacy) {
+    require(Array.isArray(plan.cases) &&
+      shape(groups, groupKeys) &&
+      groupKeys.every((k) => Number.isSafeInteger(groups[k]) && groups[k] > 0) &&
+      groupKeys.reduce((sum, k) => sum + groups[k], 0) === n, 'UNVERIFIED_PLAN_SHAPE');
+    assertFrozenGroups(plan, groups);
+  }
+  return { planned: n, ...groups, minQualified: legacy ? 9 : plan.minQualified };
 }
 const rubricMode = 'single-line-optional-terminal-zh-period';
 const stable = /^(0|[1-9]\d{0,8})(\.(0|[1-9]\d{0,8})){2}$/;
@@ -643,7 +732,8 @@ export async function buildPlan({ repo, evalRoot, request, casebookBytes, backMe
   require([10, 20, 30].includes(n), 'UNSUPPORTED_QUESTION_COUNT');
   const rate = Object.hasOwn(request,'minPassRateBps') ? request.minPassRateBps : minimumRate;
   require(validRate(rate), 'INVALID_MIN_PASS_RATE_BPS');
-  const [fixedCount, randomCount, changeCount] = tierSplits[n];
+  const { fixed: fixedCount, seeded: randomCount, change: changeCount } =
+    tiered ? resolveCaseGroups(n) : legacyGroups;
   const controls = [...fundamentals, ...tierControls].slice(0, fixedCount);
   const basics = controls.map(([caseId]) => caseId);
   const { version, previousTag, candidateSha, poolVersion, seed, poolCaseIds, changes,
@@ -807,6 +897,7 @@ export async function prepareNative(
   require(['operator-capture', 'synthetic-fixture'].includes(
     sourceType
   ), 'NATIVE_SOURCE_TYPE_INVALID');
+  if (plan.schema === 'fundlix-release-preflight-plan@3') frozenTier(plan);
   require(digest(casebookBytes) === plan.eval.casebookSha256, 'NATIVE_SOURCE_BANK_MISMATCH');
   require(/^[a-z0-9][a-z0-9-]{0,61}$/.test(runPrefix), 'NATIVE_RUN_PREFIX_INVALID');
   const source = doc(casebookBytes),
@@ -865,6 +956,7 @@ export async function prepareNative(
 export function verifyFrozenPlanBytes(plan, bytes) {
   const expected = Buffer.from(json(plan));
   require(Buffer.isBuffer(bytes) && bytes.equals(expected), 'FROZEN_PLAN_MISMATCH');
+  if (plan.schema === 'fundlix-release-preflight-plan@3') frozenTier(plan);
   return digest(expected);
 }
 
@@ -883,6 +975,11 @@ export async function verifyPlan(input, bytes) {
 }
 
 async function main(cli) {
+  if (cli[0] === 'resolve-case-groups') {
+    require(cli.length === 2 && /^(10|20|30)$/u.test(cli[1]), 'USAGE');
+    process.stdout.write(json(resolveCaseGroups(Number(cli[1]))));
+    return;
+  }
   if (cli[0] === 'resolve-policy') {
     require(cli.length === 5 || cli.length === 6, 'USAGE');
     process.stdout.write(json(resolvePolicy(...cli.slice(1)))); return;

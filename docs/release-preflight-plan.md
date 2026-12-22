@@ -244,7 +244,12 @@ This offline command selects a floor, not evidence of a live run. Only a small,
 explicitly low-risk documentation or version-metadata change may select 10;
 shared authorization or deployment migrations require 30. Unknown scope does not
 lower the floor. Use the optional version when the manifest has not been bumped.
-The request can select a supported higher tier. Every v3 plan freezes
+The request can select a supported higher tier. The offline command
+`node scripts/release-preflight-plan.mjs resolve-case-groups <10|20|30>`
+reports the default split from the same pinned selection policy. At execution
+and readback, consumers validate the frozen group quotas against the actual case
+rows, deterministic strata, and selection digest; they do not infer the split
+from the tier. Every v3 plan freezes
 `questionCount`, `minPassRateBps` (9000–10000, default 9000),
 `minQualified = ceil(questionCount × minPassRateBps / 10000)`, and
 `caseGroups = {fixed,seeded,change}`. For example 9501 bps at 20 cases requires
