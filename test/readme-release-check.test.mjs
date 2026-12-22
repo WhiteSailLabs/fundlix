@@ -55,15 +55,16 @@ test('accepts four rows and does not bind release list order', () => {
   const englishRows = ['v1.2.7', 'v1.2.4', 'v1.2.6', 'v1.2.5'];
   const chineseRows = ['v1.2.5', 'v1.2.7', 'v1.2.4', 'v1.2.6'];
   checkReadmeRelease(request, (path) =>
-    readme(path === 'README.md' ? english : chinese, path === 'README.md' ? englishRows : chineseRows)
+    readme(
+      path === 'README.md' ? english : chinese,
+      path === 'README.md' ? englishRows : chineseRows
+    )
   );
 });
 
 test('accepts matching bilingual histories when both lists are unordered', () => {
   const reversed = ['v1.2.7', 'v1.2.5', 'v1.2.6'];
-  checkReadmeRelease(request, (path) =>
-    readme(path === 'README.md' ? english : chinese, reversed)
-  );
+  checkReadmeRelease(request, (path) => readme(path === 'README.md' ? english : chinese, reversed));
 });
 
 test('accepts numerically descending multi-digit versions', () => {
