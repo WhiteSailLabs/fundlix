@@ -164,6 +164,8 @@ nonblank:masks.every(mask=>/[1-9]/.test(mask))};
                             raise ValueError('requested CSS viewport not rendered')
                         if not row['h1'] or row['rootWidth'] > row['width'] + 1 or row['bodyWidth'] > row['width'] + 1 or row['overflowingControls'] or row['loopbackLinks'] or row['offOriginResources']:
                             raise ValueError('layout/link/resource check failed; see metrics')
+                        if path.endswith('/product/') and row['adjacentRepeatedHeadings']:
+                            raise ValueError('adjacent repeated Product headings; see measured text')
                         if path.endswith('/try/'):
                             row['tabsToExample'] = tab_to('a[href$="#fund-vs-benchmark"]')
                             row['exampleLinkText'] = js('return document.activeElement.innerText.trim()')

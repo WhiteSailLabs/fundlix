@@ -53,6 +53,13 @@ for (const [page, html] of docs) {
   const locale = chinese ? copy.zh.language : copy.en.language;
   const peer = chinese ? route : zh + route;
   const label = base + page;
+  if (route === 'product/') {
+    const headings = [...html.matchAll(/<h[1-4]>([^<]+)<\/h[1-4]>/g)].map(([, value]) => value);
+    const setupTitle = (chinese ? copy.zh : copy.en).optionalTitle;
+    assert.ok(html.includes('<h2>' + setupTitle + '</h2>'), 'Keep the live research setup section: ' + label);
+    assert.ok(!headings.some((value, n) => value === setupTitle && headings[n - 1] === value),
+      'Adjacent repeated live research setup title: ' + label);
+  }
   if (route === '' || route === 'try/') {
     const star = chinese ? '☆ 去 GitHub 点 Star' : '☆ Star on GitHub';
     const button = '<a href="https://github.com/hpoenixf/fundlix" class="button">' + star + '</a>';

@@ -72,9 +72,8 @@ const code = (s) => '<pre><code>' + text(s) + '</code></pre>';
 const highlighted = (label, title, detail) =>
   '<aside class="highlight"><div class="eyebrow">' +
   text(label) +
-  '</div><h3>' +
-  text(title) +
-  '</h3>' +
+  '</div>' +
+  (title ? '<h3>' + text(title) + '</h3>' : '') +
   para(detail) +
   '</aside>';
 const path = (lang, i) => (lang === 'zh' ? 'zh-CN/' : '') + slugs[i];
@@ -567,7 +566,7 @@ function pageContent(lang, i) {
       ) +
         section(
           c.optionalTitle,
-          highlighted(c.stage[1], c.optionalTitle, c.optional) +
+          highlighted(c.stage[1], '', c.optional) +
             '<p class="actions">' +
             link(liveGuide, isZh ? '配置真实研究' : 'Configure live research') +
             ' · ' +
