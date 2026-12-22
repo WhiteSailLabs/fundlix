@@ -32,6 +32,14 @@ node src/finance/planning/retirement-scenarios-cli.mts region fixtures/wealth-li
 node src/finance/planning/retirement-scenarios-cli.mts verify receipt.json "$SAVED_SHA256"
 ```
 
+**只想知道当时报了多少？** 不用重新选规则。比如同一份示例 A 版当时记录缺口 24 万元；即使手边没有原计算器，也可以读回当时的规则版本、资料来源和原始金额。用生成回执时**另行保存**的摘要，不要从现在待查文件重新取得摘要：
+
+```sh
+node src/finance/planning/retirement-scenarios-cli.mts read-region receipt.json "$SAVED_SHA256"
+```
+
+`stored-not-recalculated` 明确表示只读：示例的 `gapCents: "24000000"` 单位是人民币分，不是新测得的缺口。此命令核对保存的整份内容和规则摘要，不加载当前计算器，也不证明资料由谁签发。要用目前可用的实现逐项复算，仍用上面的 `verify`。两种结果不可混用。仅支持 `retirement-scenario@1` 的合成地区回执，不回显逐月流水或完整输入。
+
 ## 计算约定
 
 - 年龄以主申请人整岁为时间轴，终点不含。工作期间的月储蓄为家庭收支净额。退休后月初将当月收入和家庭支出相抵，伴侣工资和养老金分别列示，家庭支出只计一次。首次缺口不会因后来的收入消失。
