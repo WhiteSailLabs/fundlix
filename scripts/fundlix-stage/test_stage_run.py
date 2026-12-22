@@ -134,6 +134,35 @@ class Wire(unittest.TestCase):
         self.assertEqual((result["code"],result["denominator"]),("STAGE_RUN_INVENTORY_MISMATCH",20))
         self.assertFalse(self.asks())
 
+    def test_modern_resume_skips_absent_untouched_reports_but_reads_possible_sends(self):
+        self.load_tier(20)
+        transport=self.broker_transport()
+        rid=self.tasks[0]["runId"]
+        reads=[]
+        def model_pending(argv,*rest):
+            a=list(map(str,argv))
+            if "report" in a:
+                requested=a[a.index("--run")+1]
+                reads.append(requested)
+                if requested != rid and requested not in self.received:
+                    return None  # production read helper has no report for an unstarted Run
+            return transport(argv,*rest)
+        self.fault="unobserved"
+        result=app.safe_dispatch(self.config,self.h.bundle_path,model_pending)
+        self.assertEqual(result["code"],"SUBMISSION_UNKNOWN")
+        reads.clear()
+        # Still unknown despite fresh PG saying not_sent: its fsynced intent requires a read.
+        self.fault=None
+        result=app.safe_dispatch(self.config,self.h.bundle_path,model_pending)
+        self.assertEqual((result["code"],reads,len(self.asks())),("SUBMISSION_UNKNOWN",[rid],1))
+        reads.clear()
+        self.received[rid]="pass";self.h.payload["runs"][0]["state"]="returned"
+        finished=app.safe_dispatch(self.config,self.h.bundle_path,model_pending)
+        self.assertEqual((finished["code"],finished["runtimeHealthy"],finished["counts"]["originals"]),("BATCH_OBSERVED",True,20))
+        self.assertEqual(len(self.asks()),20)
+        self.assertEqual(len(set(reads)),20)
+        self.assertEqual(len(reads),20) # 1 existing read + 19 post-ask reads, no speculative reads
+
     def test_tier_process_fault_not_lost_after_all_originals_or_on_reread(self):
         self.load_tier(20)
         def transient(argv,timeout,want_json=True):

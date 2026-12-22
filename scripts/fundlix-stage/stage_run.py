@@ -265,9 +265,20 @@ def dispatch(cfg_path,bundle_path,run=call,emit=lambda x: None,*,preflight_only=
             return bound_outcome(phase,code,nxt,counts(rows,sent,unknown)) | runtime | {"inventoryKey":immutable_snapshot(control,"inventory",doc),
                     "observerKey":immutable_snapshot(control,"observer",dict(schema="fundlix-observed-status@1",rows=rows)),"observerRevision":evalsha}
         if gate["state"]=="OBSERVE_ONLY":
-            for t in tasks: read_only(t)
-            rows=observe()
             db={r["runId"]:r["state"] for r in observation["runs"]}
+            fresh=observation.get("preflightNonce")==preflight_nonce
+            for t,previous in zip(tasks,rows,strict=True):
+                rid=t["runId"]
+                # A fresh independent PG inventory plus a clean local ledger and
+                # no report proves this ID has nothing to read yet. Do not turn
+                # expected absence into a permanent process fault. Never skip
+                # a possibly-dispatched ID, an unscored row or a saved report.
+                if (frozen_policy and fresh and db[rid]=="not_sent" and rid not in sent
+                        and rid not in pending and previous["state"]=="pending"
+                        and not os.path.lexists(batch/t["reportFile"])):
+                    continue
+                read_only(t)
+            rows=observe()
             retryable=set(); closed=set()
             if owned and matched and observation.get("preflightNonce")==preflight_nonce:
                 for t,r in zip(tasks,rows,strict=True):
