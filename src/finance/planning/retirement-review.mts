@@ -191,7 +191,7 @@ export async function confirmRetirementReview(raw: unknown, reviewedSha256: unkn
   };
   return { ...body, receiptSha256: encode(body) };
 }
-export function readRetirementReview(raw: unknown, expectedReceiptSha256: unknown) {
+function inspectRetirementReview(raw: unknown, expectedReceiptSha256: unknown) {
   const bad = 'PLAN_REVIEW_INVALID_RECEIPT';
   const r = checked(
     raw,
@@ -240,6 +240,10 @@ export function readRetirementReview(raw: unknown, expectedReceiptSha256: unknow
   } catch {
     // Rendering a digest-pinned receipt never depends on the old calculator being installed.
   }
+  return { r, preview, outcome, localRules, newSelection };
+}
+export function readRetirementReview(raw: unknown, expectedReceiptSha256: unknown) {
+  const { r, localRules, newSelection } = inspectRetirementReview(raw, expectedReceiptSha256);
   return {
     mode: 'historical-snapshot',
     recalculated: false,
@@ -250,4 +254,60 @@ export function readRetirementReview(raw: unknown, expectedReceiptSha256: unknow
 }
 export function parseRetirementReviewJson(text: string) {
   return parsed(text, maxJsonBytes);
+}
+
+function reviewStamp(side: ReturnType<typeof inspectRetirementReview>) {
+  return {
+    receiptSha256: side.r.receiptSha256,
+    scenario: side.preview.scenario,
+    ruleSha256: side.preview.rules.ruleSha256,
+    source: side.preview.source
+  };
+}
+
+function commonInput(input: unknown) {
+  if (!object(input)) return fail('PLAN_REVIEW_INVALID_PREVIEW');
+  return Object.fromEntries(Object.entries(input).filter(([key]) => key !== 'savingPause'));
+}
+
+/** Only the saved baseline / saving-pause family. Never calculate, select or write a plan here. */
+export function compareRetirementReviews(
+  leftRaw: unknown,
+  leftDigest: unknown,
+  rightRaw: unknown,
+  rightDigest: unknown
+) {
+  const left = inspectRetirementReview(leftRaw, leftDigest);
+  const right = inspectRetirementReview(rightRaw, rightDigest);
+  const common = {
+    schemaVersion: 'retirement-review-comparison@1',
+    mode: 'historical-synthetic',
+    recalculated: false,
+    left: reviewStamp(left),
+    right: reviewStamp(right)
+  };
+  const reasons: string[] = [];
+  if (encode(left.preview.source) !== encode(right.preview.source))
+    reasons.push('different-source');
+  if (left.preview.rules.ruleSha256 !== right.preview.rules.ruleSha256)
+    reasons.push('different-rules');
+  if (left.localRules !== 'matches-record' || right.localRules !== 'matches-record')
+    reasons.push('recorded-rules-not-currently-verifiable');
+  if (encode(commonInput(left.preview.input)) !== encode(commonInput(right.preview.input)))
+    reasons.push('different-baseline-or-horizon');
+  if (reasons.length) return { ...common, status: 'not-comparable', reasons };
+  const difference = (key: 'gapCents' | 'projectedPrincipalCents' | 'requiredPrincipalCents') =>
+    (BigInt(String(right.outcome[key])) - BigInt(String(left.outcome[key]))).toString();
+  return {
+    ...common,
+    status: 'comparable',
+    direction: 'right-minus-left',
+    currency: 'CNY',
+    unit: 'cents',
+    difference: {
+      gapCents: difference('gapCents'),
+      projectedPrincipalCents: difference('projectedPrincipalCents'),
+      requiredPrincipalCents: difference('requiredPrincipalCents')
+    }
+  };
 }

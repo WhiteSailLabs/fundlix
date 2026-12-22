@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import {
   retirementReviewPreview,
   confirmRetirementReview,
+  compareRetirementReviews,
   readRetirementReview,
   parseRetirementReviewJson
 } from './retirement-review.mts';
@@ -9,8 +10,10 @@ import {
 const help = `Synthetic retirement scenario only; no model, account, or automatic save.
 node src/finance/planning/retirement-review-cli.mts preview baseline|pause-first-year
 node src/finance/planning/retirement-review-cli.mts confirm FILE|- --approve PREVIEW_SHA256
-node src/finance/planning/retirement-review-cli.mts read FILE|- --sha256 RECEIPT_SHA256`;
-const [action, input, flag, digest] = process.argv.slice(2);
+node src/finance/planning/retirement-review-cli.mts read FILE|- --sha256 RECEIPT_SHA256
+node src/finance/planning/retirement-review-cli.mts compare LEFT_FILE LEFT_SHA256 RIGHT_FILE RIGHT_SHA256`;
+const [action, ...args] = process.argv.slice(2);
+const [input, flag, digest] = args;
 const argCount = process.argv.length - 2;
 const json = (file: string) =>
   parseRetirementReviewJson(readFileSync(file === '-' ? 0 : file, 'utf8'));
@@ -27,7 +30,11 @@ try {
     out = await confirmRetirementReview(json(input), digest);
   else if (action === 'read' && argCount === 4 && input && flag === '--sha256')
     out = readRetirementReview(json(input), digest);
-  else throw new Error('PLAN_REVIEW_USAGE');
+  else if (action === 'compare' && args.length === 4) {
+    const [leftFile, leftSha, rightFile, rightSha] = args;
+    if ([leftFile, rightFile].includes('-')) throw new Error('PLAN_REVIEW_USAGE');
+    out = compareRetirementReviews(json(leftFile), leftSha, json(rightFile), rightSha);
+  } else throw new Error('PLAN_REVIEW_USAGE');
   if (out) console.log(JSON.stringify(out, null, 2));
 } catch (error) {
   console.error(
