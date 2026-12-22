@@ -28,3 +28,15 @@ v0.10 使用 `tool-host@2`。持久化的 `tool-host@1` 快照会以 `UNSUPPORTE
 ## v0.19：显式组合与摘要协议边界
 
 保留每个活跃 Run 原源码、锁文件、配置、数据与权限。不要把旧 schema3/4/5 当作可任意互换：Response+Schedule 合并等待协议尚未实现，旧撤权 profile 保留历史语义。新组合 adapter 及 `gateway-history-compaction@2` 的 `maxSummaryRounds` 是显式持久合同。实际旧读者打开新 @2 Session 会以 `INVALID_DEFINITION` 拒绝，新读者只读打开成功且字节不变；这不是自动迁移支持。旧未知请求/容量票不得因升级退还或重放。已绑定 PDF 恢复必须同时保留原快照正文，而非只有摘要。可信扩展必须仍由 Host 核原身份后激活。
+
+## 账户工作台的记忆管理
+
+使用已绑定的 PostgreSQL 项目和现有运行角色。数据库服务器须已安装 pgvector，扩展可由迁移脚本在 `open_etf_runtime` 中创建。若该数据库已在其他 schema 加载 vector，脚本会停止并保留原扩展。已有自定义记忆服务的工作台继续使用原服务。
+
+在基础运行库迁移完成后，用迁移账户连接目标库，执行发布包中的脚本，然后重启 Web 进程。
+
+```sh
+psql -X -v ON_ERROR_STOP=1 -v runtime_role="$RUNTIME_ROLE" -f dist/scripts/deploy/postgres-owner-memory.sql
+```
+
+登录后在顶部打开「记忆管理」，新增一条测试偏好，刷新后检查内容，再停用或删除。删除会清空该条记忆及历史版本的正文。此功能只管理手动保存的内容。向模型提供记忆仍需宿主单独授权。

@@ -1,3 +1,4 @@
+import { accountMemory } from '../owner-memory/account.mts';
 import { scheduleManagementView } from '../schedule/management-view.mts';
 import { ownerCatalog, ownerDirectRead } from '../data/owner-readonly.mjs';
 import {
@@ -162,7 +163,7 @@ import {
 import { ownerAnswerFeedback } from '../feedback/workspace.mts';
 import { sha256 } from '../artifacts/source.mts';
 import { verifiedPostgresTables } from '../postgres/async-transaction.mts';
-import { dailyTables } from '../postgres/schema.mts';
+import { dailyTables, memoryTables } from '../postgres/schema.mts';
 import { acquirePostgresScheduledWorker } from '../postgres/scheduled-worker.mts';
 
 type Config = ReturnType<typeof validateResearchConfig>;
@@ -1906,7 +1907,19 @@ async function openWorkspace(
       if (dailyFlight === work) dailyFlight = null;
     }
   }
+  const builtinMemory =
+    authenticatedOwnerResearch &&
+    !ownerMemoryManagement &&
+    !ownerMemoryRecall &&
+    !resolveOwnerMemoryCapture &&
+    postgresUrl &&
+    mountOrigin &&
+    timelineScope &&
+    memoryTables.every((table) => qualifiedTables.includes(table))
+      ? accountMemory(postgresUrl, mountOrigin, demo.projectId)
+      : undefined;
   async function memoryAvailable(req: IncomingMessage) {
+    if (builtinMemory) return true;
     if (!live || !ownerMemoryManagement || processRole === 'scheduled-worker') return false;
     try {
       return (await ownerMemoryManagement.available(req)) === true;
@@ -2073,7 +2086,16 @@ async function openWorkspace(
       const memoryPath =
         pathname === '/api/owner/memories' || pathname.startsWith('/api/owner/memories/');
       if (memoryPath) {
-        if (!ownerMemoryManagement || !(await memoryAvailable(req))) reject(404, 'NOT_FOUND');
+        const handleMemory =
+          builtinMemory ?? ownerMemoryManagement?.handle.bind(ownerMemoryManagement);
+        if (!handleMemory || !(await memoryAvailable(req))) reject(404, 'NOT_FOUND');
+        if (builtinMemory && requestedTimelineScope !== timelineScope)
+          return send(
+            412,
+            { error: 'OWNER_TIMELINE_WORKSPACE_CHANGED' },
+            undefined,
+            timelineHeaders
+          );
         if (!['GET', 'POST', 'PATCH', 'DELETE'].includes(req.method ?? ''))
           reject(405, 'METHOD_NOT_ALLOWED');
         if (req.method !== 'GET' && req.headers.origin !== origin)
@@ -2088,7 +2110,7 @@ async function openWorkspace(
           req.method === 'GET'
             ? undefined
             : new Uint8Array(await readBody(req, OWNER_MEMORY_JSON_LIMIT));
-        const result = await ownerMemoryManagement.handle(
+        const result = await handleMemory(
           new Request(new URL(target, origin), {
             method: req.method,
             headers: requestHeaders,

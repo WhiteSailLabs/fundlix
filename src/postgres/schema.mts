@@ -42,6 +42,10 @@ export const jaegerReceiptTables = Object.freeze([
   'jaeger_receipt_owner',
   ...jaegerReceiptStateTables
 ] as const);
+export const memoryTables = Object.freeze([
+  'owner_memory_records',
+  'owner_memory_revisions'
+] as const);
 export const mutableTables = Object.freeze([
   'roots',
   'runs',
@@ -55,7 +59,8 @@ export const mutableTables = Object.freeze([
   'capacity',
   'requests',
   ...dailyStateTables,
-  ...jaegerReceiptStateTables
+  ...jaegerReceiptStateTables,
+  ...memoryTables
 ] as const);
 
 // Additive, administrator-installed capabilities. Absence keeps ordinary v1
@@ -64,6 +69,7 @@ export const optionalTables = Object.freeze([
   'request_usage',
   'answer_feedback_events',
   'household_events',
+  ...memoryTables,
   'research_delivery_parts',
   'research_follow_up_events',
   ...dailyTables,

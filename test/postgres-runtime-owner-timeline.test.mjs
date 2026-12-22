@@ -4,6 +4,8 @@ import { request } from 'node:http';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import pg from 'pg';
+import { withPostgresRuntimeScope } from '../src/postgres/async-transaction.mts';
+import { createHash } from 'node:crypto';
 import { openNativePostgresSession } from '../src/session/owner.mts';
 import { inspectResearchRecovery } from '../src/research-project/recovery.mts';
 import { accountProjectBasename, startAccountSite } from '../src/account/site.mts';
@@ -41,7 +43,7 @@ function http(app, path, { subject, method = 'GET', body, headers = {} } = {}) {
         headers: {
           Host: new URL(origin).host,
           ...(subject ? { Cookie: cookie(subject) } : {}),
-          ...(method === 'POST' ? { Origin: origin } : {}),
+          ...(['POST', 'PATCH', 'DELETE'].includes(method) ? { Origin: origin } : {}),
           ...(bytes ? { 'Content-Type': 'application/json', 'Content-Length': bytes.length } : {}),
           ...headers
         }
@@ -2229,6 +2231,116 @@ test(
   }
 );
 test(
+  'account memory uses the pinned workspace, rejects stale tabs and erases revisions',
+  { skip: !postgres },
+  async (t) => {
+    const f = await fixture(t);
+    const a = (await f.read('/api/workspace')).body;
+    if (!a.capabilities.includes('owner-memory')) {
+      assert.equal((await f.read('/api/owner/memories')).status, 404);
+      if (process.env.OPEN_ETF_TEST_ACCOUNT_MEMORY) assert.fail('missing account memory');
+      return;
+    }
+    const b = (await f.read('/api/workspace', subjects[1])).body;
+    const path = '/api/owner/memories';
+    const call = (
+      method,
+      suffix = '',
+      body,
+      subject = subjects[0],
+      scope = a.usageScope,
+      headers = {}
+    ) =>
+      f.request(path + suffix, {
+        subject,
+        method,
+        body,
+        headers: { [scopeHeader]: scope, ...headers }
+      });
+    assert.equal((await f.read(path)).status, 412);
+    assert.equal((await call('GET', '', undefined, null)).status, 401);
+    assert.equal((await call('POST', '', { body: 'old tab' }, subjects[1])).status, 412);
+    const created = await call('POST', '', { body: '合成记忆' });
+    assert.equal(created.status, 201);
+    const key = '/' + created.body.id;
+    assert.equal((await call('GET', key, undefined, subjects[1], b.usageScope)).status, 404);
+    assert.equal(
+      (await call('DELETE', key, { version: 1 }, subjects[1], b.usageScope)).status,
+      409
+    );
+    assert.equal(
+      (
+        await call('PATCH', key, { version: 1, enabled: false }, subjects[0], a.usageScope, {
+          Origin: 'https://other.example'
+        })
+      ).status,
+      403
+    );
+    assert.equal((await call('PATCH', key, { version: 1, enabled: false })).body.enabled, false);
+    assert.equal((await call('DELETE', key, { version: 1 })).status, 409);
+    assert.equal((await call('GET', key + '/revisions')).body.revisions.length, 2);
+    assert.equal((await call('DELETE', key, { version: 2 })).status, 204);
+    assert.equal((await call('GET', key + '/revisions')).status, 404);
+    const scope = createHash('sha256')
+      .update(JSON.stringify(['account-memory@1', a.projectId]))
+      .digest('hex');
+    await withPostgresRuntimeScope(postgres, { scope, readOnly: true }, async (tx) => {
+      const revisions = await tx.query(
+        'SELECT body,source FROM owner_memory_revisions WHERE id=$1',
+        [created.body.id]
+      );
+      assert.equal(revisions.rows.length, 3);
+      assert.ok(revisions.rows.every((row) => row.body === null && row.source === null));
+    });
+    assert.deepEqual((await call('GET')).body.memories, []);
+    assert.equal(f.modelCalls(), 0);
+  }
+);
+
+test(
+  'account memory survives reload and supports editing, disabling and deleting in Chrome',
+  { skip: !postgres || !playwright, timeout: 30000 },
+  async (t) => {
+    const f = await fixture(t);
+    if (!(await f.read('/api/workspace')).body.capabilities.includes('owner-memory')) {
+      if (process.env.OPEN_ETF_TEST_ACCOUNT_MEMORY) assert.fail('missing account memory');
+      return t.skip('requires account memory schema');
+    }
+    const { page } = await ownerBrowser(t, f, subjects[0]);
+    await page.goto(origin + '/');
+    const open = () => page.locator('#owner-memory-link').click();
+    const action = (key) => page.locator('[data-memory="' + key + '"]').click();
+    const entry = page.locator('#owner-memory-body');
+    await open();
+    await action('add');
+    await entry.fill('合成偏好：先列数据来源');
+    await action('save');
+    await page.getByText('已新增记忆。').waitFor();
+    await page.reload();
+    await open();
+    await page.getByText('合成偏好：先列数据来源').waitFor();
+    await page.getByText('编辑', { exact: true }).click();
+    await entry.fill('合成偏好：先列来源，再列日期');
+    await page.locator('[data-memory="enabled"]').uncheck();
+    await action('save');
+    await page.getByText('已更新记忆。').waitFor();
+    await page.reload();
+    await open();
+    await page.getByText('已停用', { exact: true }).waitFor();
+    await page.getByText('合成偏好：先列来源，再列日期').waitFor();
+    if (process.env.DESK_SCREENSHOTS)
+      await page.screenshot({ path: join(process.env.DESK_SCREENSHOTS, 'account-memory.png') });
+    page.once('dialog', (d) => d.accept());
+    await page.getByText('删除', { exact: true }).click();
+    await page.getByText(/已删除记忆/).waitFor();
+    await page.reload();
+    await open();
+    await page.getByText('还没有保存的记忆。').waitFor();
+    assert.equal(f.modelCalls(), 0);
+  }
+);
+
+test(
   'account toolbar opens without history and reloads saved daily watches',
   { skip: !postgres || !playwright, timeout: 30000 },
   async (t) => {
@@ -2236,13 +2348,15 @@ test(
     const { page } = await ownerBrowser(t, f, subjects[0]);
     await page.goto(origin + '/');
     assert.equal(await page.locator('#history').isVisible(), false);
-    await page.locator('#owner-memory-link').click();
-    const dialog = page.getByRole('dialog', { name: '记忆管理' });
-    await dialog.getByText(/未提供长期记忆服务/).waitFor();
-    await dialog.getByText('搜索会话标题').click();
-    assert.ok(
-      await page.locator('#history-search').evaluate((el) => document.activeElement === el)
-    );
+    if (!(await f.read('/api/workspace')).body.capabilities.includes('owner-memory')) {
+      await page.locator('#owner-memory-link').click();
+      const dialog = page.getByRole('dialog', { name: '记忆管理' });
+      await dialog.getByText(/未提供长期记忆服务/).waitFor();
+      await dialog.getByText('搜索会话标题').click();
+      assert.ok(
+        await page.locator('#history-search').evaluate((el) => document.activeElement === el)
+      );
+    }
     await page.locator('#schedule-management-link').click();
     await page.getByText('还没有定时任务。').waitFor();
     await page.getByText('新建定时任务', { exact: true }).click();

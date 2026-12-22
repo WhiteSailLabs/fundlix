@@ -1544,12 +1544,14 @@ const memoryLink = byId('owner-memory-link');
 let memoryScrollTop = 0;
 const memoryView = mountOwnerMemory({
   root: byId('owner-memory-page'),
-  ...(timelineOriginalScope
-    ? {
-        request: (method, path, payload) =>
-          requestOwnerMemory(method, path, payload, workspaceFetch)
-      }
-    : {}),
+  request: (method, path, payload) => {
+    const scope = state.workspace?.usageScope;
+    return requestOwnerMemory(method, path, payload, (url, options) => {
+      const headers = new Headers(options.headers);
+      if (scope) headers.set('x-owner-timeline-workspace', scope);
+      return workspaceFetch(url, { ...options, headers });
+    });
+  },
   navigate(open) {
     const main = byId('main'),
       pane = byId('reading-pane');
