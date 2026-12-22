@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile, symlink, chmod } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { createServer } from 'node:tls';
 import { prepareScheduledSmtp, createScheduledSmtpHook } from '../src/schedule/smtp.mts';
@@ -161,4 +161,44 @@ test('local authenticated TLS SMTP accepted, pre-DATA refusal not dispatched, po
   assert.deepEqual(await adapter.transport(payload), { status: 'unknown' });
   assert.equal(dataAttempts, 3);
   assert.equal(authenticated, 4);
+});
+
+test('mounted SMTP credential must be private, unambiguous and present at startup', async (t) => {
+  const base = await mkdtemp(resolve('.smtp-fixture-'));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const key = join(base, 'fundlix-scheduled-smtp-password');
+  const env = {
+    ...envFrom({
+      ENABLED: '1',
+      HOST: 'localhost',
+      TLS: 'implicit',
+      USER: 'fixture',
+      FROM: 'sender@example.invalid',
+      VERIFIED_TO: 'owner@example.invalid',
+      VERIFIED_TO_VERSION: 'fixture-1',
+      PASSWORD_SOURCE: 'systemd'
+    }),
+    CREDENTIALS_DIRECTORY: base
+  };
+  const refuse = (override = {}) =>
+    assert.throws(() => prepareScheduledSmtp({ ...env, ...override }), {
+      code: 'SCHEDULED_SMTP_CONFIG_INVALID'
+    });
+  refuse();
+  await writeFile(key + '.other', 'fixture-only', { mode: 0o600 });
+  await symlink(key + '.other', key);
+  refuse();
+  await rm(key);
+  await writeFile(key, 'fixture-only', { mode: 0o600 });
+  assert.equal(JSON.stringify(prepareScheduledSmtp(env)), '{}');
+  refuse({ ETF_SCHEDULED_SMTP_PASSWORD: 'stale-fixture' });
+  refuse({ ETF_SCHEDULED_SMTP_PASSWORD_SOURCE: 'unrecognized' });
+  refuse({ CREDENTIALS_DIRECTORY: '.' });
+  await chmod(key, 0o644);
+  refuse();
+  await chmod(key, 0o600);
+  for (const value of ['', 'fixture\nvalue', 'x'.repeat(2049)]) {
+    await writeFile(key, value);
+    refuse();
+  }
 });

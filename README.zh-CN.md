@@ -14,7 +14,7 @@
 **Fundlix 是可自部署的财富管理与投资研究工作台。** 查一份资料，沿引用核对原文，再打开当时的报告，不用让模型重做。原名 Open ETF Agent。
 
 - **想试产品？** [打开本地研究工作台](#try-workspace)。可用 Docker Compose 同时启动应用和 PostgreSQL；合成示例不用模型密钥。
-- **想学 Agent 怎么工作？** [运行离线 CLI 示例](#quickstart)。不需要数据库或密钥，跑完可查看报告、证据索引和执行记录。也可以先读[一条研究是怎么保存和回读的](https://hpoenixf.com/eff-agent-article/articles/open-etf-agent-verify-and-reopen-research)。
+- **想学 Agent 怎么工作？** [运行离线 CLI 示例](#quickstart)。不需要数据库或密钥，跑完可查看报告、证据索引和执行记录。也可以先读[一条研究是怎么保存和回读的](https://hpoenixf.com/fundlix-article/articles/open-etf-agent-verify-and-reopen-research)。
 
 [产品文档与试用](https://hpoenixf.com/fundlix/zh-CN/) · [最新正式版](https://github.com/hpoenixf/fundlix/releases/latest) · [架构与可运行模块](#module-map) · [完整资料](#documentation) · [反馈与参与](#反馈与参与) · [免安装：核对 IVV 费用原表](https://hpoenixf.com/fundlix/zh-CN/try/#ivv-disclosure)
 
@@ -37,7 +37,7 @@
 
 离线 CLI 可用 **Node.js 22.23.2 至 22.x**、**24.12.0 至 24.x**（均已在 Linux 验证）或 **26.15.1 至 26.x**，并需要 npm。安装依赖后，示例不需要模型密钥。Node 22 和 24 仅用于离线 CLI。自托管、账号安装等其他路径请使用已修复的 Node 26；[可复现发布构建](scripts/deploy/build-open-release.sh)和可选的[固定代理网络配置](src/web/platform-profile.mts)固定使用 **26.15.1**。
 
-在空目录运行 `npx --yes @fundlix/cli@1.9.0 demo` 即可试用[独立 CLI](packages/cli/README.md)。四份合成示例报告会保存在当前目录的 `runs/` 下。从源码运行时，可以使用下面的 POSIX shell 命令。
+在空目录运行 `npm exec --yes --ignore-scripts --package=@fundlix/cli@latest -- fundlix demo` 即可试用 [npm 独立 CLI](https://www.npmjs.com/package/@fundlix/cli)。首次安装需要访问 npm；演示随后把四份合成报告写到 `runs/`，不需要模型密钥或数据库。要复现[已核验的 npm 2.0.2 安装](https://github.com/hpoenixf/fundlix/actions/runs/50633535029/job/156237761089)，改用 `npm exec --yes --ignore-scripts --package=@fundlix/cli@2.0.2 -- fundlix demo`。npm CLI 和服务端各自管理版本。更多命令见 [CLI 指南](packages/cli/README.md)，从源码运行则用下方的 POSIX 命令。
 
 ```sh
 # main 是持续演进的开发分支；复现固定版本时使用对应 Release tag
@@ -66,14 +66,14 @@ npm run agent -- --case document-compare
 <a id="reading"></a>
 ## 从问题进入，而不是从版本号开始
 
-<!-- Recent reading source: hpoenixf/eff-agent-article@403512e162447baf9c05012dcfe02630da830d51 README.md; Chinese-source Git history order, translated editions are not separate entries. -->
-[定时研究：会话结束后继续](https://github.com/hpoenixf/eff-agent-article/blob/403512e162447baf9c05012dcfe02630da830d51/articles/agent-autonomous-scheduled-research.md) · [Agent 回答不见了，先别点重跑](https://github.com/hpoenixf/eff-agent-article/blob/403512e162447baf9c05012dcfe02630da830d51/articles/open-etf-agent-missing-answer-replay-workshop.md) · [从两份财报到一张能复算的图](https://github.com/hpoenixf/eff-agent-article/blob/403512e162447baf9c05012dcfe02630da830d51/articles/open-etf-agent-recompute-financial-chart-workshop.md)
+<!-- Recent reading source: hpoenixf/fundlix-article@403512e162447baf9c05012dcfe02630da830d51 README.md; Chinese-source Git history order, translated editions are not separate entries. -->
+[定时研究：会话结束后继续](https://github.com/hpoenixf/fundlix-article/blob/403512e162447baf9c05012dcfe02630da830d51/articles/agent-autonomous-scheduled-research.md) · [Agent 回答不见了，先别点重跑](https://github.com/hpoenixf/fundlix-article/blob/403512e162447baf9c05012dcfe02630da830d51/articles/open-etf-agent-missing-answer-replay-workshop.md) · [从两份财报到一张能复算的图](https://github.com/hpoenixf/fundlix-article/blob/403512e162447baf9c05012dcfe02630da830d51/articles/open-etf-agent-recompute-financial-chart-workshop.md)
 
 <!-- module-map:start -->
 <a id="module-map"></a>
 ## 现在有哪些模块，做到哪了？
 
-**审阅版本: v2.0.3** · [模块、源码与证据](docs/module-status.zh-CN.md) · [交互地图](https://hpoenixf.com/eff-agent-article/open-etf-agent#module-map) · [完整矩阵](docs/assets/module-map.zh-CN.svg) · [六层文章原文](https://github.com/hpoenixf/eff-agent-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md) · [各版验证](docs/verification/README.md)
+**审阅版本: v2.1.0** · [模块、源码与证据](docs/module-status.zh-CN.md) · [交互地图](https://hpoenixf.com/fundlix-article/open-etf-agent#module-map) · [完整矩阵](docs/assets/module-map.zh-CN.svg) · [六层文章原文](https://github.com/hpoenixf/fundlix-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md) · [各版验证](docs/verification/README.zh-CN.md)
 
 六层图展示公开实现范围，并非功能完成率。
 <!-- module-map:end -->
@@ -84,9 +84,9 @@ npm run agent -- --case document-compare
 
 **最近三个 GitHub 正式发布**
 
-- **[v2.0.3](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.3) · 账号 Web 接入 Fundlix Data，养老练习可读回已确认的结果。** [查询说明](docs/account-postgres-qualification.md#multiple-owner-data-sources)
-- **[v2.0.2](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.2) · 增加不依赖 Go 的 Owner 工具入口和可选账户安装器。** [范围与验收](docs/handoffs/v2.0.2-release-preflight.md)
-- **[v2.0.1](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.1) · 安装前验包，安装后核对版本与摘要。** [范围与验收](docs/handoffs/v2.0.1-release-preflight.md)
+- **[v2.1.0](https://github.com/hpoenixf/fundlix/releases/tag/v2.1.0) · 从合成报告追溯到原始 PDF，区分离线复算与模型评测，CLI 包内指南固定使用同包版本。** [范围与验证](docs/handoffs/v2.1.0-release-preflight.md)
+- **[v2.0.8](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.8) · 早晚报 Worker 日志区分未认领、跳过和失败阶段，在同一 15 分钟窗口内按类型去重。** [范围与验证](docs/handoffs/v2.0.8-release-preflight.md)
+- **[v2.0.7](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.7) · 可选的所有者定时报告，使用合成 SMTP 中继验证早报、晚报分别投递。** [范围与验证](docs/handoffs/v2.0.7-release-preflight.md)
 
 上述发布指 GitHub 开源项目；托管预发和正式环境单独升级。
 
@@ -97,7 +97,7 @@ npm run agent -- --case document-compare
 <a id="architecture"></a>
 ## 架构：沿一条执行链理解
 
-请求 → 权限与上下文 → 执行 → 查原始证据 → 保存 → 回读或交付。 [执行路径和练习](docs/module-guide.md).
+请求 → 权限与上下文 → 执行 → 查原始证据 → 保存 → 回读或交付。[执行路径和练习](docs/module-guide.zh-CN.md)。
 
 <a id="scope"></a>
 ## 适用与安全边界
@@ -130,7 +130,7 @@ npm run agent -- --case document-compare
 
 ## 作者
 
-**作者 hpoenixf：10 年开发经验，5 年金融业务系统研发经验。** 全栈偏前端，关注 Agent 工程实践，把系统设计、可运行实现与验证证据连接起来。 [个人博客](https://hpoenixf.com/) · [工程文集](https://hpoenixf.com/eff-agent-article/)
+**作者 hpoenixf：10 年开发经验，5 年金融业务系统研发经验。** 全栈偏前端，关注 Agent 工程实践，把系统设计、可运行实现与验证证据连接起来。 [个人博客](https://hpoenixf.com/) · [工程文集](https://hpoenixf.com/fundlix-article/)
 
 <a id="wechat-public-account"></a>
 ### 微信公众号 · 小飞的 AI 投研工坊

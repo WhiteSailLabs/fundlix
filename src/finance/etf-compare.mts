@@ -182,6 +182,18 @@ function validateSnapshot(snapshot: unknown): Snapshot {
   };
 }
 
+// Single-snapshot validation: invalid data throws; absent optional fields are reported as missing.
+export function validateEtfSnapshot(input: unknown): { missing: string[] } {
+  const snapshot = validateSnapshot(input);
+  const missing: string[] = [];
+  if (snapshot.feeBps === null) missing.push('feeBps');
+  if (snapshot.feeBasis === null) missing.push('feeBasis');
+  if (snapshot.holdings === null) missing.push('holdings');
+  if (snapshot.sectors === null) missing.push('sectors');
+  if (snapshot.series === null) missing.push('series');
+  return { missing };
+}
+
 function sides<T>(left: T, right: T): Array<[Side, T]> {
   return [
     ['left', left],

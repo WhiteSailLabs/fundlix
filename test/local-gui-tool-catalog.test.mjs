@@ -53,11 +53,37 @@ test('catalog describes only configured public-facing capabilities and separates
       '每日跟踪简报'
     ]
   );
+  assert.deepEqual(
+    broad.tools.map((x) => x.id),
+    [
+      'pdf-attachment',
+      'web-read',
+      'linked-pdf',
+      'web-search/exa-public-preview',
+      'web-search/deepseek-search',
+      'web-search/yuanbao-search',
+      'wind-close',
+      'daily-brief'
+    ]
+  );
   assert.match(broad.tools.find((x) => x.label.endsWith('DeepSeek')).note, /可能计费/);
   assert.equal(
     broad.skills.some((x) => x.id === 'daily-watch-brief'),
     false
   );
+});
+
+test('catalog IDs follow visible tools and omit unavailable search providers', () => {
+  for (const connectivity of [
+    { web: false, search: 'exa-public-preview' },
+    { web: true, search: 'unknown' }
+  ]) {
+    const { tools } = ownerToolCatalog({ ownerData: true, connectivity });
+    assert.deepEqual(
+      tools.map((tool) => tool.id),
+      ['pdf-attachment', 'fundlix-data', ...(connectivity.web ? ['web-read'] : [])]
+    );
+  }
 });
 
 test('both manually selected Skills reach the model, automatic advertises the existing method tool, and an exact replay never works again', async (t) => {
@@ -93,6 +119,11 @@ test('both manually selected Skills reach the model, automatic advertises the ex
   assert.deepEqual(
     workspace.toolCatalog.tools.map((x) => x.label),
     ['PDF 附件阅读']
+  );
+  assert.equal(workspace.toolCatalog.schema, 'owner-tool-catalog@1');
+  assert.deepEqual(
+    workspace.toolCatalog.tools.map((tool) => tool.id),
+    ['pdf-attachment']
   );
   assert.doesNotMatch(JSON.stringify(workspace.toolCatalog), /synthetic-model|secret|https:\/\//);
   const conv = (await post('/api/conversations', {}).then((r) => r.json())).id;

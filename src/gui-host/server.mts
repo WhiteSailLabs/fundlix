@@ -4,6 +4,7 @@ import {
   publicSofrWebAuthority
 } from '../data/public-sofr-profile.mjs';
 import { planningExamples, planningPreview } from '../finance/planning/workbench.mts';
+import { householdHttpStatus } from '../household/history.mts';
 import { household } from '../household/workspace.mts';
 import { workspacePanel } from '../portfolio-ledger/workspace-panel.mts';
 import { privateHoldingIntent } from '../gui/portfolio-intent.mts';
@@ -123,12 +124,17 @@ import {
   createScheduledReportEmailHook,
   deliverDailyBriefCopy,
   type DailyBriefCopyPolicy,
+  type VerifiedDestination,
   inspectScheduledEmailDelivery,
   prepareFullWatchEmail
 } from '../schedule/report-email.mts';
 import { openPostgresDailyWatch } from './daily-postgres.mts';
 import { DAILY_TIME_ZONE, dailySlot } from './daily-watch.mts';
-import { dailyBriefDiagnostics } from './daily-brief-diagnostics.mts';
+import {
+  dailyBriefDiagnostics,
+  dailyBriefSchedulerDiagnostics,
+  type DailySweepPhase
+} from './daily-brief-diagnostics.mts';
 import { createSkillCatalog } from '../skills/catalog.mts';
 import { offerReasoningEffort } from '../providers/chat.mts';
 import { readConversationProgress, readConversationRecovery } from '../conversation/progress.mts';
@@ -293,6 +299,11 @@ type WorkspaceOptions = {
   isolatedDailyOpenAITrial?: true;
   smtpOptions?: Parameters<typeof prepareScheduledSmtp>[1];
   ownerDailyDigest?: ReturnType<typeof prepareOwnerDailyDigest>;
+  // Authenticated Web-only consent projection; has no relay/transport capability.
+  ownerWatchMail?: Readonly<{
+    destination: Readonly<VerifiedDestination>;
+    fullWatch?: ReturnType<typeof prepareFullWatchEmail>;
+  }>;
   langfuseOptions?: Parameters<typeof prepareOwnerLangfuse>[1];
   afterConversationWork?: (binding: { conversationId: string; messageId: string }) => unknown;
   homeRecommendations?: HomeOptions;
@@ -607,7 +618,8 @@ export async function createLocalGuiWorkspace(options: WorkspaceOptions = {}) {
 // host option must never be enough to enable local source-bound uploads.
 async function openWorkspace(
   scope: 'mount' | 'loopback' | 'isolated-trial',
-  options: WorkspaceOptions
+  options: WorkspaceOptions,
+  drainTelemetryOnClose = false
 ) {
   const {
     projectDir: configuredProjectDir,
@@ -627,6 +639,7 @@ async function openWorkspace(
     isolatedDailyOpenAITrial,
     smtpOptions,
     ownerDailyDigest,
+    ownerWatchMail,
     langfuseOptions,
     afterConversationWork,
     homeRecommendations,
@@ -637,6 +650,16 @@ async function openWorkspace(
     scheduleManagement,
     processRole = 'combined'
   } = options;
+  if (
+    ownerWatchMail &&
+    (scope !== 'mount' ||
+      processRole !== 'web' ||
+      onDailyCompleted ||
+      ownerDailyDigest ||
+      dailyBriefCopy ||
+      smtpOptions)
+  )
+    reject(400, 'GUI_WEB_WATCH_MAIL_MODE');
   if (!['combined', 'web', 'scheduled-worker'].includes(processRole))
     reject(400, 'INVALID_GUI_PROCESS_ROLE');
   if (
@@ -690,6 +713,8 @@ async function openWorkspace(
   const goHealth =
     live?.openAIKey || live?.geminiFreeKey ? createGoHealth({ fetchImpl }) : undefined;
   const telemetry = live && !publicSofr ? prepareOwnerLangfuse(env, langfuseOptions) : null;
+  // Only a loopback caller about to remove its workspace needs to join exports.
+  const finalizers = drainTelemetryOnClose && telemetry ? new Set<Promise<void>>() : null;
   let telemetryLoop: ReturnType<typeof setInterval> | undefined;
   const expectedConfig = live?.config ?? validatedConfig;
   const wrongProject = live ? 'GUI_LIVE_PROJECT_REQUIRED' : 'GUI_DEMO_PROJECT_REQUIRED';
@@ -881,23 +906,29 @@ async function openWorkspace(
         ? (ownerDailyDigest ?? prepareOwnerDailyDigest(env, smtpOptions))
         : null;
     smtp =
-      daily && !digestProfile && !isolatedDailyOpenAITrial
+      daily && !ownerWatchMail && !digestProfile && !isolatedDailyOpenAITrial
         ? prepareScheduledSmtp(env, smtpOptions)
         : null;
-    const watchContent = env.ETF_DAILY_WATCH_EMAIL_CONTENT ?? 'text';
-    if (!['text', 'full-report'].includes(watchContent)) reject(500, 'WATCH_FULL_EMAIL_MODE');
-    if (daily && watchContent === 'full-report') {
-      if (digestProfile || !smtp || onDailyCompleted) reject(500, 'WATCH_FULL_EMAIL_MODE');
-      fullWatch = prepareFullWatchEmail({
-        recipient: smtp.resolveDestination(),
-        origin: env.ETF_DAILY_WATCH_EMAIL_OWNER_ORIGIN
-      });
+    if (ownerWatchMail) {
+      if (digestProfile) reject(400, 'GUI_WEB_WATCH_MAIL_MODE');
+      fullWatch = ownerWatchMail.fullWatch;
+    } else {
+      const watchContent = env.ETF_DAILY_WATCH_EMAIL_CONTENT ?? 'text';
+      if (!['text', 'full-report'].includes(watchContent)) reject(500, 'WATCH_FULL_EMAIL_MODE');
+      if (daily && watchContent === 'full-report') {
+        if (digestProfile || !smtp || onDailyCompleted) reject(500, 'WATCH_FULL_EMAIL_MODE');
+        fullWatch = prepareFullWatchEmail({
+          recipient: smtp.resolveDestination(),
+          origin: env.ETF_DAILY_WATCH_EMAIL_OWNER_ORIGIN
+        });
+      }
     }
   } catch (error) {
     daily?.close();
     throw error;
   }
-  const ownerMailbox = fullWatch?.destination ?? smtp?.resolveDestination();
+  const ownerMailbox =
+    fullWatch?.destination ?? ownerWatchMail?.destination ?? smtp?.resolveDestination();
   // Bind owner confirmation to the provider's recipient+revision identity.
   const emailVersion = ownerMailbox?.version ?? (onDailyCompleted ? 'injected-owner-mail@1' : null);
   const deliveryHook: ((job: MailJob) => Promise<MailReceipt | undefined>) | undefined =
@@ -923,7 +954,7 @@ async function openWorkspace(
           readPublishedParts: undefined
         }) as (job: MailJob) => Promise<MailReceipt>)
       : undefined);
-  const emailConsentToken = deliveryHook ? randomUUID() : null;
+  const emailConsentToken = daily && (deliveryHook || ownerWatchMail) ? randomUUID() : null;
   const emailPreview = ownerMailbox?.address.replace(/^(.).*@/, '$1***@');
   const digestVersion = digestProfile?.version ?? null;
   const digestConsentToken = digestProfile ? randomUUID() : null;
@@ -1385,8 +1416,8 @@ async function openWorkspace(
     ).catch(() => {
       /* Lifecycle and original execution evidence remain in Project. */
     });
-    if (trace)
-      void p
+    if (trace) {
+      const finalizer = p
         .then(async () => {
           const turn = await inspectConversationMessage({ projectDir, conversationId, messageId });
           if (!turn?.runId) return;
@@ -1423,6 +1454,11 @@ async function openWorkspace(
           });
         })
         .catch(() => {});
+      if (finalizers) {
+        finalizers.add(finalizer);
+        void finalizer.finally(() => finalizers.delete(finalizer));
+      }
+    }
     working.set(key, p);
     p.finally(() => {
       if (working.get(key) === p) working.delete(key);
@@ -1602,11 +1638,17 @@ async function openWorkspace(
       if (digestFlight === work) digestFlight = null;
     }
   }
+  const dailySweepLog = dailyBriefSchedulerDiagnostics(
+    processRole === 'scheduled-worker' ? 'scheduled-worker' : 'combined',
+    dailyClock ?? Date.now
+  );
   async function sweepDaily() {
-    if (!daily || !consumesDaily || !dailyAutorun || dailyFlight || hostSignal.signal.aborted)
-      return;
+    if (!daily || !consumesDaily || !dailyAutorun || hostSignal.signal.aborted) return;
+    if (dailyFlight) return dailySweepLog.skipped('sweep-active');
+    let phase: DailySweepPhase = 'lease';
     const work = (async () => {
-      if (!(await holdsDailyFence())) return;
+      if (!(await holdsDailyFence())) return dailySweepLog.skipped('fence-unavailable');
+      phase = 'pending-runs';
       for (const previous of isolatedDailyOpenAITrial ? [] : await daily.pending()) {
         let runId = previous.runId;
         try {
@@ -1630,18 +1672,24 @@ async function openWorkspace(
           /* Missing or unreadable original evidence remains held/unknown. */
         }
       }
+      phase = 'pending-mail';
       await sweepDailyEmail();
-      if (
-        used() ||
-        hostSignal.signal.aborted ||
-        !isDeepStrictEqual((await inspectResearchProject({ projectDir })).config, expectedConfig) ||
-        used() ||
-        hostSignal.signal.aborted
-      )
-        return;
-      if (!(await holdsDailyFence()) || used() || hostSignal.signal.aborted) return;
+      phase = 'configuration';
+      if (used()) return dailySweepLog.skipped('worker-capacity');
+      if (hostSignal.signal.aborted) return;
+      if (!isDeepStrictEqual((await inspectResearchProject({ projectDir })).config, expectedConfig))
+        return dailySweepLog.skipped('configuration-changed');
+      if (used()) return dailySweepLog.skipped('worker-capacity');
+      if (hostSignal.signal.aborted) return;
+      phase = 'lease';
+      if (!(await holdsDailyFence())) return dailySweepLog.skipped('fence-unavailable');
+      if (used()) return dailySweepLog.skipped('worker-capacity');
+      if (hostSignal.signal.aborted) return;
+      phase = 'trial-approval';
       const trial = isolatedDailyOpenAITrial ? await readDailyOpenAIApproval(projectDir) : null;
-      if (isolatedDailyOpenAITrial && (!trial || !dailyConfigVersion)) return;
+      if (isolatedDailyOpenAITrial && (!trial || !dailyConfigVersion))
+        return dailySweepLog.skipped('trial-approval-unavailable');
+      phase = 'claim';
       const trialNow = Date.now;
       // A PostgreSQL claim yields. Hold the same capacity as the former
       // synchronous claim until its stable conversation identity is known.
@@ -1671,8 +1719,10 @@ async function openWorkspace(
         });
       } finally {
         submitting.delete(claimKey);
+        if (occurrence === null) dailySweepLog.noClaim();
       }
       if (!occurrence) return;
+      phase = 'after-claim';
       const { conversationId, messageId, question } = occurrence;
       const slot = dailyBriefLabel(question);
       const configuredModel = trial?.model ?? expectedConfig.gateway.model;
@@ -1685,7 +1735,7 @@ async function openWorkspace(
         processRole === 'scheduled-worker' ? 'scheduled-worker' : 'combined',
         containsKey ? undefined : configuredModel
       );
-      diagnostic?.claimed();
+      diagnostic?.claimed(occurrence.scheduledAt);
       const settleUnknown = async (runId?: string) => {
         await daily.settlement(occurrence, 'unknown', runId);
         diagnostic?.generation('unknown', 'unknown');
@@ -1856,6 +1906,9 @@ async function openWorkspace(
     dailyFlight = work;
     try {
       await work;
+    } catch (error) {
+      dailySweepLog.failed(phase);
+      throw error;
     } finally {
       if (dailyFlight === work) dailyFlight = null;
     }
@@ -2095,8 +2148,13 @@ async function openWorkspace(
             input
           );
           return send(200, view, undefined, timelineHeaders);
-        } catch {
-          return send(403, { error: 'HOUSEHOLD_REQUEST_UNAVAILABLE' }, undefined, timelineHeaders);
+        } catch (error) {
+          return send(
+            householdHttpStatus(error),
+            { error: 'HOUSEHOLD_REQUEST_UNAVAILABLE' },
+            undefined,
+            timelineHeaders
+          );
         }
       }
       if (pathname === '/api/owner/portfolio/query' || pathname === '/api/owner/portfolio/panel') {
@@ -2273,7 +2331,7 @@ async function openWorkspace(
           return send(200, {
             timeZone: DAILY_TIME_ZONE,
             autorun: dailyAutorun,
-            emailAvailable: !digestProfile && !!deliveryHook,
+            emailAvailable: !digestProfile && !!emailConsentToken,
             ...(!digestProfile && emailConsentToken ? { emailConsentToken } : {}),
             ...(!digestProfile && emailPreview ? { emailPreview } : {}),
             ...(fullWatch ? { emailContentMode: 'full-report' } : {}),
@@ -2459,7 +2517,7 @@ async function openWorkspace(
         )
           reject(409, 'GUI_DIGEST_RECONFIRM');
         if (input && Object.hasOwn(input, 'digestConsentToken')) delete input.digestConsentToken;
-        if (input?.emailEnabled === true && (digestProfile || !deliveryHook))
+        if (input?.emailEnabled === true && (digestProfile || !emailConsentToken))
           reject(400, 'GUI_DAILY_EMAIL_NOT_CONFIGURED');
         if (input?.emailEnabled === true && input?.emailConsentToken !== emailConsentToken)
           reject(409, 'GUI_DAILY_EMAIL_RECONFIRM');
@@ -3062,6 +3120,11 @@ async function openWorkspace(
           admissionFlight
         ]).then(async () => {
           try {
+            if (finalizers) {
+              // trace.finish registers its flight after reading the saved response.
+              await Promise.allSettled(finalizers);
+              await telemetry?.drain();
+            }
             daily?.close();
           } finally {
             await dailyFence?.close();
@@ -3091,11 +3154,17 @@ export async function startLocalScheduledWorker(options: WorkspaceOptions = {}) 
     close: workspace.close
   };
 }
-export async function startLocalGui(options: WorkspaceOptions & { port?: number } = {}) {
+export async function startLocalGui(
+  options: WorkspaceOptions & { port?: number; drainTelemetryOnClose?: boolean } = {}
+) {
   if (options.processRole === 'scheduled-worker') reject(400, 'INVALID_GUI_PROCESS_ROLE');
   const { port = 0 } = options;
   if (!Number.isInteger(port) || port < 0 || port > 65535) reject(400, 'INVALID_GUI_PORT');
-  const workspace = await openWorkspace('loopback', { ...options, origin: undefined });
+  const workspace = await openWorkspace(
+    'loopback',
+    { ...options, origin: undefined },
+    options.drainTelemetryOnClose
+  );
   const server = createServer({ maxHeaderSize: 8192 }, workspace.handle);
   server.requestTimeout = 10000;
   server.headersTimeout = 8000;

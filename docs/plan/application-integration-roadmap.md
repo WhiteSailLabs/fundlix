@@ -17,7 +17,7 @@
 
 ## Delivery principles
 
-Write public designs and independent examples first, then propose implementation under the existing module contracts. The [engineering reader](https://hpoenixf.com/eff-agent-article/en/) owns essays; this repository owns the roadmap, implementation and evidence, not mirrored article bodies.
+Write public designs and independent examples first, then propose implementation under the existing module contracts. The [engineering reader](https://hpoenixf.com/fundlix-article/en/) owns essays; this repository owns the roadmap, implementation and evidence, not mirrored article bodies.
 
 Identify consumers, inputs, outputs, existing fact owners, least privilege, costs and recovery before implementation. Prefer CLI/API first. Mock transport is not real integration evidence. Separate durable commitment, provider acceptance, actual client visibility and user reading. HTTP 200/202 is not final delivery; reconcile uncertain paid or messaging attempts before retrying.
 

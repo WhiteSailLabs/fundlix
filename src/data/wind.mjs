@@ -1,3 +1,4 @@
+// @ts-check
 import {
   validateWindQuery,
   verifyWindResult,
@@ -6,11 +7,13 @@ import {
 } from '../gui-host/owner-wind.mts';
 
 // One explicitly selected instrument and one upstream request per configured window.
+/** @param {unknown} input @param {Pick<Awaited<ReturnType<typeof openOwnerWind>>['extensions'][number],'execute'>} tool */
 export function windProvider(input, tool) {
   validateWindQuery(input);
   const query = Object.freeze({ ...input });
   const { windCode, beginDate, endDate } = query;
   const metric = 'market.close.daily';
+  /** @type {ReturnType<typeof read> | undefined} */
   let requested;
   async function read() {
     const value = await tool.execute(query);
@@ -29,6 +32,7 @@ export function windProvider(input, tool) {
         basis: 'close-unadjusted'
       }
     ],
+    /** @param {string} id @param {{on:string}} date */
     async query(id, { on }) {
       if (id !== metric || on < beginDate || on > endDate) throw new Error('OUTSIDE_WIND_SCOPE');
       const data = await (requested ??= read());
@@ -53,6 +57,7 @@ export function windProvider(input, tool) {
     }
   };
 }
+/** @param {{query: unknown}} config */
 export async function openWindConnection(config) {
   const host = await openOwnerWind({ settings: prepareOwnerWind(true) });
   return { provider: windProvider(config.query, host.extensions[0]), close: host.close };

@@ -1,17 +1,44 @@
+// @ts-check
+/**
+ * @typedef {import('./report.mjs').ReportSeries} Series
+ * @typedef {Extract<import('./report.mjs').ReportRow, {status: 'available'}>} Observation
+ * @typedef {import('./tool-args.mts').FieldSpec} FieldSpec
+ * @typedef {import('../tools/host-contract.mts').DispatchContext} DispatchContext
+ * @typedef {{on: string, knownBy?: string|null}} Query
+ * @typedef {{capabilities: readonly unknown[], query(metric: string, input: Query): unknown}} Provider
+ * @typedef {import('./connectors.mjs').Capability & {connection: string, handle: string, shape: 'timeseries'}} Descriptor
+ * @typedef {{ search(text: string): Descriptor[], describe(handle: string): Descriptor, query(handle: string, input: Query): Promise<Omit<Observation,'on'> & {status:'available'} | {status:'missing'|'not-yet-disclosed',value:null,source?:never,disclosedOn?:never}> }} Bridge
+ * @typedef {{title: string, read(): Promise<string[]>}} TextReader
+ * @typedef {{id: string, text: string}} Skill
+ * @typedef {{connection: string, reason: string}} Unavailable
+ * @typedef {{providers: Record<string, Provider>, authorize: () => boolean, maxReads: number, readers?: Record<string, TextReader>, unavailable?: Unavailable[], skills?: Skill[], approvedSkills?: Skill[]}} SessionOptions
+ * @typedef {{args: object, value: ReturnType<typeof summary>, full: Series}} Receipt
+ * @typedef {{reader: TextReader, descriptor: {handle: string, connection: string, title: string, shape: 'untrusted-text'}, blocks?: string[]}} TextEntry
+ */
 import { difference } from './decimal.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { createBridge } from '../../packages/data-bridge/index.mjs';
 export { renderDataReport } from './report.mjs';
 
-const check = (ok, code) => {
+/** @param {unknown} ok @param {string} code @returns {asserts ok} */
+function check(ok, code) {
   if (!ok) throw new Error(code);
-};
+}
+/** @param {unknown} value */
 const digest = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
-const string = { type: 'string', minLength: 1, maxLength: 1024 };
-const offset = { type: 'integer', minimum: 0 };
-const day = { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' };
+const string = /** @type {const} */ ({ type: 'string', minLength: 1, maxLength: 1024 });
+const offset = /** @type {const} */ ({ type: 'integer', minimum: 0 });
+const day = /** @type {const} */ ({ type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' });
+/**
+ * @template {Record<string, FieldSpec>} P
+ * @template {keyof P & string} R
+ * @param {string} name @param {string} description @param {P} properties @param {R[]} required
+ * @param {(args: import('./tool-args.mts').ToolArgs<P,R>, context: DispatchContext) => unknown} execute
+ * @returns {import('../tools/host-contract.mts').ToolExtension}
+ */
 function extension(name, description, properties, required, execute) {
+  /** @param {unknown} args */
   const validate = (args) => {
     check(
       args &&
@@ -21,13 +48,15 @@ function extension(name, description, properties, required, execute) {
         Object.entries(args).every(([k, v]) => {
           if (!Object.hasOwn(properties, k)) return false;
           const p = properties[k];
-          if (p.type === 'integer') return Number.isSafeInteger(v) && v >= 0;
+          if (p.type === 'integer')
+            return typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
           if (typeof v !== 'string') return false;
           return p === day
             ? /^\d{4}-\d{2}-\d{2}$/.test(v) &&
                 Number.isFinite(Date.parse(v)) &&
                 new Date(v).toISOString().slice(0, 10) === v
-            : v.length >= p.minLength && v.length <= p.maxLength;
+            : v.length >= /** @type {number} */ (p.minLength) &&
+                v.length <= /** @type {number} */ (p.maxLength);
         }),
       'INVALID_QUERY'
     );
@@ -37,26 +66,36 @@ function extension(name, description, properties, required, execute) {
     description,
     parameters: { type: 'object', properties, required, additionalProperties: false },
     validate,
-    execute
+    execute(args, context) {
+      return execute(/** @type {import('./tool-args.mts').ToolArgs<P,R>} */ (args), context);
+    }
   };
 }
+/** @template T @param {readonly T[]} items @param {number} [offset] */
 const page = (items, offset = 0) => ({
   items: items.slice(offset, offset + 8),
   next: offset + 8 < items.length ? offset + 8 : null
 });
+/** @param {Series} data @param {number} [offset] */
 const summary = (data, offset = 0) => {
   const { rows, ...meta } = data;
   const p = page(rows, offset);
   return { ...meta, rows: p.items, next: p.next };
 };
+/** @param {string} s */
 const decimal = (s) =>
   s
     .replace(/(\.\d*?)0+$/, '$1')
     .replace(/\.$/, '')
     .replace(/^-0$/, '0');
+/** @param {Series} a @param {Series} b */
 export function compareData(a, b) {
   if (
-    !['metric', 'subject', 'unit', 'basis', 'currency', 'knownBy'].every((k) => a[k] === b[k]) ||
+    !(
+      /** @type {const} */ (['metric', 'subject', 'unit', 'basis', 'currency', 'knownBy']).every(
+        (k) => a[k] === b[k]
+      )
+    ) ||
     a.rows.length !== b.rows.length ||
     !a.rows.length ||
     a.rows.some((r, i) => r.on !== b.rows[i].on)
@@ -64,29 +103,32 @@ export function compareData(a, b) {
     return { status: 'incomparable' };
   if (a.rows.some((r, i) => r.status !== 'available' || b.rows[i].status !== 'available'))
     return { status: 'incomplete' };
-  const differences = a.rows.flatMap((r, i) =>
-    decimal(r.value) === decimal(b.rows[i].value)
+  const left = /** @type {readonly Observation[]} */ (a.rows);
+  const right = /** @type {readonly Observation[]} */ (b.rows);
+  const differences = left.flatMap((r, i) =>
+    decimal(r.value) === decimal(right[i].value)
       ? []
-      : [{ on: r.on, left: r.value, right: b.rows[i].value }]
+      : [{ on: r.on, left: r.value, right: right[i].value }]
   );
   if (differences.length) return { status: 'conflict', differences };
   if (
-    a.rows.some(
+    left.some(
       (r, i) =>
-        r.source.provider === b.rows[i].source.provider ||
-        r.source.reference === b.rows[i].source.reference
+        r.source.provider === right[i].source.provider ||
+        r.source.reference === right[i].source.reference
     )
   )
     return { status: 'same-origin' };
   return {
-    status: a.rows.every((r, i) =>
-      [r, b.rows[i]].every((x) => x.source.identityEvidence === 'verified-response')
+    status: left.every((r, i) =>
+      [r, right[i]].every((x) => x.source.identityEvidence === 'verified-response')
     )
       ? 'match'
       : 'unverified'
   };
 }
 
+/** @param {SessionOptions} options */
 export function createDataSession({
   providers,
   authorize,
@@ -103,16 +145,22 @@ export function createDataSession({
       typeof authorize === 'function',
     'INVALID_DATA_POLICY'
   );
-  const bridge = createBridge(providers),
-    scope = randomUUID();
-  const issued = new Map(),
-    committed = new Map();
+  // The dependency validates every descriptor and observation before returning it.
+  const bridge = /** @type {Bridge} */ (createBridge(providers));
+  const scope = randomUUID();
+  /** @type {Map<string, Receipt>} */
+  const issued = new Map();
+  /** @type {Map<string, Series>} */
+  const committed = new Map();
   const guard = () => check(authorize() === true, 'DATA_ACCESS_REVOKED');
+  /** @param {string} id */
   const lookup = (id) => {
     guard();
-    check(committed.has(id), 'UNCOMMITTED_RECEIPT');
-    return committed.get(id);
+    const entry = committed.get(id);
+    check(entry, 'UNCOMMITTED_RECEIPT');
+    return entry;
   };
+  /** @type {Map<string, TextEntry>} */
   const texts = new Map(
     Object.entries(readers).map(([connection, reader]) => {
       const handle = randomUUID();
@@ -164,6 +212,7 @@ export function createDataSession({
         check(Number.isInteger(count) && count > 0 && count <= 31, 'INVALID_RANGE');
         check(maxReads >= count, 'DATA_BUDGET_EXCEEDED');
         maxReads -= count;
+        /** @type {import('./report.mjs').ReportRow[]} */
         const rows = [];
         for (let i = 0; i < count; i++) {
           guard();
@@ -172,12 +221,14 @@ export function createDataSession({
           const row = await bridge.query(handle, { on: date, knownBy });
           guard();
           signal?.throwIfAborted();
-          rows.push({
-            on: date,
-            status: row.status,
-            value: row.value,
-            ...(row.source ? { source: row.source, disclosedOn: row.disclosedOn } : {})
-          });
+          rows.push(
+            /** @type {import('./report.mjs').ReportRow} */ ({
+              on: date,
+              status: row.status,
+              value: row.value,
+              ...(row.source ? { source: row.source, disclosedOn: row.disclosedOn } : {})
+            })
+          );
         }
         const data = { ...cap, from, on, knownBy, rows };
         const receipt = 'data:sha256:' + digest([scope, callId, args, data]);
@@ -203,7 +254,7 @@ export function createDataSession({
         const { rows, unit, from, on } = lookup(receipt);
         const first = rows[0],
           last = rows.at(-1);
-        if (rows.length < 2 || first.status !== 'available' || last.status !== 'available')
+        if (rows.length < 2 || first.status !== 'available' || last?.status !== 'available')
           return { status: 'incomplete' };
         return { receipt, from, on, unit, difference: difference(last.value, first.value) };
       }
@@ -266,13 +317,19 @@ export function createDataSession({
       )
     );
   // Only the host can supply the Runtime's post-dispatch history. A model never supplies a receipt body.
+  /** @param {import('../agent/run.mts').Turn['messages']} messages */
   function observe(messages) {
     guard();
+    /** @type {Map<string, import('../runtime/contracts.mts').Call>} */
     const calls = new Map(),
       duplicates = new Set(),
       seen = new Set();
+    /** @type {Map<string, Series>} */
     const accepted = new Map();
-    for (const message of messages) {
+    // The CLI boundary accepts unknown frames, but this observer is called only with the Runtime's own message projection.
+    for (const message of /** @type {readonly import('../runtime/contracts.mts').Message[]} */ (
+      messages
+    )) {
       if (message.role === 'assistant')
         for (const call of message.calls ?? []) {
           if (calls.has(call.id)) duplicates.add(call.id);

@@ -64,12 +64,21 @@ function readmeBlock(value, heading, repo) {
     );
     return match[1];
   });
-  need(
-    tags.length === 3 &&
-      tags.slice(1).every((t, i) => later(tags[i].slice(1), t.slice(1))),
-    "INVALID_README_TAG_ORDER",
-  );
+  need(new Set(tags).size === tags.length, "DUPLICATE_README_RELEASE_TAG");
   return { tags, outside: value.slice(0, from) + value.slice(to) };
+}
+
+export function validateReadmeUpdate(oldText, freshText, heading, repo, tag) {
+  const old = readmeBlock(oldText, heading, repo);
+  const fresh = readmeBlock(freshText, heading, repo);
+  need(
+    old.outside === fresh.outside &&
+      fresh.tags.includes(tag) &&
+      fresh.tags
+        .filter((entry) => entry !== tag)
+        .every((entry) => old.tags.includes(entry)),
+    "README_CHANGED_OUTSIDE_RELEASE_ROWS",
+  );
 }
 
 export function approvalFingerprint({ repo, repositoryId, review, readmes }) {
@@ -627,12 +636,12 @@ export async function reconcile(
     "CANNOT_REMOVE_CURRENT_EVAL_GATE",
   );
   readmes.forEach((text, i) => {
-    const old = readmeBlock(originalReadmes[i].toString(), headings[i], repo);
-    const fresh = readmeBlock(text, headings[i], repo);
-    need(
-      old.outside === fresh.outside &&
-        fresh.tags.join("|") === [tag, ...old.tags.slice(0, 2)].join("|"),
-      "README_CHANGED_OUTSIDE_RELEASE_ROWS",
+    validateReadmeUpdate(
+      originalReadmes[i].toString(),
+      text,
+      headings[i],
+      repo,
+      tag,
     );
   });
   await Promise.all([noCompetitors(pr), isExactArtifact()]);

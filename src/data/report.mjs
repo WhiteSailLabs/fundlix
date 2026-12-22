@@ -1,4 +1,12 @@
+// @ts-check
+/**
+ * @typedef {{provider: string, reference: string, identityEvidence?: string}} ReportSource
+ * @typedef {{on: string, status: string, disclosedOn?: string|null, source?: ReportSource|null}} ReportRowMeta
+ * @typedef {(ReportRowMeta & {status: 'available', value: string, source: ReportSource}) | (ReportRowMeta & {status: 'missing'|'not-yet-disclosed', value?: null})} ReportRow
+ * @typedef {{rows: readonly ReportRow[], title: string, subject: string, from: string, on: string, connection: string, unit: string, currency: string|null, basis: string, metric: string, revision: string, receipt: string, knownBy: string|null}} ReportSeries
+ */
 import { scaled } from './decimal.mjs';
+/** @param {unknown} value */
 const esc = (value) =>
   String(value)
     .replaceAll('&', '&amp;')
@@ -6,8 +14,11 @@ const esc = (value) =>
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;');
 // Deliberately small Markdown subset. No model-provided HTML, links, styles or images.
+/** @param {string} answer */
 function answerMarkup(answer) {
+  /** @param {string} value */
   const inline = (value) => esc(value).replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+  /** @param {string} line */
   const cells = (line) =>
     line
       .trim()
@@ -23,6 +34,7 @@ function answerMarkup(answer) {
         lines.every((line) => /^\|.*\|$/.test(line.trim())) &&
         cells(lines[1]).every((s) => /^:?-{3,}:?$/.test(s))
       ) {
+        /** @param {string} line @param {'th'|'td'} tag */
         const tr = (line, tag) =>
           '<tr>' +
           cells(line)
@@ -44,6 +56,7 @@ function answerMarkup(answer) {
     })
     .join('');
 }
+/** @param {ReportSeries} series */
 function section(series) {
   const { rows } = series;
   const available = rows
@@ -51,7 +64,7 @@ function section(series) {
     .map((r) => r.value)
     .sort((a, b) => Number(scaled(a) - scaled(b)));
   const min = available[0],
-    max = available.at(-1);
+    max = available[available.length - 1];
   const points = rows.map((r, i) =>
     r.status === 'available'
       ? {
@@ -88,6 +101,7 @@ function section(series) {
  <tbody>${rows.map((r) => `<tr><td>${r.on}</td><td>${esc(r.value ?? r.status)}</td><td>${r.disclosedOn ?? '—'}</td><td>${r.source ? [r.source.provider, r.source.reference, r.source.identityEvidence].map(esc).join(' · ') : '—'}</td></tr>`).join('')}</tbody></table></div>
  <small>${esc(series.metric)} · v${esc(series.revision)}<br>${esc(series.receipt)} · ${series.knownBy ?? '无披露截止日'}</small></section>`;
 }
+/** @param {{answer: string}} result @param {readonly ReportSeries[]} evidence */
 export function renderDataReport(result, evidence) {
   return `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline'"><title>Fundlix · 数据研究</title><style>body{margin:32px auto;max-width:840px;padding:0 18px;color:#163a43;background:#f5f8f8;font:16px/1.6 system-ui}h1{font-size:18px;color:#08776b}h2{font-size:22px;margin:0}p{white-space:pre-wrap;overflow-wrap:anywhere}section{background:white;padding:22px;border:1px solid #d8e5e5;border-radius:12px;margin:24px 0;overflow-wrap:anywhere}div{overflow:auto}table{border-collapse:collapse;width:100%;text-align:left;font-size:14px}td,th{padding:9px;border-bottom:1px solid #d8e5e5;white-space:nowrap}small{display:block;margin-top:18px;color:#476570}svg{width:100%;font-size:18px}@media(max-width:540px){section{padding:14px}svg{font-size:24px}td,th{padding:6px;font-size:13px}h2{font-size:19px}}</style><h1>Fundlix · 数据研究</h1>${answerMarkup(result.answer)}${evidence.map(section).join('')}</html>`;
 }
