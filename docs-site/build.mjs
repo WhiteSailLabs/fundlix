@@ -190,7 +190,24 @@ function browserTrials(lang) {
     para(isZh
       ? '晚停工两年，多存 7.2 万元，也少从本金支取 19.2 万元。这里只把截至 70 岁前的缺口从 24 万元减到零，不代表一生养老已够。60 和 62 岁只是试算设定，不是退休建议或政策解读，也没预测实际可领养老金。'
       : 'Two extra years mean CNY 72,000 more savings and CNY 192,000 fewer withdrawals. This closes the CNY 240,000 shortfall only within the example’s time horizon. These ages are assumptions, not retirement recommendations or a statement of pension policy. This does not estimate lifetime adequacy or an actual pension entitlement.') +
-    '<p>' + link(guide('docs/plan/retirement-gap.zh-CN.md'), isZh ? '看基础假设，按同一计算器复算 →' : 'Reproduce the baseline with the offline calculator (Chinese guide) →') + '</p>',
+    '<p>' + link(guide('docs/plan/retirement-gap.zh-CN.md'), isZh ? '看基础假设，按同一计算器复算 →' : 'Reproduce the baseline with the offline calculator (Chinese guide) →') + '</p>' +
+    '<details id="career-break"><summary>' + text(isZh
+      ? '如果只是休息几个月，6 万元现金能撑多久？'
+      : 'What if I take a career break? How long would CNY 60,000 last?') + '</summary>' +
+    para(isZh
+      ? '合成家庭另外有 6 万元生活备用金。每停一个月，扣除其他收入后要从备用金花 6,000 元；养老账户少存 3,000 元，但这不是第二笔生活费。假设收益和通胀都为零，最多接受养老缺口增加 12,000 元。只改希望保留的应急金，看看先碰到哪条线。'
+      : 'This fictional household has a separate CNY 60,000 cash reserve. Each month off uses CNY 6,000 after other income and skips a CNY 3,000 retirement deposit. The skipped deposit is not another living expense. Assume zero returns and inflation and at most CNY 12,000 of extra retirement shortfall. Change only the cash you want to keep.') +
+    trialTable(isZh ? '合成试算：现金底线不同，先碰的线也不同（人民币）' : 'Synthetic comparison: which limit comes first? All amounts in CNY',
+      isZh ? ['留多少应急金', '最多能休', '再休一个月会怎样？'] : ['Cash to keep', 'Months within both limits', 'What fails the next month?'],
+      isZh ? [
+        ['30,000', '4 个月', '第 5 个月：现金还剩 30,000，养老缺口增加 15,000，超过上限。'],
+        ['42,000', '3 个月', '第 4 个月：现金只剩 36,000，不够底线；养老缺口增加 12,000，刚好达标。']
+      ] : [
+        ['30,000', '4 months', 'Month 5: cash is 30,000, but the extra retirement gap is 15,000, over the limit.'],
+        ['42,000', '3 months', 'Month 4: cash is only 36,000, below the floor; the extra retirement gap of 12,000 is still within the limit.']
+      ]) +
+    '<p>' + link(guide('fixtures/wealth-life/career-break.json'), isZh ? '查看这家的合成输入' : 'Inspect the synthetic household inputs') + ' · ' +
+    link(guide('src/finance/planning/career-break-cli.mts'), isZh ? '查看离线复算入口' : 'See the offline calculator entry point') + '</p></details>',
 
     para(isZh
       ? '假设不能工作的六个月里，家庭每月还有 5,000 元确定收入，必要支出 14,000 元，手头可动用 6 万元，希望至少留下 2 万元应急金。不假定有理赔或单位福利到账。'
