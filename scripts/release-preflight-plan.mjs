@@ -85,8 +85,8 @@ function reviewedBackMergeArgs(repo, args) {
   }
 }
 
-function gitOutput(repo, encoding, ...args) {
-  const r = spawnSync('git', args, {
+function runLocalGit(repo, encoding, args) {
+  return spawnSync('git', args, {
     cwd: repo,
     encoding,
     timeout: 5000,
@@ -102,6 +102,10 @@ function gitOutput(repo, encoding, ...args) {
       GIT_CONFIG_GLOBAL: '/dev/null'
     }
   });
+}
+
+function gitOutput(repo, encoding, ...args) {
+  const r = runLocalGit(repo, encoding, args);
   require(r.status === 0, 'LOCAL_GIT_EVIDENCE_NOT_AVAILABLE');
   return r.stdout;
 }
@@ -200,6 +204,21 @@ const siteConflictPath = (path) =>
     /^docs-site\/public\/(?:[a-zA-Z0-9._-]+\/)*[a-zA-Z0-9._-]+\.(?:html|css|md)$/.test(path));
 const regularBlob = (v) => typeof v === 'string' && /^100644 blob [a-f0-9]{40}$/.test(v);
 
+// Only object bytes are inputs: no checkout, attributes, or configured merge
+// drivers. Conflict, binary content, mode changes, unsupported Git and output
+// limits cannot establish a clean resolution.
+function verifyCleanTextMerge(repo, base, main, stable, actual) {
+  if (![base, main, stable, actual].every(regularBlob)) return false;
+  const oid = (entry) => entry.slice('100644 blob '.length);
+  const result = runLocalGit(repo, null, [
+    'merge-file', '--stdout', '--object-id', oid(main), oid(base), oid(stable)
+  ]);
+  if (result.status !== 0) return false;
+  const resolved = gitOutput(repo, null, 'cat-file', 'blob', oid(actual));
+  require(result.stdout.equals(resolved), 'RELEASE_BACKMERGE_TREE_MISMATCH');
+  return true;
+}
+
 function verifyCleanBackMerge(repo, baseTree, mainTree, stableTree, actualTree, approvals = []) {
   const [base, main, stable, actual] = [baseTree, mainTree, stableTree, actualTree].map((tree) =>
     treeLeaves(repo, tree, 'RELEASE_BACKMERGE_TREE_INVALID')
@@ -212,6 +231,7 @@ function verifyCleanBackMerge(repo, baseTree, mainTree, stableTree, actualTree, 
       a = actual.get(path);
     if (m !== s && m !== b && s !== b) {
       const review = reviewed.get(path);
+      if (!review && verifyCleanTextMerge(repo, b, m, s, a)) continue;
       require(review, 'RELEASE_BACKMERGE_PATH_CONFLICT');
       require(
         siteConflictPath(path) &&
