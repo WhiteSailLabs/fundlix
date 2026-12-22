@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -80,13 +80,15 @@ test('only main and release branch intent pushes, all four successful same-commi
   assert.doesNotMatch(writer.split('run: |')[1], /\$\{\{/);
 });
 
-test('native macOS verifies the same release-intent push independently', () => {
+test('release stays on the portable Linux lanes without a separate macOS workflow', () => {
   const portable = workflow('quickstart');
-  const macos = workflow('macos-release-verification');
+  assert.equal(
+    existsSync(new URL('../.github/workflows/macos-release-verification.yml', import.meta.url)),
+    false
+  );
   const pushTrigger =
     "  push:\n    branches: [main, 'release/*']\n    paths: ['.github/release.json']";
   assert.ok(yaml.includes(pushTrigger));
-  assert.ok(macos.includes(pushTrigger));
   assert.doesNotMatch(yaml, /macos-release-verification|macos-latest|macos-15/);
   assert.doesNotMatch(portable, /macos-latest|macos-15|macos-storage-root/);
   const nodeLanes = [...portable.matchAll(/os: ubuntu-latest\n\s+node: '([0-9.]+)'/g)].map(
@@ -96,14 +98,6 @@ test('native macOS verifies the same release-intent push independently', () => {
   assert.match(portable, /node: '26\.15\.1'\n\s+release: true/);
   assert.equal(portable.match(/release: true/g).length, 1);
   assert.match(portable, /Build and extract the real release archive/);
-  assert.match(macos, /runs-on: macos-15/);
-  assert.match(macos, /github\.sha == github\.event\.after/);
-  assert.match(macos, /startsWith\(github\.ref, 'refs\/tags\/v'\)/);
-  assert.match(macos, /git rev-parse HEAD[^\n]+GITHUB_SHA/);
-  assert.match(macos, /test\/macos-storage-root\.test\.mjs/);
-  assert.match(macos, /node scripts\/ci\/quickstart-smoke\.mjs/);
-  assert.doesNotMatch(macos, /contents: write|secrets\.|continue-on-error|workflow_run/);
-  for (const [, ref] of macos.matchAll(/uses: ([^\s]+)/g)) assert.match(ref, /@[0-9a-f]{40}$/);
 });
 
 test('build, launcher, pinned proxy and both Compose stages use the same patched Node 26', () => {
@@ -131,7 +125,6 @@ test('build, launcher, pinned proxy and both Compose stages use the same patched
   for (const name of [
     'articles',
     'compose-tryout',
-    'macos-release-verification',
     'owner-memory-postgres',
     'postgres-account',
     'postgres-jaeger',
