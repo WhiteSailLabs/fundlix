@@ -11,7 +11,6 @@ on:
         description: Exact published official release tag (vMAJOR.MINOR.PATCH)
         required: true
         type: string
-        default: v2.0.7
   # Publication uses the built-in token, which does not trigger release events.
   workflow_run:
     workflows: ['Publish approved GitHub Release']
@@ -51,7 +50,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          tag=${INPUT_TAG:-v2.0.7}
+          tag=$INPUT_TAG
+          if [[ "$EVENT" == pull_request ]]; then
+            curl -qfsSL --proto '=https' --proto-redir '=https' --max-filesize 1048576 \
+              'https://api.github.com/repos/hpoenixf/fundlix/releases/latest' \
+              -o "$RUNNER_TEMP/stable-release.json"
+            jq -e '.draft == false and .prerelease == false' "$RUNNER_TEMP/stable-release.json" >/dev/null
+            tag=$(jq -er .tag_name "$RUNNER_TEMP/stable-release.json")
+          fi
           if [[ "$EVENT" == workflow_run ]]; then
             [[ "$PUBLICATION_SHA" =~ ^[a-f0-9]{40}$ ]]
             curl -qfsSL --proto '=https' --proto-redir '=https' --max-filesize 65536 \
