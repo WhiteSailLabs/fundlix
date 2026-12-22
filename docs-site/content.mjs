@@ -14,6 +14,16 @@ export const copy = {
     techSite: 'Engineering articles',
     cta: ['Try the local demo without a key', 'Explore the workspace'],
     stage: ['Available', 'Pilot / optional mode', 'Planned'],
+    pageTitles: [
+      'Fund research and household retirement planning | Fundlix',
+      'Check fund fees and trace report citations | Fundlix Agent',
+      'Why did my fund lag the index? A no-key example | Fundlix',
+      'Available features, pilots and future plans | Fundlix roadmap',
+      'Engineering articles with exercises you can check | Fundlix',
+      'Compare agent answers on the same financial questions | Fundlix Eval',
+      'Check releases, handoffs and recovery records | Agent Engineering Suite',
+      'Check fund NAV and reference rates by date and source | Fundlix Data'
+    ],
     headings: [
       [
         'Your 24/7 AI family office',
@@ -22,7 +32,7 @@ export const copy = {
       ],
       [
         'From source to a report you can verify.',
-        'See which Fundlix capabilities you can use now, and what needs separate configuration.',
+        'Read a dated CSI 300 fund fee disclosure, then trace a separate synthetic report calculation back to both source PDFs. No account or API key needed.',
         'Fundlix product'
       ],
       [
@@ -259,6 +269,16 @@ export const copy = {
     techSite: '技术文章站',
     cta: ['本机试用，不用密钥', '了解研究工作台'],
     stage: ['现在可用', '试点 / 可选配置', '规划中'],
+    pageTitles: [
+      '基金研究与家庭养老规划 | Fundlix',
+      '核对基金管理费与财报引用 | Fundlix Agent',
+      '基金涨了，为什么还跑输指数？免 Key 试算 | Fundlix',
+      '现在能做什么，哪些仍在试点？| Fundlix 路线图',
+      '读工程文章，动手核对数据、评分和交付记录 | Fundlix',
+      '同一批金融题，怎样比较 Agent 的回答？| Fundlix Eval',
+      '用记录核对发版、交接和故障恢复 | Agent Engineering Suite',
+      '查基金净值与参考汇率的日期、单位和出处 | Fundlix Data'
+    ],
     headings: [
       [
         '你的 24 小时 AI 私人家办',
@@ -267,7 +287,7 @@ export const copy = {
       ],
       [
         '从一份资料到一份可核对的报告。',
-        '看看 Fundlix 现在能做什么，以及哪些能力需要单独配置。',
+        '在上交所披露里找一笔沪深300基金管理费，再从另一份合成报告的营收增幅追到两份原始 PDF。无需登录或配置密钥。',
         'Fundlix 产品能力'
       ],
       [

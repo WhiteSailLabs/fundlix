@@ -85,6 +85,14 @@ for (const [page, html] of docs) {
   const description = html.match(/name="description" content="([^"]+)"/)?.[1];
   assert.ok(title && !titleSet.has(title), 'distinct title: ' + label);
   assert.ok(description && !descriptionSet.has(description), 'distinct description: ' + label);
+  const localeCopy = chinese ? copy.zh : copy.en;
+  for (const [name, value] of [['title', title], ['description', description]]) {
+    assert.ok(html.includes('property="og:' + name + '" content="' + value + '"'), label + ' Open Graph ' + name);
+    assert.ok(html.includes('name="twitter:' + name + '" content="' + value + '"'), label + ' share card ' + name);
+  }
+  const entity = JSON.parse(html.match(/<script type="application\/ld\+json">([^<]+)<\/script>/)[1]);
+  assert.equal(entity.name, localeCopy.pageTitles[slugs.indexOf(route)], label + ' localized task title');
+  assert.equal(entity.description, localeCopy.headings[slugs.indexOf(route)][1], label + ' structured-data description');
   titleSet.add(title);
   descriptionSet.add(description);
   assert.equal((html.match(/<link rel="canonical" /g) ?? []).length, 1, label);
