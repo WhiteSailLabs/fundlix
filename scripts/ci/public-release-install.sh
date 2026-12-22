@@ -42,6 +42,10 @@ get() {
 api=https://api.github.com/repos/hpoenixf/fundlix
 get "$api/commits/$tag" "$work/tag.json" 1048576 api-publication-commit
 publication=$(jq -er '.sha | select(test("^[a-f0-9]{40}$"))' "$work/tag.json")
+if [[ -n "${EXPECTED_PUBLICATION_SHA:-}" && "$publication" != "$EXPECTED_PUBLICATION_SHA" ]]; then
+  echo 'The official tag does not point to this publication run.' >&2
+  exit 1
+fi
 raw="https://raw.githubusercontent.com/hpoenixf/fundlix/$publication"
 get "$raw/.github/release.json" "$work/spec.json" 65536 raw-publication-contract
 jq -e --arg version "${tag#v}" '.publish == true and .version == $version and

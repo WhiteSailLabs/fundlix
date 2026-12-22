@@ -5,7 +5,7 @@ import { mkdir, open, constants } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { readProjectJson } from '../research-project/project.mts';
+import { readProjectJson } from '../research-project/project-json.mts';
 import { ensureSafeDirectory, safeDirectory, publishImmutable } from '../storage/files.mts';
 import { verifyWebPdfLink } from '../web/extraction.mts';
 import { acquireApprovedWebPdf, originalDirectGetTimeoutProof } from '../web/transport.mts';

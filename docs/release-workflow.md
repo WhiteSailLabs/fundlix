@@ -77,6 +77,22 @@ See GitHub's [trigger rules](https://docs.github.com/en/actions/how-tos/write-wo
 and [same-commit workflow calls](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows).
 Run `node --test test/release-workflow.test.mjs` offline to exercise the writer against a simulated API.
 
+## Preparing a new development branch
+
+Start from the previous release merged back into `main` and keep its published
+`.github/release.json` unchanged. When an existing development branch advances
+across that merge, GitHub can report the previous intent in the push diff.
+The publisher checks that the new tip inherited the exact intent from its first
+parent and the older published tag, checks ancestry, notes and assets, then
+exits without a write. A different version branch produces no installation
+receipt for that earlier tag. A successful preparation run grants no approval
+to publish the new version.
+
+For a new publication, use the tested candidate and a separate approval PR.
+Verify the tag points at the publication commit and the automatic installation
+receipt names that same commit. Merge the released branch back with a merge
+commit to preserve tag ancestry. The ordinary squash queue skips release branches.
+
 ## Optional tested Linux bundle
 
 On `release/<version>`, prepare one immutable [candidate download](deployment-recovery.md#obtain-a-candidate-archive-without-rebuilding-it-on-a-server).
