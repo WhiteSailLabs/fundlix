@@ -50,6 +50,7 @@ const fileRoutes = new Map([
   ['/guest.mjs', ['guest.mjs', 'text/javascript']],
   ['/guest.css', ['guest.css', 'text/css']],
   ['/markdown.mjs', ['markdown.mjs', 'text/javascript']],
+  ['/markdown-citations.mjs', ['markdown-citations.mjs', 'text/javascript']],
   ['/vendor/marked-16.4.2.mjs', ['vendor/marked-16.4.2.mjs', 'text/javascript']]
 ]);
 const commonHeaders = {

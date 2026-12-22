@@ -404,6 +404,7 @@ const assets = new Map([
   ['/home-recommendations.mjs', ['home-recommendations.mjs', 'text/javascript']],
   ['/owner-memory.mjs', ['owner-memory.mjs', 'text/javascript']],
   ['/markdown.mjs', ['markdown.mjs', 'text/javascript']],
+  ['/markdown-citations.mjs', ['markdown-citations.mjs', 'text/javascript']],
   ['/planning-panel.mjs', ['planning-panel.mjs', 'text/javascript']],
   ['/portfolio-intent.mjs', ['portfolio-intent.mjs', 'text/javascript']],
   ['/public-pdf-navigation.mjs', ['public-pdf-navigation.mjs', 'text/javascript']],
