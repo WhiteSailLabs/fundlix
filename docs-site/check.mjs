@@ -403,12 +403,9 @@ for (const [home, trial, readme] of [
   assert.match(fundFees, /(?:托管费|Custody fee)<\/th><td>0\.05%<\/td>/);
   assert.doesNotMatch(fundFees, /0\.20%/);
   assert.ok(trialHtml.includes('href="#' + ivvRoute + '"'), trial + ' keeps the advanced IVV entry');
-  assert.ok(
-    readFileSync(new URL('../' + readme, import.meta.url), 'utf8').includes(
-      base + trial + '#' + ivvRoute
-    ),
-    readme + ' links to IVV demo'
-  );
+  const readmeIntro = readFileSync(new URL('../' + readme, import.meta.url), 'utf8').split(/^## /m)[0];
+  assert.ok(readmeIntro.includes('](' + base + trial + '#' + trialRoute + ')'), readme + ' opens the localized beginner fund comparison');
+  assert.doesNotMatch(readmeIntro, /\bIVV\b|#ivv-disclosure/i, readme + ' keeps the archived fee example out of the introduction');
   assert.ok(trialHtml.includes('href="#' + ivvEvidenceId + '"'), trial + ' fee links to exact row');
   const exactRow = trialHtml.match(
     new RegExp('<tr id="' + ivvEvidenceId + '" tabindex="-1">([^]*?)</tr>')
