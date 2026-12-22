@@ -13,5 +13,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["src/**/*.mts", "src/data/**/*.mjs", "test/types/**/*.mts"]
+  "include": ["src/**/*.mts", "src/data/**/*.mjs", "src/portfolio-ledger/fund-pdf-page.mjs", "test/types/**/*.mts"]
 }
