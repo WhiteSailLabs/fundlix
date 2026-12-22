@@ -205,3 +205,93 @@ test('read fails closed if a checksum changes, including a rehashed changed resu
   changed.receiptSha256 = digest(canonical(body));
   fails(read(root, changed, original), 'PLAN_REVIEW_INVALID_RECEIPT');
 });
+
+test('two pinned synthetic receipt files compare in cents and in user-specified order without writes', (t) => {
+  const cwd = isolated(t);
+  const baseline = ok(confirm(cwd, preview(cwd, 'baseline')));
+  const pause = ok(confirm(cwd, preview(cwd, 'pause-first-year')));
+  const save = (name, receipt) => writeFileSync(join(cwd, name), JSON.stringify(receipt));
+  save('base.json', baseline);
+  save('pause.json', pause);
+  const compare = (a, ah, b, bh) => run(cwd, ['compare', a, ah, b, bh]);
+  const before = readFileSync(join(cwd, 'base.json'));
+  const after = readFileSync(join(cwd, 'pause.json'));
+  const result = ok(
+    compare('base.json', baseline.receiptSha256, 'pause.json', pause.receiptSha256)
+  );
+  assert.equal(result.status, 'comparable');
+  assert.equal(result.direction, 'right-minus-left');
+  assert.equal(result.currency, 'CNY');
+  assert.equal(result.unit, 'cents');
+  assert.equal(result.recalculated, false);
+  assert.equal(result.left.receiptSha256, baseline.receiptSha256);
+  assert.equal(result.right.source.kind, 'synthetic');
+  assert.deepEqual(result.difference, {
+    gapCents: '3600000',
+    projectedPrincipalCents: '-3600000',
+    requiredPrincipalCents: '0'
+  });
+  assert.equal(
+    ok(compare('pause.json', pause.receiptSha256, 'base.json', baseline.receiptSha256)).difference
+      .gapCents,
+    '-3600000'
+  );
+  assert.equal(
+    ok(compare('base.json', baseline.receiptSha256, 'base.json', baseline.receiptSha256)).difference
+      .gapCents,
+    '0'
+  );
+  assert.deepEqual(readFileSync(join(cwd, 'base.json')), before);
+  assert.deepEqual(readFileSync(join(cwd, 'pause.json')), after);
+  fails(
+    compare('base.json', baseline.receiptSha256, 'pause.json', baseline.receiptSha256),
+    'PLAN_REVIEW_INVALID_RECEIPT'
+  );
+  fails(
+    compare('base.json', pause.receiptSha256, 'pause.json', pause.receiptSha256),
+    'PLAN_REVIEW_INVALID_RECEIPT'
+  );
+  save('edited.json', { ...pause, outcome: { ...pause.outcome, gapCents: '0' } });
+  fails(
+    compare('base.json', baseline.receiptSha256, 'edited.json', pause.receiptSha256),
+    'PLAN_REVIEW_INVALID_RECEIPT'
+  );
+});
+
+test('historical comparison separates interview wording from source, baseline and rule changes', (t) => {
+  const cwd = isolated(t);
+  const packPath = join(cwd, manifest),
+    originalPack = readFileSync(packPath);
+  const first = ok(confirm(cwd, preview(cwd, 'baseline')));
+  writeFileSync(join(cwd, 'first.json'), JSON.stringify(first));
+  const compare = (other) => {
+    writeFileSync(join(cwd, 'other.json'), JSON.stringify(other));
+    return ok(
+      run(cwd, ['compare', 'first.json', first.receiptSha256, 'other.json', other.receiptSha256])
+    );
+  };
+  setPack(cwd, (p) => {
+    p.question.revision += 1;
+    p.question.text = '这次只改了访谈文字。';
+  });
+  assert.equal(compare(ok(confirm(cwd, preview(cwd, 'baseline')))).difference.gapCents, '0');
+  setPack(cwd, (p) => {
+    p.rules.version = '2';
+  });
+  const differentRules = compare(ok(confirm(cwd, preview(cwd, 'baseline'))));
+  assert.equal(differentRules.status, 'not-comparable');
+  assert.ok(differentRules.reasons.includes('different-rules'));
+  assert.ok(!('difference' in differentRules));
+  writeFileSync(packPath, originalPack);
+  const sourceFile = join(cwd, fixture);
+  const source = JSON.parse(readFileSync(sourceFile, 'utf8'));
+  source.households.find((h) => h.id === 'pension-bridge').retirement.untilAge += 1;
+  writeFileSync(sourceFile, JSON.stringify(source));
+  const differentHorizon = compare(ok(confirm(cwd, preview(cwd, 'baseline'))));
+  assert.deepEqual(differentHorizon.reasons, ['different-source', 'different-baseline-or-horizon']);
+  assert.ok(!('difference' in differentHorizon));
+  rmSync(packPath);
+  const unavailable = compare(first);
+  assert.deepEqual(unavailable.reasons, ['recorded-rules-not-currently-verifiable']);
+  assert.ok(!('difference' in unavailable));
+});
