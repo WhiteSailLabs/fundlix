@@ -8,6 +8,7 @@ import { configuredProjectPostgresUrl } from '../research-project/persistence.mt
 import { inspectResearchProject } from '../research-project/project.mts';
 import { safeDirectory } from '../storage/files.mts';
 import { fail, privateRead } from './auth-engine.mts';
+import { productionAccountWatchMail } from './watch-mail.mts';
 import { slots, SOURCES_PROFILE } from '../data/owner-sources.mjs';
 import { ownerDataAuthority } from '../data/owner-readonly.mjs';
 import { openPostgresBetterAuth, type PostgresAccountDatabaseOptions } from './postgres.mts';
@@ -257,6 +258,11 @@ export async function startPostgresAccountSite(input: PostgresAccountSiteOptions
     process.env.FUNDLIX_OWNER_ENVIRONMENT !== config.ownerOpenAI.environment
   )
     fail('ACCOUNT_OWNER_OPENAI_ENVIRONMENT');
+  const ownerWatchMail = productionAccountWatchMail(process.env, {
+    environment: config.ownerOpenAI?.environment,
+    ownerCount: config.owners.length,
+    origin: config.origin
+  });
   const connectionString = configuredProjectPostgresUrl();
   if (!connectionString) fail('ACCOUNT_PG_RUNTIME_REQUIRED');
   const auth = await openPostgresBetterAuth(
@@ -281,6 +287,7 @@ export async function startPostgresAccountSite(input: PostgresAccountSiteOptions
               config.ownerData
             )
           : { env: Object.freeze({}) }),
+        ownerWatchMail,
         processRole: 'web'
       });
       workspaces.set(key, mounted);

@@ -1,7 +1,8 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { isAbsolute } from 'node:path';
+import { closeSync, constants, fstatSync, openSync, readFileSync, realpathSync } from 'node:fs';
+import { isAbsolute, join } from 'node:path';
 import {
   createScheduledReportEmailHook,
   type TransportOutcome,
@@ -29,6 +30,81 @@ const mailbox = (v: unknown): v is string =>
 const scalar = (v: unknown, n: number): v is string =>
   typeof v === 'string' && v.length > 0 && v.length <= n && !/[\x00-\x20\x7f]/.test(v);
 
+// Deterministic recipient identity shared by the consent-only Web mount and
+// the separately configured Worker. This validates metadata, not delivery.
+export function scheduledSmtpRecipient(target: unknown, revision: unknown) {
+  if (!mailbox(target) || !scalar(revision, 120) || !/^[A-Za-z0-9][A-Za-z0-9_.:-]*$/.test(revision))
+    fail();
+  return Object.freeze({
+    address: target,
+    version:
+      'smtp-owner-' +
+      createHash('sha256')
+        .update(JSON.stringify([target, revision]))
+        .digest('hex'),
+    enabled: true,
+    verified: true
+  });
+}
+
+// A system service may receive a root-owned file with a read-only access
+// mask. Accept that shape only on the actual read-only unit credential mount.
+// An ordinary group-readable file or a path that merely looks right is unsafe.
+function serviceCredential(fd: number, directory: string) {
+  if (
+    !/^\/run\/credentials\/[a-zA-Z0-9_.@-]+\.service$/.test(directory) ||
+    realpathSync(directory) !== directory
+  )
+    return false;
+  const id = /^mnt_id:\s+(\d+)$/m.exec(readFileSync('/proc/self/fdinfo/' + fd, 'utf8'))?.[1];
+  if (!id) return false;
+  return readFileSync('/proc/self/mountinfo', 'utf8')
+    .split('\n')
+    .some((line) => {
+      const [mount, , , , point, options] = line.split(' ');
+      return mount === id && point === directory && options.split(',').includes('ro');
+    });
+}
+
+// Opt in to one fixed credential on the service's existing private mount.
+// A missing credential never falls back to a stale environment password.
+function smtpPassword(env: Readonly<NodeJS.ProcessEnv>, password?: string) {
+  const source = env.ETF_SCHEDULED_SMTP_PASSWORD_SOURCE;
+  if (source === undefined) return password;
+  const directory = env.CREDENTIALS_DIRECTORY;
+  if (source !== 'systemd' || password !== undefined || !directory || !isAbsolute(directory))
+    fail();
+  try {
+    const fd = openSync(
+      join(directory, 'fundlix-scheduled-smtp-password'),
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
+    );
+    try {
+      const file = fstatSync(fd);
+      const privateFile = file.uid === process.geteuid?.() && !(file.mode & 0o077);
+      const mounted =
+        file.uid === 0 &&
+        [0o400, 0o440].includes(file.mode & 0o7777) &&
+        serviceCredential(fd, directory);
+      if (
+        !file.isFile() ||
+        file.nlink !== 1 ||
+        file.size < 1 ||
+        file.size > 2048 ||
+        (!privateFile && !mounted)
+      )
+        fail();
+      const value = readFileSync(fd, 'utf8');
+      if (!/^[!-~]+$/.test(value)) fail();
+      return value;
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    fail();
+  }
+}
+
 // Only the service operator supplies env/options. The browser cannot configure
 // a relay host, submit SMTP credentials, or choose a recipient.
 export function prepareScheduledSmtp(
@@ -45,7 +121,7 @@ export function prepareScheduledSmtp(
     target = get('VERIFIED_TO'),
     version = get('VERIFIED_TO_VERSION');
   const user = get('USER'),
-    credentials = get('PASSWORD'),
+    credentials = smtpPassword(env, get('PASSWORD')),
     port = get('PORT') ?? (tls === 'implicit' ? '465' : '587');
   const profile = get('PROFILE') ?? 'generic-smtp';
   // A generic relay does not promise deduplication. Bind the vendor header to
@@ -66,9 +142,6 @@ export function prepareScheduledSmtp(
     !/^[1-9]\d{0,4}$/.test(port) ||
     Number(port) > 65535 ||
     !mailbox(sender) ||
-    !mailbox(target) ||
-    !scalar(version, 120) ||
-    !/^[A-Za-z0-9][A-Za-z0-9_.:-]*$/.test(version) ||
     !scalar(user, 320) ||
     typeof credentials !== 'string' ||
     !credentials.length ||
@@ -79,35 +152,22 @@ export function prepareScheduledSmtp(
     (testCaFile !== undefined && (typeof testCaFile !== 'string' || !isAbsolute(testCaFile)))
   )
     fail();
+  const destination = scheduledSmtpRecipient(target, version);
   const childEnv = {
     SMTP_HOST: host,
     SMTP_TLS: tls,
     SMTP_PORT: port,
     SMTP_FROM: sender,
     SMTP_USER: user,
-    SMTP_PASSWORD: credentials,
     SMTP_PROFILE: profile,
     ...(testCaFile ? { SMTP_TEST_CA: testCaFile } : {})
   };
-  // Bind actual recipient and declared verifier revision. If the operator edits
-  // the address but forgets to bump the revision, prior watches still cannot send.
-  const recipientVersion =
-    'smtp-owner-' +
-    createHash('sha256')
-      .update(JSON.stringify([target, version]))
-      .digest('hex');
-  const destination = Object.freeze({
-    address: target,
-    version: recipientVersion,
-    enabled: true,
-    verified: true
-  });
   return Object.freeze({
     // Values including recipient and credentials are never returned by JSON.
     resolveDestination: () => destination,
     async transport(payload: MailPayload): Promise<TransportOutcome> {
       if (
-        payload?.to !== target ||
+        payload?.to !== destination.address ||
         typeof payload.subject !== 'string' ||
         typeof payload.text !== 'string' ||
         (payload.html !== undefined && typeof payload.html !== 'string') ||
@@ -137,7 +197,8 @@ export function prepareScheduledSmtp(
         );
         if (!proc.stdin) return resolve({ status: 'unknown' });
         proc.stdin.on('error', () => {});
-        proc.stdin.end(envelope);
+        // Never put the password in the helper's argv, initial environment or MIME payload.
+        proc.stdin.end('[' + JSON.stringify(credentials) + ',' + envelope + ']');
       });
     }
   });

@@ -8,6 +8,18 @@ FUNDLIX_STAGE_CONFIG="$MANAGED_STAGE_CONFIG" python3 -B scripts/fundlix-stage/st
 
 由已有的受管执行环境设置 `FUNDLIX_STAGE_CONFIG`；未设置则立即报 `STAGE_CONFIGURATION_MISSING`。不从发行材料猜测目录，也不需要发布者逐版选择。配置在主机上一次登记，可随时更换受管路径；不随发行包走，不能由来自 PR 的内容生成。这一补丁本身不会在公共仓库添加能动用预发身份的 self-hosted runner，不会自建 webhook。**线上接线**仍须由已有的受信 CI → Stage 传递器交真实文件，并用既有 Stage 管理能力完成以下接口；若不存在，单独报告具体缺口，不宣称已部署。
 
+### 只做预检，不发题
+
+已登记的受管入口可以先核对正式候选、固定题单、预算、评分器代码与真实预发 Project，再停在发题之前。使用同一受管配置和不可变入站包；不传版本号、模型、Project 或密钥：
+
+```sh
+FUNDLIX_STAGE_CONFIG="$MANAGED_STAGE_CONFIG" python3 -B scripts/fundlix-stage/stage_run.py --preflight-only "$INCOMING_BUNDLE"
+```
+
+- 退出 0 且末行 `STAGE_PREFLIGHT_READ_ONLY_OK` 仅证明这一轮只读检查通过，不是发题、资格验收或发布许可；末行给出版本、候选提交和计划摘要，明确 `releaseEligible=false`、`attemptedThisInvocation=0`。真实执行仍走原有受管入口，重新核对当时状态。
+- 预检复用原 `prepare` 与只读 Project 检查。原准备助手仍可刷新带本次 nonce 的 PG 库存观察，补建缺失的空报告目录；不运行评分器、不回取或写入原答、不领取批次、不写发题流水，也不请求用于发题的模型 Key。
+- 退出 3 表示同批已有记录或未知 Run，只能沿原 Run 冷读；退出 2 表示具体检查失败。无受信配置不会继续，不从候选包补配置，也不把缺失库存当成未发送。
+
 ### 一次配置、三条既有权限边界
 
 - `inbox`、`control`、`projectPath`：受信入站根目录、Stage 私有持久控制目录、固定 Stage Project。各版 inbox 子目录下含 `bundle.json`，其 `files` 路径相对同目录。目标策略沿用 `stage-target.json`，不重复配置 Project ID。控制目录 0700、配置文件 0600；已获准的项目路径不要指向任何生产资源。使用规范绝对路径，不跟随链接。固定配置和程序应在候选及 PR 作者无法修改的受管目录。

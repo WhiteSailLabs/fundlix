@@ -124,6 +124,7 @@ import {
   createScheduledReportEmailHook,
   deliverDailyBriefCopy,
   type DailyBriefCopyPolicy,
+  type VerifiedDestination,
   inspectScheduledEmailDelivery,
   prepareFullWatchEmail
 } from '../schedule/report-email.mts';
@@ -298,6 +299,11 @@ type WorkspaceOptions = {
   isolatedDailyOpenAITrial?: true;
   smtpOptions?: Parameters<typeof prepareScheduledSmtp>[1];
   ownerDailyDigest?: ReturnType<typeof prepareOwnerDailyDigest>;
+  // Authenticated Web-only consent projection; has no relay/transport capability.
+  ownerWatchMail?: Readonly<{
+    destination: Readonly<VerifiedDestination>;
+    fullWatch?: ReturnType<typeof prepareFullWatchEmail>;
+  }>;
   langfuseOptions?: Parameters<typeof prepareOwnerLangfuse>[1];
   afterConversationWork?: (binding: { conversationId: string; messageId: string }) => unknown;
   homeRecommendations?: HomeOptions;
@@ -632,6 +638,7 @@ async function openWorkspace(
     isolatedDailyOpenAITrial,
     smtpOptions,
     ownerDailyDigest,
+    ownerWatchMail,
     langfuseOptions,
     afterConversationWork,
     homeRecommendations,
@@ -642,6 +649,16 @@ async function openWorkspace(
     scheduleManagement,
     processRole = 'combined'
   } = options;
+  if (
+    ownerWatchMail &&
+    (scope !== 'mount' ||
+      processRole !== 'web' ||
+      onDailyCompleted ||
+      ownerDailyDigest ||
+      dailyBriefCopy ||
+      smtpOptions)
+  )
+    reject(400, 'GUI_WEB_WATCH_MAIL_MODE');
   if (!['combined', 'web', 'scheduled-worker'].includes(processRole))
     reject(400, 'INVALID_GUI_PROCESS_ROLE');
   if (
@@ -886,23 +903,29 @@ async function openWorkspace(
         ? (ownerDailyDigest ?? prepareOwnerDailyDigest(env, smtpOptions))
         : null;
     smtp =
-      daily && !digestProfile && !isolatedDailyOpenAITrial
+      daily && !ownerWatchMail && !digestProfile && !isolatedDailyOpenAITrial
         ? prepareScheduledSmtp(env, smtpOptions)
         : null;
-    const watchContent = env.ETF_DAILY_WATCH_EMAIL_CONTENT ?? 'text';
-    if (!['text', 'full-report'].includes(watchContent)) reject(500, 'WATCH_FULL_EMAIL_MODE');
-    if (daily && watchContent === 'full-report') {
-      if (digestProfile || !smtp || onDailyCompleted) reject(500, 'WATCH_FULL_EMAIL_MODE');
-      fullWatch = prepareFullWatchEmail({
-        recipient: smtp.resolveDestination(),
-        origin: env.ETF_DAILY_WATCH_EMAIL_OWNER_ORIGIN
-      });
+    if (ownerWatchMail) {
+      if (digestProfile) reject(400, 'GUI_WEB_WATCH_MAIL_MODE');
+      fullWatch = ownerWatchMail.fullWatch;
+    } else {
+      const watchContent = env.ETF_DAILY_WATCH_EMAIL_CONTENT ?? 'text';
+      if (!['text', 'full-report'].includes(watchContent)) reject(500, 'WATCH_FULL_EMAIL_MODE');
+      if (daily && watchContent === 'full-report') {
+        if (digestProfile || !smtp || onDailyCompleted) reject(500, 'WATCH_FULL_EMAIL_MODE');
+        fullWatch = prepareFullWatchEmail({
+          recipient: smtp.resolveDestination(),
+          origin: env.ETF_DAILY_WATCH_EMAIL_OWNER_ORIGIN
+        });
+      }
     }
   } catch (error) {
     daily?.close();
     throw error;
   }
-  const ownerMailbox = fullWatch?.destination ?? smtp?.resolveDestination();
+  const ownerMailbox =
+    fullWatch?.destination ?? ownerWatchMail?.destination ?? smtp?.resolveDestination();
   // Bind owner confirmation to the provider's recipient+revision identity.
   const emailVersion = ownerMailbox?.version ?? (onDailyCompleted ? 'injected-owner-mail@1' : null);
   const deliveryHook: ((job: MailJob) => Promise<MailReceipt | undefined>) | undefined =
@@ -928,7 +951,7 @@ async function openWorkspace(
           readPublishedParts: undefined
         }) as (job: MailJob) => Promise<MailReceipt>)
       : undefined);
-  const emailConsentToken = deliveryHook ? randomUUID() : null;
+  const emailConsentToken = daily && (deliveryHook || ownerWatchMail) ? randomUUID() : null;
   const emailPreview = ownerMailbox?.address.replace(/^(.).*@/, '$1***@');
   const digestVersion = digestProfile?.version ?? null;
   const digestConsentToken = digestProfile ? randomUUID() : null;
@@ -2300,7 +2323,7 @@ async function openWorkspace(
           return send(200, {
             timeZone: DAILY_TIME_ZONE,
             autorun: dailyAutorun,
-            emailAvailable: !digestProfile && !!deliveryHook,
+            emailAvailable: !digestProfile && !!emailConsentToken,
             ...(!digestProfile && emailConsentToken ? { emailConsentToken } : {}),
             ...(!digestProfile && emailPreview ? { emailPreview } : {}),
             ...(fullWatch ? { emailContentMode: 'full-report' } : {}),
@@ -2486,7 +2509,7 @@ async function openWorkspace(
         )
           reject(409, 'GUI_DIGEST_RECONFIRM');
         if (input && Object.hasOwn(input, 'digestConsentToken')) delete input.digestConsentToken;
-        if (input?.emailEnabled === true && (digestProfile || !deliveryHook))
+        if (input?.emailEnabled === true && (digestProfile || !emailConsentToken))
           reject(400, 'GUI_DAILY_EMAIL_NOT_CONFIGURED');
         if (input?.emailEnabled === true && input?.emailConsentToken !== emailConsentToken)
           reject(409, 'GUI_DAILY_EMAIL_RECONFIRM');
