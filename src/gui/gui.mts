@@ -265,6 +265,7 @@ type Controls = Record<
   Record<'question', HTMLTextAreaElement> &
   Record<
     | 'chart-skill-picker'
+    | 'owner-direct-data-disclosure'
     | 'pdf-picker'
     | 'research-settings'
     | 'mode-disclosure'
@@ -439,11 +440,17 @@ function selectedTurnSkill(): Pick<Draft, 'chartSkill' | 'skillId'> {
 }
 function configureDataPanel() {
   const section = byId('owner-direct-data');
+  const disclosure = byId('owner-direct-data-disclosure');
+  disclosure.hidden = true;
+  disclosure.open = false;
   section.hidden = true;
   section.replaceChildren();
   const { dataSources, usageScope } = activeWorkspace();
   if (!dataSources?.length || !usageScope) return;
   section.hidden = false;
+  disclosure.hidden = false;
+  byId('owner-direct-data-toggle').textContent =
+    '数据直查（不调用模型） · ' + dataSources.length + ' 项';
   const select = make('select');
   select.setAttribute('aria-label', '数据来源');
   for (const source of dataSources) {
@@ -454,7 +461,7 @@ function configureDataPanel() {
   select.value = dataSources[0].handle;
   const fields = make('div');
   const note = make('small');
-  const result = make('div');
+  const result = make('div', '', 'direct-data-result');
   result.setAttribute('role', 'status');
   const submit = make('button', '查询');
   submit.type = 'button';
@@ -463,6 +470,7 @@ function configureDataPanel() {
   let revision = 0;
   const reset = () => {
     revision++;
+    delete result.dataset.state;
     result.replaceChildren();
   };
   clear.onclick = reset;
@@ -527,6 +535,7 @@ function configureDataPanel() {
     }
     if (select.value === 'bls-cpi-u' && args.on?.length === 7) args.on += '-01';
     submit.disabled = true;
+    result.dataset.state = 'loading';
     result.textContent = '正在查询…';
     try {
       const value = await api<Record<string, unknown>>(
@@ -550,9 +559,12 @@ function configureDataPanel() {
         'invalid-response': '上游返回未通过校验'
       };
       const status = String(value.status);
-      result.append(make('strong', labels[status] ?? status));
+      result.dataset.state = status;
+      result.replaceChildren(make('strong', labels[status] ?? status, 'direct-data-status'));
       if (value.value != null)
-        result.append(make('p', String(value.value) + ' ' + String(value.unit)));
+        result.append(
+          make('p', String(value.value) + ' ' + String(value.unit), 'direct-data-value')
+        );
       if (
         Array.isArray(value.rows) ||
         Array.isArray(value.observations) ||
@@ -583,16 +595,18 @@ function configureDataPanel() {
       );
       result.append(detail);
     } catch (error) {
-      if (view === revision)
+      if (view === revision) {
+        result.dataset.state = 'error';
         result.textContent =
           error instanceof Error && error.message === 'OWNER_DATA_INVALID_QUERY'
             ? '请检查日期、代码和所选数据源的参数。'
             : '未能查询，请检查登录状态和数据源权限。';
+      }
     } finally {
       submit.disabled = false;
     }
   };
-  section.append(make('h3', 'Fundlix Data 直接查询'), select, note, fields, submit, clear, result);
+  section.append(make('h3', '选择数据源'), select, note, fields, submit, clear, result);
   configure();
 }
 
@@ -626,7 +640,9 @@ function configureToolCatalog() {
       return row;
     })
   );
-  byId('chart-skill-picker').hidden = !catalog && !supportsChart;
+  const chatAvailable = Boolean(catalog || supportsChart);
+  byId('chat-tool-choice').hidden = !chatAvailable;
+  byId('chart-skill-picker').hidden = !chatAvailable && byId('owner-direct-data-disclosure').hidden;
   byId('chart-skill-slot').hidden = byId('chart-skill-picker').hidden;
 }
 type MaterialChoice = { id: string; version: number };
