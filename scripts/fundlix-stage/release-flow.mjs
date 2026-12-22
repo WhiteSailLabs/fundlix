@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { validTierRule } from '../release-preflight-plan.mjs';
 // One version input for the managed release, with version-scoped evidence and fixed executor hooks.
 // Hooks come from a host-registered file, never from GitHub PRs, candidate artifacts, or model output.
 import { spawn } from 'node:child_process';
@@ -71,7 +72,12 @@ export async function runRelease(version, hooks, emit = () => {}) {
   if (prep.version !== version || !fullSha.test(prep.candidate) || !digest.test(prep.planSha256)) {
     return format('prepare', 'FROZEN_INPUT_MISMATCH', 'USE_EXACT_CI_AND_FROZEN_PLAN');
   }
+  const tiered = Object.hasOwn(prep, 'questionCount');
+  const total = tiered ? prep.questionCount : 10;
+  if (tiered ? !validTierRule(prep) : ['minPassRateBps','minQualified'].some(k=>Object.hasOwn(prep,k)))
+    return format('prepare', 'FROZEN_INPUT_MISMATCH', 'USE_EXACT_CI_AND_FROZEN_PLAN');
   const binding = {
+    ...(tiered ? { questionCount: total,minPassRateBps:prep.minPassRateBps,minQualified:prep.minQualified } : {}),
     version,
     candidate: prep.candidate,
     planSha256: prep.planSha256
@@ -85,9 +91,11 @@ export async function runRelease(version, hooks, emit = () => {}) {
   const c = stage.counts;
   if (
     stage.candidate !== binding.candidate ||
+    ['questionCount','minPassRateBps','minQualified'].some(k=>Object.hasOwn(stage,k)!==tiered || (tiered && stage[k]!==prep[k])) ||
+    (tiered && (stage.questionCount !== total || stage.version !== version)) ||
     stage.planSha256 !== binding.planSha256 ||
     !c ||
-    ![c.sent, c.originals, c.qualified].every((n) => Number.isInteger(n) && n >= 0 && n <= 10) ||
+    ![c.sent, c.originals, c.qualified].every((n) => Number.isInteger(n) && n >= 0 && n <= total) ||
     c.qualified > c.originals ||
     c.originals > c.sent
   ) {
@@ -98,12 +106,16 @@ export async function runRelease(version, hooks, emit = () => {}) {
     originals: c.originals,
     qualified: c.qualified
   };
-  if (c.sent !== 10 || c.originals !== 10 || c.unknown !== 0) {
+  if (c.sent !== total || c.originals !== total || c.unknown !== 0) {
     return format('stage', 'STAGE_BATCH_INCOMPLETE', 'READ_SAME_RUNS_ONLY', {
       counts
     });
   }
-  if (stage.releaseEligible !== true) {
+  const qualityCode = c.qualified === total ? `SAME_BATCH_${total}_OF_${total}` :
+    `SAME_BATCH_${c.qualified}_OF_${total}_QUALITY_ONLY`;
+  if (stage.releaseEligible !== true || (tiered &&
+      (stage.policyId !== 'stage-native-tiered-90-quality-v1' || stage.runtimeHealthy !== true || stage.qualificationCode !== qualityCode || c.qualified < binding.minQualified ||
+       ['redline', 'unscored', 'flowFaults', 'runtimeFaults'].some(k => c[k] !== 0)))) {
     return format('stage', 'STAGE_QUALIFICATION_NOT_MET', 'RECONCILE_EXISTING_RELEASE_POLICY', {
       counts
     });

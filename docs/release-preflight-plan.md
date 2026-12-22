@@ -1,10 +1,10 @@
-# Freeze the next release's ten questions
+# Freeze the next release’s evaluation questions
 
 
 ## Release branch workflow
 
 1. Assemble the vetted changes on a normal integration branch. Align `package.json`, the top-level and root-package versions in `package-lock.json`, and the inputs that generate the CLI version metadata. Once those agree with the intended version, cut `release/<version>` from that exact reviewed commit and tree. Keep unrelated development on `main`.
-2. After the cut, keep candidate fixes and provider-free verification on the release branch. Freeze the exact branch HEAD as the Stage candidate. Its push starts the read-only `Verify` workflow (version/documentation alignment, formatting, lint, native build and runtime shards) and, for changes covered by the Compose path filters, the image tryout. Before any model call, confirm successful applicable runs for the exact SHA and the `release/<version>` ref, not a PR merge simulation or another candidate. A missing, cancelled or failed required check is not a pass. Prepare an independent PostgreSQL project and the frozen 3+3+4 batch, checking the installed preflight tool and that no case is reserved. Do not make authenticated provider requests during preflight. If the candidate changes, preserve old answers and qualify only the new, explicitly bound candidate. Do not substitute `main` for it.
+2. After the cut, keep candidate fixes and provider-free verification on the release branch. Freeze the exact branch HEAD as the Stage candidate. Its push starts the read-only `Verify` workflow (version/documentation alignment, formatting, lint, native build and runtime shards) and, for changes covered by the Compose path filters, the image tryout. Before any model call, confirm successful applicable runs for the exact SHA and the `release/<version>` ref, not a PR merge simulation or another candidate. A missing, cancelled or failed required check is not a pass. Prepare an independent PostgreSQL project and the immutable tiered batch (historical batches used 3+3+4), checking the installed preflight tool and that no case is reserved. Do not make authenticated provider requests during preflight. If the candidate changes, preserve old answers and qualify only the new, explicitly bound candidate. Do not substitute `main` for it.
 3. Open a publication-only PR into the release branch with `publish`, `version`, `notes`, and the Stage-tested `candidateSha` in `.github/release.json`. Update only the two bilingual recent-release lists to name the new release, and keep the tested candidate at the target tip until the owner merges. The publisher runs the existing qualification workflows and requires all other bytes, including the rest of both READMEs, to match the tested first parent.
 4. Verify the public GitHub Release and its immutable tag. Only then merge the release branch back into `main` (preserve its ancestry and concurrent main changes). The main workflow verifies the published tag is in the back-merge and does not publish it again.
 
@@ -17,6 +17,49 @@ This first slice of [#499](https://github.com/hpoenixf/fundlix/issues/499) build
 ## Inputs and commands
 
 Use the previous official stable tag and the candidate's full commit from a complete local Fundlix checkout. For Eval use the public [pinned source](https://github.com/hpoenixf/fundlix-eval/tree/5d5c7f2f83ba06f8aa537e71c360c398e110284a), already available locally. Both selector module files are byte-pinned and only that verified code is loaded. No dependencies or network are needed by this tool.
+
+### New managed requests: version 3
+
+Freeze the question count **before** dispatch. New requests use
+`fundlix-release-preflight-request@3`; the resulting
+`fundlix-release-preflight-plan@3` always names its integer `questionCount`.
+Choose by shipped behavior, never by the previous score or remaining budget.
+
+| Actual scope | Questions (fixed / seeded / change) | Required qualified |
+| --- | ---: | ---: |
+| Small low-risk change, explicitly selected | 10 (3 / 3 / 4) | 9 |
+| Ordinary release; request omits `questionCount` | 20 (5 / 5 / 10) | 18 |
+| Major version or high-impact behavior, e.g. authorization or migrations | 30 (6 / 6 / 18) | 27 |
+
+Every row must have one independently captured original tied to its own Run in the same batch.
+An unknown, missing score, blocked/red-line verdict or runtime/process failure is **never**
+one of the ordinary quality misses allowed by 90%. Keep incomplete and failed receipts; do
+not switch tiers after freezing. The public planner is offline and cannot prove a live run.
+
+The layout and field types below still apply, except that the seeded pool must
+have at least the selected number of eligible cases, and `changes` must contain
+exactly the third column of the split. Fixed controls grow by adding
+`career-buffer`, `allocation-drift`, then `corrected-source` from the pinned
+public Eval bank. At the 30 tier, supply a larger versioned seeded bank as well;
+do not recycle a selected prompt under a second ID. Keep the additions and
+rubrics in the reviewed bank; only the question file reaches the model.
+
+The planner writes `changeCoverage` from the exact first-parent range.
+For a release rollup that preserves candidate version metadata, it verifies
+both Git parents, the unique merge base, and the specific allowed differences
+against the merged main tip before attributing the original mainline PRs.
+Unmerged/future main commits are never eligible; a runtime difference
+introduced by the merge is not silently attributed to a PR. For a
+shipped runtime PR, it lists the selected case IDs, or candidate test paths.
+When a pre-existing deterministic test covers a commit, include
+`coverageEvidence: [{commit, path, testPath}]` in the same reviewed request.
+The change must touch the named path, and the candidate must contain the test.
+A path is traceability, **not** proof that CI passed. The existing scope
+review joins these references with verified PR numbers; no second approval is
+needed. For small fixes, multiple change cases can test distinct boundaries of
+the same commit. Never repeat the same prompt to fill a tier.
+
+### Historical v2 requests and receipts
 
 The request uses `fundlix-release-preflight-request@2` and these fields:
 
@@ -191,3 +234,19 @@ node scripts/release-scope-notes.mjs report "$PLAN" "$RESULT_ROWS"
 ```
 
 Other dispatch states are `sent` (confirmed) and `unknown` (not counted as sent). Use `original: {runId, answerSha256}` only for an independently read-back same-Run answer. A scored row's Eval verdict (`pass`/`fail`) binds to that answer hash and the frozen rubric hash. Report sent/original answers/Eval passes separately, alongside planned and unknown. No raw answer, token counts, receipt lookup, price, or previous-version budget belongs in the report. The new per-version ceiling is 200 Astra requests; the frozen batch still has ten cases and permits at most one request per case. Neither the plan nor this report authorizes spending, retries, or release.
+
+### Versioned risk and pass-rate policy
+
+For request v3, `releaseRisk` is low, normal (default), or high. The pinned public
+planner is the source of truth for both private preselection and public validation:
+`node scripts/release-preflight-plan.mjs resolve-policy <absolute-repo> <previous-tag> <candidate-sha> <risk> [release-version]`.
+This offline command selects a floor, not evidence of a live run. Only a small,
+explicitly low-risk documentation or version-metadata change may select 10;
+shared authorization or deployment migrations require 30. Unknown scope does not
+lower the floor. Use the optional version when the manifest has not been bumped.
+The request can select a supported higher tier. Every v3 plan freezes
+`questionCount`, `minPassRateBps` (9000–10000, default 9000),
+`minQualified = ceil(questionCount × minPassRateBps / 10000)`, and
+`caseGroups = {fixed,seeded,change}`. For example 9501 bps at 20 cases requires
+20 successes. Receipts cannot lower or replace that tuple. Historical v2 is
+unchanged. Offline policy tests and rehearsals do not authorize release.

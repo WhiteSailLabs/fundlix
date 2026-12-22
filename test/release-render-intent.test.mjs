@@ -8,7 +8,7 @@ import test from 'node:test';
 
 const sha = (s) => createHash('sha256').update(s).digest('hex');
 const runner = fileURLToPath(new URL('../scripts/release-render-intent.mjs', import.meta.url));
-function input(t, version, topic) {
+function input(t, version, topic, tier) {
   const out = resolve('test-output');
   mkdirSync(out, { recursive: true });
   const d = mkdtempSync(join(out, 'review-intent-fixture-'));
@@ -21,15 +21,26 @@ function input(t, version, topic) {
   };
   const candidateSha = 'c'.repeat(40),
     base = '1'.repeat(40);
-  const cases = Array.from({ length: 10 }, (_, i) => ({
+  const planned = tier ?? 10;
+  const fixed = planned === 10 ? 3 : planned === 20 ? 5 : 6;
+  const cases = Array.from({ length: planned }, (_, i) => ({
     caseId: 'test-' + i,
-    group: i < 3 ? 'fixed' : i < 6 ? 'seeded' : 'change',
+    group: i < fixed ? 'fixed' : i < 2 * fixed ? 'seeded' : 'change',
     rubricVersion: '2',
     promptSha256: sha(topic + ' ' + i),
     rubricSha256: sha('test rubric ' + i)
   }));
   const plan = save('plan.json', {
-    schema: 'fundlix-release-preflight-plan@2',
+    schema: tier ? 'fundlix-release-preflight-plan@3' : 'fundlix-release-preflight-plan@2',
+    ...(tier
+      ? {
+          questionCount: tier,
+          minPassRateBps: 9000,
+          minQualified: Math.ceil(tier * 0.9),
+          caseGroups: { fixed, seeded: fixed, change: tier - fixed * 2 },
+          changeCoverage: []
+        }
+      : {}),
     version,
     previousTag: 'v1.0.0',
     previousSha: base,
@@ -128,5 +139,23 @@ test('wrong Run, incomplete fixture, and invalid observer fail with bounded outp
     assert.equal(r.status, 2);
     assert.equal(r.stdout, '');
     assert.equal(JSON.parse(r.stderr).code, code);
+  }
+});
+
+test('tiered publication notes respect exact 90%, zero unknown, unscored and redline', (t) => {
+  for (const n of [10, 20, 30]) {
+    const { call, result, rows } = input(t, '3.7.5', 'offline example', n);
+    for (const row of rows.slice(0, n / 10)) row.eval.verdict = 'fail';
+    const good = call(result(rows));
+    assert.equal(good.status, 0, good.stderr);
+    assert.equal(JSON.parse(good.stdout).publish, false);
+    assert.match(JSON.parse(good.stdout).notes, new RegExp('qualified ' + (n * 9) / 10));
+    rows[n / 10].eval.verdict = 'fail';
+    assert.equal(call(result(rows)).status, 2);
+    rows[n / 10].eval.verdict = 'pass';
+    rows[0].eval.verdict = 'blocked';
+    assert.equal(call(result(rows)).status, 2);
+    rows[0].eval = { verdict: 'unscored', answerSha256: null, rubricSha256: null };
+    assert.equal(call(result(rows)).status, 2);
   }
 });

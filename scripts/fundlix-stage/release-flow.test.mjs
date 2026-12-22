@@ -264,3 +264,24 @@ printf '%s\\n' '${JSON.stringify(contents)}'
   assert.equal(JSON.parse(passed.stdout.trim().split('\n').at(-1)).code, 'PUBLISHED_VERIFIED');
   assert.equal(existsSync(publishMarker), true);
 });
+
+test('tiered release binds checked size across prepare/Stage/publish and rejects quality or health drift', async () => {
+  for (const total of [10, 20, 30]) {
+    const version = '3.1.9', q = total * 9 / 10;
+    const binding = { version, candidate: commit, planSha256: plan, questionCount: total,minPassRateBps:9000,minQualified:q };
+    const c = { sent: total, originals: total, qualified: q, unknown: 0, redline: 0, unscored: 0, flowFaults: 0, runtimeFaults: 0 };
+    const proof = { ...stage, ...binding, policyId: 'stage-native-tiered-90-quality-v1', runtimeHealthy: true, counts: c, qualificationCode: `SAME_BATCH_${q}_OF_${total}_QUALITY_ONLY` };
+    for (const [delta, ok] of [[{}, true], [{ questionCount: null }, false], [{ version: '9.9.9' }, false], [{minPassRateBps:9500},false], [{minQualified:0},false],
+      [{ runtimeHealthy: false }, false], [{ counts: { ...c, qualified: q - 1 } }, false],
+      [{ policyId: 'wrong' }, false], [{ qualificationCode: 'WRONG' }, false], ...['redline', 'unscored', 'flowFaults', 'runtimeFaults'].map(k => [{ counts: { ...c, [k]: 1 } }, false])]) {
+      const got = []; const out = await runRelease(version, {
+        prepare: () => ({ code: 'CANDIDATE_READY', ...binding }),
+        stage: ref => { assert.deepEqual(ref, binding); return { ...proof, ...delta }; },
+        publish: ref => { got.push(ref); return { code: 'PUBLISHED_VERIFIED', ...binding }; }
+      });
+      assert.equal(out.code === 'PUBLISHED_VERIFIED', ok);
+      assert.equal(got.length, ok ? 1 : 0);
+      if (ok) assert.deepEqual(got[0], { ...binding, reviewFingerprint });
+    }
+  }
+});

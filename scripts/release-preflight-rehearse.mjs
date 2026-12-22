@@ -298,7 +298,7 @@ export async function rehearse({
         answer: trial.answer(fixtures[i])
       }));
       const evaluated = evaluate(book, { schema: 'fundlix-eval-answers@1', answers }).results;
-      require(evaluated.length === 10 &&
+      require(evaluated.length === plan.cases.length &&
         evaluated.every(
           (r, i) => r.caseId === plan.cases[i].caseId && r.verdict === trial.verdict
         ), 'PINNED_EVALUATOR_FIXTURE_VERDICT_MISMATCH');
@@ -333,8 +333,8 @@ export async function rehearse({
       evalSelectorCommit: plan.eval.sourceCommit,
       evalObserverCommit: observerCommit,
       evalObserverPins: observerPins,
-      cases: 10,
-      scenarios: trials.map(({ name, verdict }) => ({ name, verdict, verified: 10 })),
+      cases: plan.cases.length,
+      scenarios: trials.map(({ name, verdict }) => ({ name, verdict, verified: plan.cases.length })),
       modelCalls: 0
     };
   } finally {

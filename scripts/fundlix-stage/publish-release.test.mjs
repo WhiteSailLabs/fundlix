@@ -596,3 +596,31 @@ test("two callers reuse one reserved branch/PR; a competing input cannot alter i
   );
   assert.deepEqual(accepted, { creates: 1, commits: 1, merges: 1 });
 });
+
+test("tiered verified evidence binds exact count and accepts only quality-only misses", async () => {
+  for (const total of [10, 20, 30]) {
+    const binding = { ...stageBinding, policyId: "stage-native-tiered-90-quality-v1", questionCount: total,minPassRateBps:9000,minQualified:total*.9 };
+    const q = total * 9 / 10;
+    const count = { sent: total, originals: total, qualified: q, unknown: 0, redline: 0, unscored: 0, flowFaults: 0, runtimeFaults: 0 };
+    const code = `SAME_BATCH_${q}_OF_${total}_QUALITY_ONLY`;
+    const proof = { questionCount: total,minPassRateBps:9000,minQualified:q, policyId: "stage-native-tiered-90-quality-v1", runtimeHealthy: true, qualificationCode: code, counts: count };
+    for (const [bind, delta, success] of [
+      [binding, {}, true], [binding,{minPassRateBps:9500},false], [binding,{minQualified:0},false], [{...binding,minPassRateBps:10000,minQualified:total},{minPassRateBps:10000,minQualified:total},false], [{ ...binding, policyId: "wrong-policy" }, {policyId: "wrong-policy"}, false],
+      [binding, { counts: { ...count, qualified: total }, qualificationCode: `SAME_BATCH_${total}_OF_${total}` }, true],
+      [binding, { counts: { ...count, qualified: q - 1 }, qualificationCode: `SAME_BATCH_${q-1}_OF_${total}_QUALITY_ONLY` }, false],
+      [stageBinding, {}, false], [binding, { questionCount: total === 20 ? 10 : 20 }, false],
+      [binding, { runtimeHealthy: false }, false], [binding, { qualificationCode: "" }, false],
+      ...["unknown", "redline", "unscored", "flowFaults", "runtimeFaults"].flatMap(k =>
+        [1, undefined].map(v => [binding, { counts: { ...count, [k]: v } }, false])),
+      [binding, { counts: { ...count, originals: total - 1 } }, false],
+      [binding, { counts: { ...count, sent: total - 1 } }, false]
+    ]) {
+      const { io, state } = fake();
+      const original = io.verifyStage;
+      io.verifyStage = async () => ({ ...(await original()), ...proof, ...delta });
+      const attempt = reconcile({ ...args, stageBinding: bind, approval }, io);
+      if (success) assert.equal((await attempt).phase, "WAIT_PUBLISHER");
+      else { await assert.rejects(attempt, /QUALIFICATION_UNPROVEN/); assert.deepEqual(state.observedWrites, []); }
+    }
+  }
+});
