@@ -48,7 +48,7 @@ def json_api(url, method='GET', body=None):
         with urlopen(req, timeout=20) as response:
             return json.load(response)['value']
     except HTTPError as error:
-        raise RuntimeError(f'WebDriver {method} {urlsplit(url).path}: {error.read().decode()[:300]}') from error
+        raise RuntimeError(f'WebDriver {method} {urlsplit(url).path}: {json.loads(error.read()).get('value', {}).get('message', 'unknown WebDriver error').splitlines()[0][:180]}') from error
 
 def public_fixture():
     files = {'/fundlix/' + p.relative_to(PUBLIC).as_posix(): p for p in PUBLIC.rglob('*') if p.is_file() and (not p.is_symlink())}
@@ -98,7 +98,7 @@ def run(out):
                 if proc.poll() is not None:
                     raise RuntimeError('ChromeDriver exited before accepting a session')
                 time.sleep(0.1)
-            caps = {'browserName': 'chrome', 'goog:chromeOptions': {'binary': browser, 'args': ['--headless=new', '--disable-background-networking', '--disable-extensions', '--no-first-run', '--user-data-dir=' + profile, '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost']}}
+            caps = {'browserName': 'chrome', 'goog:chromeOptions': {'binary': browser, 'args': ['--headless=new', '--disable-background-networking', '--disable-extensions', '--no-first-run', '--user-data-dir=' + profile, '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']}}
             sess = json_api(base + '/session', 'POST', {'capabilities': {'alwaysMatch': caps}})
             session = base + '/session/' + sess['sessionId']
             receipt['browser'] = sess['capabilities']['browserVersion']
