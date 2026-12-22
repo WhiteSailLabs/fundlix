@@ -152,6 +152,26 @@ node scripts/release-scope-notes.mjs notes "$FUNDLIX_CHECKOUT" "$PLAN" "$SCOPED_
 - Every first-parent commit has one `{commit, pr, category, title, paths}` entry. Leave `pr: null` for a confirmed direct commit, never to hide a merged PR. Use one of Features, Fixes, Compatibility, Deprecations, Verification, or **Not shipped**. Exclude reverted/unfinished changes from the shipped groups. Shipped paths must be changed by the commit and still in the net diff; reviewers must still check retained behavior when multiple commits touch a path.
 - This offline cross-check cannot attest who gathered GitHub metadata or whether prose faithfully represents the diff. Tags and GitHub data still need independent readback by the sole publisher. Keep the notes in the released checkout and link the actual tag, not moving `main`. If adding notes changes the candidate, review and re-pin the final revision; do not claim a pre-notes commit is the tagged source.
 
+## Review self-hosted upgrades before publication
+
+For new releases set `schema` to `fundlix-release-notes-request@2` in the same evidence file. Add an `upgrade` object with exactly five keys. Review each against the previous stable tag and pinned candidate.
+
+- `postgres` covers migration order and prerequisites from the SQL inventory.
+- `runtime` covers Node versions and image requirements.
+- `config` covers changed defaults and opt-in settings.
+- `worker` covers in-flight runs, drain requirements and worker compatibility.
+- `rollback` explains when downgrade is safe or what must be restored first.
+
+Each value has the form `{"status":"unverified","detail":"Existing runs have not been checked","paths":[]}`. Use `unchanged`, `optional` or `required` only after review and cite one or more shipped paths from the net diff. Missing evidence stays `unverified`. Write 8–320 characters on one line describing the finding and any steps. Check that the candidate's linked upgrade guides cover required and optional steps. Path membership cannot prove compatibility.
+
+Run the notes command above and keep its entire upgrade section last in the final `notes` field. Before handing off the prepared publish request, check the actual file offline with the same plan, scope and any reviewed back-merge arguments.
+
+```sh
+node scripts/release-scope-notes.mjs verify-upgrade "$FUNDLIX_CHECKOUT" "$PLAN" "$SCOPED_EVIDENCE" "$REQUEST_CHECKOUT/.github/release.json"
+```
+
+Expect `UPGRADE_NOTES_MATCHED`. Resolve any mismatch before publishing. The check compares the version, candidate and unique rendered upgrade section. Review other prose separately for contradictions. Historical @1 notes remain readable. This command makes no network calls and leaves the publisher, request format and past releases unchanged.
+
 ## Report the three counts without importing previous usage
 
 ```sh
