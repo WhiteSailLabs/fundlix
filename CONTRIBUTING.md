@@ -18,6 +18,16 @@ Use the live GitHub views below to find where to start. A search result is a lea
 - **Review / 评审。** An external draft stays visible, but the author must mark it ready. On a ready PR, check the review timeline: unresolved requested changes normally need the author's update; after that, check whether re-review was requested. A ready PR awaiting its first review needs a reviewer. If CI, reviews or ownership disagree, use the PR timeline rather than guessing. / 外部草稿仍可见，但需由作者转为待审。正式 PR 看评审时间线：未解决的修改请求通常等作者，作者更新后再看是否已请求复审；尚无首次审查看评审方。CI、评审或责任人有冲突时，以 PR 记录为准，不猜。
 - **Refresh / 刷新。** Reopen the search to get current GitHub results, then open the Issue or PR for the authoritative timeline. An empty view only describes that filter. / 重新打开筛选获取当前结果，再点进原 Issue 或 PR 查时间线。空列表只代表该筛选无匹配。
 
+### Open your PR from a fork / 从自己的 fork 提 PR
+
+For a starter issue, follow the claiming rules below before starting. / 新人题请先按下文完成认领，再开始开发。
+
+1. [Fork this repository](https://github.com/hpoenixf/fundlix/fork) to your own GitHub account. Sync an existing fork instead of making a new one. / [Fork 本仓库](https://github.com/hpoenixf/fundlix/fork) 到自己的账号；已有 fork 就同步，不必重建。
+2. Create a branch in your fork and run the checks requested by the issue or this guide. / 在自己的 fork 开分支，按题目或本指南完成自测。
+3. [Open a PR across forks](https://docs.github.com/en/pull-requests/how-tos/create-pull-requests/creating-a-pull-request-from-a-fork): base is `hpoenixf/fundlix:main`; compare is your fork branch. Link the issue and include your test results. / base 选上游 `hpoenixf/fundlix:main`，compare 选你自己的分支，并关联 Issue、贴上测试结果。
+
+External code contributions normally use a fork; write access to this repository is not required. Reporting or reviewing does not require a fork. After merge, decide whether to keep yours. / 外部代码贡献默认走 fork，不需要原仓写权限。反馈或评审无需 fork；合并后是否保留由作者决定。
+
 ### Link your pull request / 关联 PR
 
 Every Fundlix issue has a shorthand based on its GitHub issue number: issue #123 is `FLX-123`. It is an alias, not a second numbering system. If useful, title the PR `FLX-123: short summary`.
