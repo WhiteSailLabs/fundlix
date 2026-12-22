@@ -37,7 +37,7 @@
 
 离线 CLI 可用 **Node.js 22.23.2 至 22.x**、**24.12.0 至 24.x**（均已在 Linux 验证）或 **26.15.1 至 26.x**，并需要 npm。安装依赖后，示例不需要模型密钥。Node 22 和 24 仅用于离线 CLI。自托管、账号安装等其他路径请使用已修复的 Node 26；[可复现发布构建](scripts/deploy/build-open-release.sh)和可选的[固定代理网络配置](src/web/platform-profile.mts)固定使用 **26.15.1**。
 
-在空目录运行 `npx --yes @fundlix/cli@1.9.0 demo` 即可试用[独立 CLI](packages/cli/README.md)。npm CLI 与服务端独立版本管理。四份合成示例报告会保存在当前目录的 `runs/` 下。从源码运行时，可以使用下面的 POSIX shell 命令。
+在空目录运行 `npm exec --yes --ignore-scripts --package=@fundlix/cli@latest -- fundlix demo` 即可试用 [npm 独立 CLI](https://www.npmjs.com/package/@fundlix/cli)。首次安装需要访问 npm；演示随后把四份合成报告写到 `runs/`，不需要模型密钥或数据库。要复现[已核验的 npm 2.0.2 安装](https://github.com/hpoenixf/fundlix/actions/runs/50633535029/job/156237761089)，改用 `npm exec --yes --ignore-scripts --package=@fundlix/cli@2.0.2 -- fundlix demo`。npm CLI 和服务端各自管理版本。更多命令见 [CLI 指南](packages/cli/README.md)，从源码运行则用下方的 POSIX 命令。
 
 ```sh
 # main 是持续演进的开发分支；复现固定版本时使用对应 Release tag
