@@ -3,11 +3,10 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fork, spawnSync } from 'node:child_process';
-import { setTimeout as delay } from 'node:timers/promises';
 import { openSession } from '../src/session/owner.mts';
 const fixture = resolve('test/fixtures/human-interaction-process.mjs');
-function resume(dir, runId = '') {
-  const p = spawnSync(process.execPath, [fixture, dir, runId, ''], {
+function resume(dir, now, runId = '') {
+  const p = spawnSync(process.execPath, [fixture, dir, runId, '', String(now)], {
     encoding: 'utf8',
     timeout: 10000
   });
@@ -52,9 +51,9 @@ test('clarification failure reports the stage and code without echoing the outco
   );
 });
 
-async function killAt(dir, runId, phase) {
+async function killAt(dir, runId, phase, now) {
   return new Promise((resolve, reject) => {
-    const child = fork(fixture, [dir, runId, phase], { silent: true });
+    const child = fork(fixture, [dir, runId, phase, String(now)], { silent: true });
     let event,
       stderr = '';
     child.stderr.on('data', (b) => (stderr += b));
@@ -79,10 +78,13 @@ for (const phase of ['result-committed', 'result-consumed', 'model-reserved'])
   test('second answer original-process kill at ' + phase, async () => {
     await mkdir('test-output', { recursive: true });
     const dir = await mkdtemp(resolve('test-output/interaction-kill-'));
+    // Keep the lease clock under test control; the child death and persisted state are real.
+    let now = Date.now();
+    const clock = () => now;
     let store;
     try {
-      let out = expectQuestion(resume(dir), 'initial question', phase);
-      store = await openSession({ directory: dir });
+      let out = expectQuestion(resume(dir, now), 'initial question', phase);
+      store = await openSession({ directory: dir, clock });
       store.receiveResponse({
         runId: out.runId,
         questionId: out.questionId,
@@ -91,8 +93,8 @@ for (const phase of ['result-committed', 'result-consumed', 'model-reserved'])
       });
       store.close();
       store = null;
-      out = expectQuestion(resume(dir, out.runId), 'second question', phase);
-      store = await openSession({ directory: dir });
+      out = expectQuestion(resume(dir, now, out.runId), 'second question', phase);
+      store = await openSession({ directory: dir, clock });
       store.receiveResponse({
         runId: out.runId,
         questionId: out.questionId,
@@ -100,12 +102,18 @@ for (const phase of ['result-committed', 'result-consumed', 'model-reserved'])
         text: 'two'
       });
       const definition = store.inspect(out.runId).definition;
+      const expiresAt = now + store.leaseMs;
       store.close();
       store = null;
-      await killAt(dir, out.runId, phase);
-      await delay(1100);
-      const resumed = resume(dir, out.runId);
-      store = await openSession({ directory: dir, readOnly: true });
+      await killAt(dir, out.runId, phase, now);
+      now = expiresAt - 1;
+      store = await openSession({ directory: dir, clock });
+      assert.throws(() => store.claim(out.runId, 'fixture-peer'), { code: 'LEASE_BUSY' });
+      store.close();
+      store = null;
+      now = expiresAt;
+      const resumed = resume(dir, now, out.runId);
+      store = await openSession({ directory: dir, clock, readOnly: true });
       const saved = store.inspect(out.runId);
       assert.deepEqual(saved.definition, definition);
       assert.equal(store.responseHistory(out.runId).filter((f) => f.adoption).length, 2);
