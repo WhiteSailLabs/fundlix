@@ -1722,6 +1722,10 @@ function controls() {
 }
 function refreshHistory() {
   const list = byId('conversation-list');
+  // Capture the actual keyboard target, not the selected conversation. Polls
+  // and filtering also redraw this list while the reader may be elsewhere.
+  const focusedId = list.querySelector<HTMLButtonElement>('button:focus')?.dataset.conversation;
+  let focusTarget: HTMLButtonElement | undefined;
   list.replaceChildren();
   const query = byId('history-search').value.normalize('NFKC').trim().toLowerCase();
   const shown = activeWorkspace().conversations.filter((c) =>
@@ -1739,7 +1743,9 @@ function refreshHistory() {
     b.addEventListener('click', () => select(c.id).catch(failed));
     li.append(b);
     list.append(li);
+    if (c.id === focusedId) focusTarget = b;
   }
+  if (focusedId) (focusTarget ?? byId('history-search')).focus({ preventScroll: true });
 }
 async function refreshHistoryOrder() {
   const current = state.workspace;
@@ -1774,8 +1780,12 @@ function preserveReadingAnchor(layout: () => void) {
 }
 function setHistoryOpen(open: boolean) {
   workbench[compactHistory() ? 'compactHistory' : 'desktopHistory'] = open;
-  byId('history').hidden = !open;
-  byId('history-toggle').setAttribute('aria-expanded', String(open));
+  const history = byId('history'),
+    toggle = byId('history-toggle');
+  if (!open && document.activeElement && history.contains(document.activeElement))
+    toggle.focus({ preventScroll: true });
+  history.hidden = !open;
+  toggle.setAttribute('aria-expanded', String(open));
   byId('workspace').dataset.history = String(open);
 }
 function setEvidenceOpen(open: boolean) {

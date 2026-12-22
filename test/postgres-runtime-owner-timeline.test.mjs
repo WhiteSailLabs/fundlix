@@ -2400,6 +2400,65 @@ test(
   }
 );
 test(
+  'keyboard focus follows a selected history row on desktop and its visible toggle on mobile',
+  {
+    skip: (!postgres || !playwright) && 'requires disposable PostgreSQL and Chromium/Playwright',
+    timeout: 60_000
+  },
+  async (t) => {
+    const f = await fixture(t);
+    const first = 'focus-first',
+      second = 'focus-second',
+      projectDir = f.projectDir(subjects[0]);
+    for (const conversationId of [first, second])
+      await createConversation({ projectDir, conversationId });
+    const { page, writes } = await ownerBrowser(t, f, subjects[0]);
+    const selected = (id) =>
+      page.locator('#conversation-list button[data-conversation="' + id + '"]');
+    const focused = (target) => target.evaluate((el) => document.activeElement === el);
+    const toggle = page.locator('#history-toggle'),
+      search = page.locator('#history-search');
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(origin + '/#' + first);
+      await page.locator('#transcript[aria-busy="false"]').waitFor({ state: 'attached' });
+      if (!(await search.isVisible())) await toggle.press('Enter');
+      await search.fill(second);
+      assert.equal(await focused(search), true, 'search redraw must not steal input focus');
+      assert.equal(await selected(first).count(), 0);
+      await search.fill('');
+      await selected(second).press('Enter');
+      await page.waitForFunction(
+        (id) =>
+          location.hash === '#' + id &&
+          document.getElementById('transcript').getAttribute('aria-busy') === 'false',
+        second
+      );
+      if (width === 1440) {
+        assert.equal(
+          await focused(selected(second)),
+          true,
+          'redraw must preserve the selected keyboard row'
+        );
+        assert.equal(await selected(second).getAttribute('aria-current'), 'true');
+      } else {
+        assert.equal(await search.isVisible(), false);
+        assert.equal(
+          await focused(toggle),
+          true,
+          'do not leave focus in a closed drawer or on the body'
+        );
+        await page.keyboard.press('Enter');
+        assert.equal(await search.isVisible(), true, 'the next Enter reopens history');
+        assert.equal(await selected(second).getAttribute('aria-current'), 'true');
+      }
+    }
+    assert.deepEqual(writes, []);
+    assert.equal(f.modelCalls(), 0);
+  }
+);
+
+test(
   'retirement workbench binds a transient calculation to only the signed-in workspace',
   { skip: !postgres && 'requires disposable PostgreSQL' },
   async (t) => {
