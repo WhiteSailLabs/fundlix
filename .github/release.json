@@ -1,10 +1,10 @@
 {
   "publish": true,
-  "version": "2.0.8",
-  "notes": "## 早晚报调度诊断 / Scheduled brief diagnostics\n\n- [#709](https://github.com/hpoenixf/fundlix/pull/709) 让 Worker 记录每轮巡查是否未认领、跳过或在哪个阶段失败。同一 15 分钟内相同信号只记录一次，不同阶段分别保留。 / Worker logs distinguish unclaimed sweeps, skipped checks and failure stages. Each distinct signal appears once per 15-minute window.\n- 认领时间和台账日期都通过校验后才显示北京时间槽位。发信路径未变，确认投递仍需查看对应任务的回执。 / Claim slots appear in Beijing time only after timestamp and ledger-date validation. Mail delivery is unchanged. Check the delivery record for each occurrence.\n\n## 验证 / Verification\n\n[Verify](https://github.com/hpoenixf/fundlix/actions/runs/50977888209) · [Compose](https://github.com/hpoenixf/fundlix/actions/runs/50977888195) · [Quickstart](https://github.com/hpoenixf/fundlix/actions/runs/50977888196)\n\nStage CLI 发出 / 原答 / 合格 / 未知 · Sent / originals / qualified / unknown — 10 / 10 / 10 / 0\n\n## Linux x64\n\n[fundlix-linux-x64.tar.gz](https://github.com/hpoenixf/fundlix/releases/download/v2.0.8/fundlix-linux-x64.tar.gz) · [SHA256SUMS](https://github.com/hpoenixf/fundlix/releases/download/v2.0.8/SHA256SUMS)\n\n- 构建提交 / Build commit `d97b9ff12ac99ea3d229ce09cf49f44b5fbd6f73`\n- SHA-256 `980b8aec7c242ff06b99e89b4838231fa50d42a0ff1583cd87de2761d5a00bab`",
-  "candidateSha": "d97b9ff12ac99ea3d229ce09cf49f44b5fbd6f73",
+  "version": "2.1.0",
+  "notes": "## 报告证据与 CLI 复现 / Report evidence and CLI reproducibility\n\n- [#744](https://github.com/hpoenixf/fundlix/pull/744) 的合成示例把营收增幅追溯到两份原始 PDF，展示统一单位后的计算。 / Trace revenue growth to two PDFs and recompute it in common units.\n- [#745](https://github.com/hpoenixf/fundlix/pull/745) 分开列出离线报告复算和历史评测结果，列明缺失原答的影响。 / The guide separates offline report checks from historical model results and accounts for missing answers.\n- [#741](https://github.com/hpoenixf/fundlix/pull/741) 支持复制本地工作台地址。浏览器拒绝时会选中地址供手动复制。 / Copy the local workspace address or select it for manual copying when clipboard access is denied.\n- [#751](https://github.com/hpoenixf/fundlix/pull/751) 的 CLI 包内指南固定使用同包版本。 / The bundled CLI guide pins the version shipped in its tarball.\n\n## 验证 / Verification\n\n[Verify](https://github.com/hpoenixf/fundlix/actions/runs/51003563436) · [Compose](https://github.com/hpoenixf/fundlix/actions/runs/51003563439) · [Quickstart](https://github.com/hpoenixf/fundlix/actions/runs/51003563363)\n\nStage CLI 发出 / 原答 / 合格 / 未知 · Sent / originals / qualified / unknown — 10 / 10 / 10 / 0\n\n## Linux x64\n\n[fundlix-linux-x64.tar.gz](https://github.com/hpoenixf/fundlix/releases/download/v2.1.0/fundlix-linux-x64.tar.gz) · [SHA256SUMS](https://github.com/hpoenixf/fundlix/releases/download/v2.1.0/SHA256SUMS)\n\n- 构建提交 / Build commit `522f608c69178725f7e3b47c7a3ae064199da023`\n- SHA-256 `6606472a903a58da3b417c5d10ac1978f5cb8cb1adee91d915ec6a0a7e910905`",
+  "candidateSha": "522f608c69178725f7e3b47c7a3ae064199da023",
   "deploymentAsset": {
-    "artifactId": 17512907617,
-    "sha256": "980b8aec7c242ff06b99e89b4838231fa50d42a0ff1583cd87de2761d5a00bab"
+    "artifactId": 17523202927,
+    "sha256": "6606472a903a58da3b417c5d10ac1978f5cb8cb1adee91d915ec6a0a7e910905"
   }
 }
