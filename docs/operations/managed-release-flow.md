@@ -39,6 +39,42 @@ Each phase emits a redacted diagnostic with stage, time, duration and stable rea
 
 The offline test command uses Python with the established cryptography library and Node. It simulates different versions, different question content, concurrent callers, late originals, unauthorized transitions and remote publication loss. Results from those tests must never feed the live publisher. Adding this source does not by itself register a Stage or GitHub worker or grant permissions.
 
+## Rehearse the candidate inputs on an Actions runner
+
+Run this opt-in check after the authorized prepare step collects the actual
+Actions ZIP, its extracted tarball, and the frozen plan, projected casebook,
+tasks, manifest and questions. The candidate-only input directory contains
+`bundle.json` in the release-doctor schema and those referenced files. It
+does not include Stage state, run outputs, credentials or an unsent snapshot.
+Do not rebuild or rezip the candidate.
+
+```sh
+python3 -B scripts/fundlix-stage/rehearse-ci-inputs.py \
+  --evidence-dir "$CANDIDATE_INPUTS" \
+  --candidate-sha "$VERIFIED_CANDIDATE_SHA" \
+  --actions-zip-sha256 "$VERIFIED_ACTIONS_ARTIFACT_DIGEST" \
+  --frozen-plan-sha256 "$FROZEN_PLAN_SHA256"
+```
+
+Supply the candidate commit and the ZIP digest (bare hex, without the
+`sha256:` prefix) from the trusted GitHub ref/artifact readback, and the
+plan digest from the authorized freeze step, not by copying values out of the
+untrusted bundle under review. The command needs Python only and can run
+without networking or any model/production secrets. It never executes the
+tarball. It reuses the release doctor's checks for the three same-commit CI
+records, ZIP/tar checksums, and the exact 3+3+4 case/Run/prompt bindings; it
+also verifies the tarball's embedded candidate receipt.
+
+Exit 0 emits a deterministic `REHEARSED` JSON result with verified candidate,
+archive, tar, plan and casebook digests. Exit 2 emits `BLOCKED` and a stable
+reason without any input values or paths. The single check tally counts the
+candidate bundle, not cases or model requests. The `liveCounts` fields are
+always null. This does not independently authenticate the inbound CI record,
+recompute selection from the full public bank, validate a Stage installation,
+or satisfy the true Eval, deployment, or publication gates. Keep the existing
+freeze, Stage and publisher verifiers in place; no workflow or publisher
+automatically consumes this report.
+
 ## From the stable archive to production / 正式包上线
 
 The controller ends at publication. Follow the [production rollout](../release-workflow.md#production-server-rollout-after-a-stable-release) after the stable archive passes Stage. One owner Issue triggers a fresh production check and an automatic handoff. Inspect the three operations under the same Issue before reporting the result.

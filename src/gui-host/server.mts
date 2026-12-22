@@ -620,7 +620,8 @@ export async function createLocalGuiWorkspace(options: WorkspaceOptions = {}) {
 // host option must never be enough to enable local source-bound uploads.
 async function openWorkspace(
   scope: 'mount' | 'loopback' | 'isolated-trial',
-  options: WorkspaceOptions
+  options: WorkspaceOptions,
+  drainTelemetryOnClose = false
 ) {
   const {
     projectDir: configuredProjectDir,
@@ -714,6 +715,8 @@ async function openWorkspace(
   const goHealth =
     live?.openAIKey || live?.geminiFreeKey ? createGoHealth({ fetchImpl }) : undefined;
   const telemetry = live && !publicSofr ? prepareOwnerLangfuse(env, langfuseOptions) : null;
+  // Only a loopback caller about to remove its workspace needs to join exports.
+  const finalizers = drainTelemetryOnClose && telemetry ? new Set<Promise<void>>() : null;
   let telemetryLoop: ReturnType<typeof setInterval> | undefined;
   const expectedConfig = live?.config ?? validatedConfig;
   const wrongProject = live ? 'GUI_LIVE_PROJECT_REQUIRED' : 'GUI_DEMO_PROJECT_REQUIRED';
@@ -1415,8 +1418,8 @@ async function openWorkspace(
     ).catch(() => {
       /* Lifecycle and original execution evidence remain in Project. */
     });
-    if (trace)
-      void p
+    if (trace) {
+      const finalizer = p
         .then(async () => {
           const turn = await inspectConversationMessage({ projectDir, conversationId, messageId });
           if (!turn?.runId) return;
@@ -1453,6 +1456,11 @@ async function openWorkspace(
           });
         })
         .catch(() => {});
+      if (finalizers) {
+        finalizers.add(finalizer);
+        void finalizer.finally(() => finalizers.delete(finalizer));
+      }
+    }
     working.set(key, p);
     p.finally(() => {
       if (working.get(key) === p) working.delete(key);
@@ -3161,6 +3169,11 @@ async function openWorkspace(
           admissionFlight
         ]).then(async () => {
           try {
+            if (finalizers) {
+              // trace.finish registers its flight after reading the saved response.
+              await Promise.allSettled(finalizers);
+              await telemetry?.drain();
+            }
             daily?.close();
           } finally {
             await dailyFence?.close();
@@ -3190,11 +3203,17 @@ export async function startLocalScheduledWorker(options: WorkspaceOptions = {}) 
     close: workspace.close
   };
 }
-export async function startLocalGui(options: WorkspaceOptions & { port?: number } = {}) {
+export async function startLocalGui(
+  options: WorkspaceOptions & { port?: number; drainTelemetryOnClose?: boolean } = {}
+) {
   if (options.processRole === 'scheduled-worker') reject(400, 'INVALID_GUI_PROCESS_ROLE');
   const { port = 0 } = options;
   if (!Number.isInteger(port) || port < 0 || port > 65535) reject(400, 'INVALID_GUI_PORT');
-  const workspace = await openWorkspace('loopback', { ...options, origin: undefined });
+  const workspace = await openWorkspace(
+    'loopback',
+    { ...options, origin: undefined },
+    options.drainTelemetryOnClose
+  );
   const server = createServer({ maxHeaderSize: 8192 }, workspace.handle);
   server.requestTimeout = 10000;
   server.headersTimeout = 8000;
