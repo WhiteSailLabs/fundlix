@@ -85,9 +85,9 @@ These six layers map the public implementation, not a completion percentage.
 
 **Three recent GitHub releases**
 
+- **[v2.0.7](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.7) · Opt-in scheduled Owner reports verify separate morning and evening delivery through a synthetic SMTP relay.** [Scope and verification](docs/handoffs/v2.0.7-release-preflight.md)
 - **[v2.0.6](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.6) · Break the Chat–Stream dependency cycle and add a static regression check.**
 - **[v2.0.5](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.5) · Check Stage admission and release hooks before starting work.** [Scope and verification](docs/handoffs/v2.0.5-release-preflight.md)
-- **[v2.0.4](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.4) · Read an exact report publication offline and reuse the Run ID after correcting an incompatible PDF request.** [Offline guide](docs/offline-report-bundle.md#read-the-body-of-one-exact-publication)
 
 GitHub releases cover the open-source project; hosted environments roll out separately.
 

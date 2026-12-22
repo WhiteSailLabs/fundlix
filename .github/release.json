@@ -1,10 +1,10 @@
 {
   "publish": true,
-  "version": "2.0.6",
-  "notes": "## 运行时边界 / Runtime boundaries\n\n- [#704](https://github.com/hpoenixf/fundlix/pull/704) 拆开 Chat 与 Stream 的循环依赖。普通 JSON 请求不加载流式模块，流式请求按需加载。 / Break the Chat–Stream dependency cycle. Non-streaming JSON requests do not load the streaming module; streaming requests load it on demand.\n- [#705](https://github.com/hpoenixf/fundlix/pull/705) 加入静态依赖检查，阻止循环依赖回归。 / Add a static dependency check that prevents this cycle from returning.\n\n## 验证 / Verification\n\n[Verify](https://github.com/hpoenixf/fundlix/actions/runs/50817436762) · [Compose](https://github.com/hpoenixf/fundlix/actions/runs/50817436689) · [Quickstart](https://github.com/hpoenixf/fundlix/actions/runs/50817436779)\n\nStage CLI 发出 / 原答 / 合格 / 未知 · Sent / originals / qualified / unknown — 10 / 10 / 10 / 0\n\n## Linux x64\n\n[fundlix-linux-x64.tar.gz](https://github.com/hpoenixf/fundlix/releases/download/v2.0.6/fundlix-linux-x64.tar.gz) · [SHA256SUMS](https://github.com/hpoenixf/fundlix/releases/download/v2.0.6/SHA256SUMS)\n\n- 构建提交 / Build commit `e9c7d7c4a8011aa9b09aa0d95b8c930c91415869`\n- SHA-256 `de54aee62bc7ae3bd62211d2fc78bd6267f5504a7329bad13dcdc60c0219b239`",
-  "candidateSha": "e9c7d7c4a8011aa9b09aa0d95b8c930c91415869",
+  "version": "2.0.7",
+  "notes": "## 所有者定时报告 / Scheduled Owner reports\n\n- [#721](https://github.com/hpoenixf/fundlix/pull/721) 验证早报和晚报由同一个定时 Worker 分别执行，用合成 TLS 中继和 PostgreSQL 校验回执与不重复投递。 / Verify two separate scheduled occurrences through one Worker, using a synthetic TLS relay and PostgreSQL to check delivery records and prevent replay.\n- SMTP 支持可选的 systemd 凭据来源，默认不发信。此版本不代表生产晚报已恢复。 / Add opt-in systemd SMTP input. Email stays disabled by default; this is not proof of production mail delivery.\n\n## 验证 / Verification\n\n[Verify](https://github.com/hpoenixf/fundlix/actions/runs/50937640335) · [Compose](https://github.com/hpoenixf/fundlix/actions/runs/50937640332) · [Quickstart](https://github.com/hpoenixf/fundlix/actions/runs/50937640382)\n\nStage CLI 发出 / 原答 / 合格 / 未知 · Sent / originals / qualified / unknown — 10 / 10 / 9 / 0 (one answer-quality miss; no runtime failure)\n\n## Linux x64\n\n[fundlix-linux-x64.tar.gz](https://github.com/hpoenixf/fundlix/releases/download/v2.0.7/fundlix-linux-x64.tar.gz) · [SHA256SUMS](https://github.com/hpoenixf/fundlix/releases/download/v2.0.7/SHA256SUMS)\n\n- 构建提交 / Build commit `e0a2956792dd7b7aaf907d38ef8b33e8bb606df6`\n- SHA-256 `0217c5b60d5f7866658e528c5acaea1e2cd877a0a727ba2baad21be4bb3ad1d7`",
+  "candidateSha": "e0a2956792dd7b7aaf907d38ef8b33e8bb606df6",
   "deploymentAsset": {
-    "artifactId": 17445062244,
-    "sha256": "de54aee62bc7ae3bd62211d2fc78bd6267f5504a7329bad13dcdc60c0219b239"
+    "artifactId": 17496417022,
+    "sha256": "0217c5b60d5f7866658e528c5acaea1e2cd877a0a727ba2baad21be4bb3ad1d7"
   }
 }
