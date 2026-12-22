@@ -39,6 +39,19 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+# Exercise LoadCredential on an ephemeral hosted runner as its existing
+# non-root user. Only the fixed synthetic value enters this network-free unit.
+if [[ "$mode" == qualify && "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]; then
+  test "$(id -u)" != 0
+  printf %s synthetic-smtp-fixture > "$fixture_dir/smtp-fixture"
+  sudo -n /usr/bin/systemd-run --wait --pipe --collect --quiet \
+    --uid="$(id -u)" --gid="$(id -g)" --same-dir \
+    --property=PrivateNetwork=yes --property=NoNewPrivileges=yes \
+    --property=ProtectSystem=strict --property=RestrictAddressFamilies=AF_UNIX \
+    --property="LoadCredential=fundlix-scheduled-smtp-password:$fixture_dir/smtp-fixture" \
+    "$(command -v node)" scripts/acceptance/scheduled-smtp-credential.mjs
+fi
+
 suffix=$(openssl rand -hex 6)
 role="runtime_$suffix"
 database="qualification_$suffix"
@@ -353,6 +366,7 @@ fi
 awk '
   /^# tests [0-9]+$/ { tests=$3 }
   /^# pass [0-9]+$/ { passed=$3 }
-  END { exit !(tests > 0 && passed == tests) }
+  /^ok [0-9]+ - Owner creates two future briefs and one scheduled Worker delivers each on its own timer$/ { briefs++ }
+  END { exit !(tests > 0 && passed == tests && briefs == 1) }
 ' "$fixture_dir/tests.tap"
 printf 'Verified commit %s\n' "$(git rev-parse HEAD)"

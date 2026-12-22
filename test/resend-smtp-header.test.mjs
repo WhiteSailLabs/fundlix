@@ -36,15 +36,15 @@ spec.loader.exec_module(worker)
 class Fixture:
     def __init__(self, *args, **kwargs): pass
     def ehlo(self): pass
-    def login(self, *args): pass
+    def login(self, user, password): assert user == "resend" and password == "synthetic-only"
     def mail(self, *args): return (250,b'fixture')
     def rcpt(self, *args): return (250,b'fixture')
     def data(self, body): self.__class__.message=body.decode("utf-8"); return (250,b'fixture')
     def close(self): pass
 worker.smtplib.SMTP_SSL = Fixture
 os.environ.update(SMTP_PROFILE=sys.argv[2],SMTP_HOST="smtp.resend.com",SMTP_PORT="465",SMTP_TLS="implicit",
-    SMTP_USER="resend",SMTP_PASSWORD="synthetic-only",SMTP_FROM="sender@example.invalid")
-sys.stdin = io.TextIOWrapper(io.BytesIO(json.dumps(dict(to="owner@example.invalid",subject="Fixture",text="Body",idempotencyKey=sys.argv[3])).encode()))
+    SMTP_USER="resend",SMTP_FROM="sender@example.invalid")
+sys.stdin = io.TextIOWrapper(io.BytesIO(json.dumps(["synthetic-only",dict(to="owner@example.invalid",subject="Fixture",text="Body",idempotencyKey=sys.argv[3])]).encode()))
 print(json.dumps(dict(status=worker.run(),message=Fixture.message)))
 `;
   const result = (profile) =>
