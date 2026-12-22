@@ -171,7 +171,7 @@ export const copy = {
     browser: [
       'Local workspace in a browser',
       'Use Docker Engine 28+ and Compose v2 with --wait support. This command builds locally from the source checkout and starts its own PostgreSQL; there is no hosted trial here.',
-      'Open 127.0.0.1:19876 on the same computer. Select a fee or tracking synthetic source, then ask a question. Use docker compose down to stop without deleting trial data.',
+      'Only after the Docker command finishes successfully, paste the address below into a browser on the computer running Docker. It won’t open that workspace from your phone. Select a fee or tracking synthetic source, then ask a question. Use docker compose down to stop without deleting trial data.',
       'Full workspace setup'
     ],
     terminal: [
@@ -412,7 +412,7 @@ export const copy = {
     browser: [
       '在浏览器里打开工作台',
       '使用 Docker Engine 28 以上和支持 --wait 的 Compose v2。命令在源码目录本机构建、启动独立 PostgreSQL；这里并没有提供托管试用。',
-      '在同一台电脑打开 127.0.0.1:19876，选择费用或跟踪表现的合成资料提问。用 docker compose down 停止试用并保留数据。',
+      '等 Docker 命令成功结束，再把下面的地址粘贴到运行 Docker 的那台电脑的浏览器。手机打不开另一台电脑上的工作台。选择费用或跟踪表现的合成资料提问。用 docker compose down 停止试用并保留数据。',
       '工作台完整步骤'
     ],
     terminal: [

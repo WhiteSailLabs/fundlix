@@ -534,11 +534,14 @@ function pageContent(lang, i) {
         .map(([id, label]) => link('#' + id, label))
         .join('') +
       '</nav>';
-    const localhost = link('http://127.0.0.1:19876', '127.0.0.1:19876');
+    const address = 'http://127.0.0.1:19876';
     const workspaceDetails =
-      '<p>' +
-      text(b[2]).replace('127.0.0.1:19876', localhost) +
-      '</p><p>' +
+      para(b[2]) +
+      '<label for="workspace-url">' + text(isZh ? '本机地址（可手动复制）' : 'Local address (you can copy it manually)') + '</label> ' +
+      '<input id="workspace-url" type="text" readonly size="22" spellcheck="false" value="' + esc(address) + '"> ' +
+      '<button type="button" id="copy-workspace-url" hidden data-copied="' + esc(isZh ? '已复制本机地址。' : 'Local address copied.') +
+      '" data-manual="' + esc(isZh ? '已选中地址，请手动复制。' : 'Address selected. Copy it manually.') + '">' +
+      text(isZh ? '复制地址' : 'Copy address') + '</button><span id="copy-status" role="status"></span><p>' +
       link(workspace, b[3] + ' →') +
       '</p>';
     const cliDetails =
@@ -847,6 +850,7 @@ function render(lang, i) {
     '<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">',
     metadata(lang, i),
     '<script type="module" src="' + p + 'analytics.js"></script>',
+    ...(i === 2 ? ['<script type="module" src="' + p + 'local-address.js"></script>'] : []),
     '<link rel="icon" type="image/png" href="' + p + 'assets/xiaoling.png">',
     '<link rel="stylesheet" href="' + p + 'docs.css">',
     '</head><body><a class="skip" href="#content">' + text(c.skip) + '</a>',
