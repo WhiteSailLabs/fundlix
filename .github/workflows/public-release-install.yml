@@ -1,0 +1,82 @@
+name: Public Linux release installation
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/public-release-install.yml
+      - scripts/ci/public-release-install.sh
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Exact published official release tag (vMAJOR.MINOR.PATCH)
+        required: true
+        type: string
+  # Publication uses the built-in token, which does not trigger release events.
+  workflow_run:
+    workflows: ['Publish approved GitHub Release']
+    types: [completed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: public-install-${{ github.event_name }}-${{ github.event.workflow_run.head_sha || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  install:
+    if: >-
+      github.repository == 'hpoenixf/fundlix' &&
+      (github.event_name != 'workflow_run' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.repository.id == 1434437757))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '26.15.1'
+          package-manager-cache: false
+      - name: Resolve an exact published tag
+        id: release
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          PUBLICATION_SHA: ${{ github.event.workflow_run.head_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=$INPUT_TAG
+          if [[ "$EVENT" == pull_request ]]; then
+            curl -qfsSL --proto '=https' --proto-redir '=https' --max-filesize 1048576 \
+              'https://api.github.com/repos/hpoenixf/fundlix/releases/latest' \
+              -o "$RUNNER_TEMP/stable-release.json"
+            jq -e '.draft == false and .prerelease == false' "$RUNNER_TEMP/stable-release.json" >/dev/null
+            tag=$(jq -er .tag_name "$RUNNER_TEMP/stable-release.json")
+          fi
+          if [[ "$EVENT" == workflow_run ]]; then
+            [[ "$PUBLICATION_SHA" =~ ^[a-f0-9]{40}$ ]]
+            curl -qfsSL --proto '=https' --proto-redir '=https' --max-filesize 65536 \
+              "https://raw.githubusercontent.com/hpoenixf/fundlix/$PUBLICATION_SHA/.github/release.json" \
+              -o "$RUNNER_TEMP/publication.json"
+            jq -e '.publish == true' "$RUNNER_TEMP/publication.json" >/dev/null
+            tag="v$(jq -er .version "$RUNNER_TEMP/publication.json")"
+          fi
+          [[ "$tag" =~ ^v(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$ ]]
+          printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
+      - name: Install anonymously and verify the official package and offline CLI
+        env:
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        run: bash scripts/ci/public-release-install.sh "$RELEASE_TAG" "$RUNNER_TEMP/public-install-receipt"
+      - name: Summarize verified public identity
+        run: cat "$RUNNER_TEMP/public-install-receipt/verification.json" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: public-linux-install-${{ steps.release.outputs.tag }}
+          path: ${{ runner.temp }}/public-install-receipt/*.json
+          if-no-files-found: error
+          retention-days: 7
