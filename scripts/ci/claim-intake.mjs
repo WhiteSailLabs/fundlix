@@ -3,14 +3,16 @@ import { pathToFileURL } from 'node:url'
 
 export const marker = 'claim: review'
 const githubLogin = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/
-const accepted = new Set(['good first issue', 'ai-friendly'])
+export const isClaim = body => ['claim', '/claim', '/assign'].includes(body)
+const otherStarter = (x, id) => !x.pull_request && (!Number.isSafeInteger(id) || x.number !== id) &&
+  (!Array.isArray(x.labels) || x.labels.some(l => l.name?.toLowerCase() === 'good first issue'))
 const excluded = new Set(['security', 'do not claim', 'blocked', 'wontfix', 'duplicate', 'invalid'])
 
 export function parseClaim(event) {
   if (event?.action !== 'created' || !event.issue || event.issue.pull_request) return null
   const { comment, sender } = event
   const author = comment?.user?.login
-  if (comment?.body !== '/claim' || comment?.user?.type !== 'User' ||
+  if (!isClaim(comment?.body) || comment?.user?.type !== 'User' ||
       sender?.type !== 'User' || sender.login !== author ||
       typeof author !== 'string' || !githubLogin.test(author) ||
       !Number.isSafeInteger(comment.id) || comment.id < 1 ||
@@ -21,45 +23,27 @@ export function parseClaim(event) {
 export function reviewReason(issue, assignedIssues, author) {
   if (issue.state !== 'open' || issue.pull_request || issue.locked) return 'not-open-issue'
   const labels = new Set(issue.labels.map(x => x.name.toLowerCase()))
-  if ([...labels].some(x => excluded.has(x)) || ![...labels].some(x => accepted.has(x))) return 'not-intake-eligible'
+  if ([...labels].some(x => excluded.has(x)) || !labels.has('good first issue')) return 'not-intake-eligible'
   if (issue.assignees.length > 0) return 'already-assigned'
-  if (assignedIssues.some(x => !x.pull_request && x.state === 'open' &&
+  if (assignedIssues.some(x => otherStarter(x, issue.number) && x.state === 'open' &&
       x.assignees.some(a => a.login.toLowerCase() === author.toLowerCase()))) return 'existing-assignment-review'
-  if (labels.has(marker)) return 'already-marked'
   return null
 }
 
-const autoLabel = 'claim:auto'
-const priorityLabel = 'first-time-priority'
-const buildHeader = '**Build / 实际功能**'
-const buildClaim = '> **Claiming / 认领**: Open to everyone from publication.'
 const sameLogin = (a, b) => typeof a === 'string' && a.toLowerCase() === b.toLowerCase()
 const replyTag = (claim) => `<!-- fundlix-claim-approved:${claim.comment} -->`
 const supportsAuto = issue => {
-  if (typeof issue.body !== 'string') return false
-  const lines = issue.body.trimStart().split(/\r?\n/)
   const names = new Set(issue.labels.map(l => l.name.toLowerCase()))
-  if (names.has('good first issue') && names.has(priorityLabel)) return 'first-time'
-  const claimLine = lines.slice(1).find(line => line.trim() !== '')
-  const maintainerFormat = lines[0] === buildHeader &&
-    (claimLine === buildClaim ||
-      claimLine === buildClaim + ' Comment before working and wait for a maintainer to confirm; one active claim per person.')
-  const publishedClaim = lines.slice(1, 10).findIndex(line => line.trim() === '### Claiming / 认领')
-  const currentFormat = lines[0] === '**Task type / 任务类型:** Build / 实际功能' &&
-    publishedClaim >= 0 && lines[publishedClaim + 2]?.startsWith('Open to everyone from the start. / 发布即面向所有贡献者。')
-  return (maintainerFormat || currentFormat) &&
-    !/first-time|新人优先|48\s*小时/i.test(lines.slice(0, 9).join('\n')) &&
-    names.has('good first issue') && names.has(autoLabel) && !names.has(priorityLabel) ? 'build' : null
+  return names.has('good first issue') ? (names.has('first-time-priority') ? 'first-time' : 'starter') : null
 }
 
 async function autoApprove({ api, issuePath, repo, claim, mode }) {
   const browse = path => api(path, { complete: true })
   const sole = comments => {
     if (!comments || comments.some(c => typeof c.body !== 'string')) return false
-    const requests = comments.filter(c => c.body === '/claim' && c.user?.type === 'User')
-    // Replies/requests with human coordination or prior grants require maintainers.
-    return requests.length === 1 && comments.length === 1 &&
-      requests[0].id === claim.comment && sameLogin(requests[0].user.login, claim.author)
+    // Historical commands are requests, not a continuing reservation. Do not displace an assignee.
+    return comments.every(c => c.user?.type === 'Bot' || isClaim(c.body)) &&
+      comments.some(c => c.id === claim.comment && c.user?.type === 'User' && isClaim(c.body) && sameLogin(c.user.login, claim.author))
   }
   const collision = (timeline, pulls) => {
     if (!timeline || !pulls) return true
@@ -90,7 +74,7 @@ async function autoApprove({ api, issuePath, repo, claim, mode }) {
   const eligible = (issue, comments, timeline, pulls, assigned, alreadyAssigned) => {
     if (supportsAuto(issue) !== mode || !sole(comments) || collision(timeline, pulls) || !assigned) return false
     const own = issue.assignees.length === 1 && sameLogin(issue.assignees[0].login, claim.author)
-    const others = assigned.filter(x => !x.pull_request && x.number !== claim.issue)
+    const others = assigned.filter(x => otherStarter(x, claim.issue))
     return others.length === 0 && (alreadyAssigned ? own : issue.assignees.length === 0) &&
       issue.state === 'open' && !issue.locked && !issue.pull_request &&
       !issue.labels.some(x => excluded.has(x.name.toLowerCase()))
@@ -126,6 +110,12 @@ export async function runIntake(event, { repo, api, note }) {
     const result = await autoApprove({ api, issuePath, repo, claim, mode })
     await note(`${line} ${result === 'approved' ? 'Assigned and replied.' : 'Automatic approval stopped; maintainer review required.'}`)
     if (result === 'approved' || result === 'assignment-needs-review') return result
+  }
+  // A previous review label is a notice, not a reservation. Re-evaluate the live
+  // claim first; if it is still held, do not write the same review label again.
+  if (issue.labels.some(l => l.name.toLowerCase() === marker)) {
+    await note(`${line} Awaiting maintainer review; the existing review label was left unchanged.`)
+    return 'already-marked'
   }
   const existing = await api(`/repos/${repo}/labels/${encodeURIComponent(marker)}`, { allowMissing: true })
   if (!existing) {

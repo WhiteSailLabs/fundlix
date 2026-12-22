@@ -122,7 +122,7 @@ function fixture(options = {}) {
 }
 
 test('a manual claim wait is one reply, not an assignment, and retries do not relabel it', async () => {
-  const f = fixture()
+  const f = fixture({ timeline: [{ event: 'connected' }] })
   assert.equal(await f.claim(), 'replied')
   assert.match(f.claimPosts()[0], /waiting for maintainer review.*wait for confirmation/u)
   assert.match(f.claimPosts()[0], /fundlix-lifecycle:v1:claim:99/u)
@@ -160,7 +160,7 @@ test('does not re-acknowledge a real human reply or trust a contributor-supplied
 test('offers distinct next steps for competing claims, existing assignees and other active claims', async () => {
   const c = claim().comment
   const variants = [
-    [fixture({ claimComments: [c, { ...c, id: 100, user: { type: 'User', login: 'other-reader' } }] }),
+    [fixture({ timeline:[{event:'connected'}], claimComments: [c, { ...c, id: 100, user: { type: 'User', login: 'other-reader' } }] }),
       /competing claims.*wait for a maintainer/u],
     [fixture({ issue: { assignees: [{ login: 'other-reader' }] } }), /choose another unassigned issue/u],
     [fixture({ assigned: [{ number: 19, state: 'open', assignees: [alice] }] }), /finish your current claim/u],

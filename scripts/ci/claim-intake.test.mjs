@@ -29,7 +29,7 @@ test('plain claim marks only an existing review label and identifies original co
     '/repos/hpoenixf/fundlix/issues/17/labels',
     { method: 'POST', body: { labels: [marker] } }
   ])
-  assert.match(f.notes[0], /#issuecomment-99.*not approval or assignment/)
+  assert.match(f.notes.at(-1), /#issuecomment-99.*not approval or assignment/)
 })
 
 test('malformed commands, PR comments, bots and untrusted author strings never call GitHub', async () => {
@@ -56,7 +56,6 @@ test('excluded labels, current assignment, another assignment and duplicates nev
     [{ labels: ['help wanted'] }, 'not-intake-eligible'],
     [{ assignees: [{ login: 'other-reader' }] }, 'already-assigned'],
     [{ assigned: [{ state: 'open', assignees: [{ login: 'NEW-READER' }] }] }, 'existing-assignment-review'],
-    [{ labels: ['ai-friendly', marker] }, 'already-marked'],
   ]) {
     const f = fixture(options)
     assert.equal(await runIntake(clean(), f), reason)
@@ -65,10 +64,9 @@ test('excluded labels, current assignment, another assignment and duplicates nev
   }
 })
 
-test('recognized ai-friendly request with no review label records only a summary', async () => {
+test('ai-friendly without the newcomer label is not actionable', async () => {
   const f = fixture({ labels: ['ai-friendly'], markerExists: false })
-  assert.equal(await runIntake(clean(), f), 'summary-only')
-  assert.match(f.notes[0], /no label was created/)
+  assert.equal(await runIntake(clean(), f), 'not-intake-eligible')
   assert.equal(f.calls.some(([,req]) => req?.method === 'POST'), false)
 })
 
@@ -82,6 +80,9 @@ function autoFixture(intake = {}) {
     body: intake.body ?? '**Build / 实际功能**\n\n> **Claiming / 认领**: Open to everyone from publication. Comment before working and wait for a maintainer to confirm; one active claim per person.',
   }
   const e = clean()
+  if (intake.command) e.comment.body = intake.command
+  if (intake.plain) issue.labels = [{name: 'good first issue'}]
+  if (intake.marked) issue.labels.push({name: marker})
   return { calls, notes, repo, note: msg => notes.push(msg), api: async (path, req) => {
     calls.push([path, req])
     if (req?.method === 'POST' && path.endsWith('/assignees')) {
@@ -117,7 +118,7 @@ test('opt-in Build can assign exactly one reader and verify readback before one 
 
 test('opt-in never replies on protected, competing, linked/draft PR or incomplete facts', async () => {
   for (const condition of [
-    { comments: [clean().comment, { id: 100, body: '/claim', user: { type: 'User', login: 'other-reader' } }] },
+    { comments: [clean().comment, { id: 100, body: 'I already started', user: { type: 'User', login: 'other-reader' } }] },
     { timeline: [{ event: 'cross-referenced' }] },
     { timeline: null },
     { pulls: [{ title: 'Draft: fixes #17', draft: true, user: { login: 'another' } }] },
@@ -161,10 +162,33 @@ test('priority intake never assigns or approves returning or uncertain applicant
     { searchError: true },
     { search: null },
     { pulls: [{ title: 'Draft fixes #17', user: { login: 'another' }, draft: true }] },
-    { comments: [clean().comment, { body: '/claim', id: 100, user: { type: 'User', login: 'another' } }] },
+    { comments: [clean().comment, { body: 'I already started', id: 100, user: { type: 'User', login: 'another' } }] },
   ]) {
     const f = autoFixture({ priority: true, ...options })
     assert.equal(await runIntake(clean(), f), 'summary-only')
     assert.equal(f.calls.some(([, r]) => r?.method === 'POST'), false)
   }
+})
+
+test('plain starter needs no template; old commands do not reserve an issue', async () => {
+  for (const command of ['claim','/claim','/assign']) {
+    const e = clean(); e.comment.body = command
+    const other = {...e.comment, id: 88, user: {login:'former-reader', type:'User'}}
+    const f = autoFixture({ plain:true, command, comments: [other, e.comment] })
+    assert.equal(await runIntake(e, f), 'approved')
+    assert.equal(await runIntake({...e, comment:other, sender:other.user}, f), 'already-assigned')
+    assert.equal(f.calls.filter(([,r])=>r?.method==='POST').length, 2)
+  }
+})
+
+test('a previous review label does not reserve an otherwise eligible unassigned starter', async () => {
+  const event = clean()
+  event.comment.body = 'claim'
+  const prior = {...event.comment, id: 88, user: {login: 'former-reader', type: 'User'}}
+  const eligible = autoFixture({plain: true, marked: true, command: 'claim', comments: [prior, event.comment]})
+  assert.equal(await runIntake(event, eligible), 'approved')
+  assert.equal(eligible.calls.filter(([, r]) => r?.method === 'POST').length, 2)
+  const held = autoFixture({plain: true, marked: true, command: 'claim', comments: [event.comment], timeline: [{event: 'connected'}]})
+  assert.equal(await runIntake(event, held), 'already-marked')
+  assert.equal(held.calls.filter(([, r]) => r?.method === 'POST').length, 0)
 })

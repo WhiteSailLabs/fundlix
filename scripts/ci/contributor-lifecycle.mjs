@@ -1,6 +1,6 @@
 import { appendFile, readFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
-import { parseClaim, runIntake } from './claim-intake.mjs'
+import { isClaim, parseClaim, runIntake } from './claim-intake.mjs'
 
 const repo = 'hpoenixf/fundlix'
 const repoId = 1434437757
@@ -71,7 +71,7 @@ function claimWithFreshFacts(result, claim, issue, comments) {
     return 'Thanks for the claim! Please finish your current claim, or ask a maintainer to release it, before starting another.'
   if (result === 'assignment-needs-review' || assigned.some(a => sameLogin(a.login, claim.author)))
     return 'Thanks for the claim! The assignment still needs a maintainer check. Please wait for confirmation before starting.'
-  if (comments.some(c => c.id !== claim.comment && c.body === '/claim' &&
+  if (comments.some(c => c.id !== claim.comment && isClaim(c.body) &&
       external(c) && !sameLogin(c.user.login, claim.author)))
     return 'Thanks for offering to help! There are competing claims on this issue. Please wait for a maintainer to confirm who should start, so no work is duplicated.'
   return 'Thanks for the claim! It’s waiting for maintainer review. Please wait for confirmation before starting.'
@@ -89,7 +89,7 @@ async function replyToClaim(event, { api, note = () => {} }) {
   if (!isPublicIssue(issue, claim.issue) || issue.state !== 'open') return 'ignored'
   if (!Array.isArray(comments)) return 'unknown-comments'
   const original = comments.find(c => c.id === claim.comment)
-  if (!original || original.body !== '/claim' || !external(original) ||
+  if (!original || !isClaim(original.body) || !external(original) ||
       !sameLogin(original.user.login, claim.author)) return 'ignored'
   const humanAnswered = list => commentedAfter(list, original.created_at)
   if (ownsMark(comments, mark) || ownsMark(comments, existingApproval) || humanAnswered(comments))
