@@ -12,7 +12,7 @@ const build = fileURLToPath(new URL('build.mjs', import.meta.url));
 execFileSync(process.execPath, [build, '--check'], { stdio: 'inherit' });
 const base = 'https://hpoenixf.com/fundlix/';
 const zh = 'zh-CN/';
-const files = ['analytics.js', 'assets/fundlix-logo.svg', 'assets/xiaoling.png', 'docs.css', 'sitemap.xml', 'overview.txt', zh + 'overview.txt'];
+const files = ['analytics.js', 'local-address.js', 'assets/fundlix-logo.svg', 'assets/xiaoling.png', 'docs.css', 'sitemap.xml', 'overview.txt', zh + 'overview.txt'];
 const pages = slugs.flatMap((slug) => [slug, zh + slug]);
 const expectedFiles = [...files, ...pages.map((p) => p + 'index.html')].sort();
 function actualFiles(path = '') {
@@ -45,8 +45,21 @@ for (const [page, html] of docs) {
       'Star placement: ' + label);
   }
   const scripts = [...html.matchAll(/<script type="module" src="([^"]+)"><\/script>/g)];
-  assert.equal(scripts.length, 1, label);
-  assert.equal(new URL(scripts[0][1], label).href, base + 'analytics.js', label);
+  assert.deepEqual(scripts.map(([, src]) => new URL(src, label).href),
+    [base + 'analytics.js', ...(route === 'try/' ? [base + 'local-address.js'] : [])], label);
+  for (const [, target] of html.matchAll(/(?:href|src|action|data)="([^"]+)"/g)) {
+    assert.doesNotMatch(new URL(target, label).hostname, /^(?:localhost|127\.|\[::1\])/i, label + ' must not navigate or send requests to a visitor’s local machine');
+  }
+  if (route === 'try/') {
+    const firstCase = html.indexOf('id="' + trialRoute + '"');
+    const command = html.indexOf('docker compose up --build --wait');
+    const address = html.indexOf('id="workspace-url" type="text" readonly');
+    assert.ok(firstCase > 0 && command > firstCase && address > command, label + ' local setup follows the no-install demo');
+    assert.match(html, /id="workspace-url"[^>]*value="http:\/\/127\.0\.0\.1:19876"/);
+    assert.match(html, /<label for="workspace-url">/);
+    assert.match(html, /<button type="button" id="copy-workspace-url" hidden/);
+    assert.match(html, /id="copy-status" role="status"/);
+  }
   assert.ok(!html.includes('googletagmanager.com'), 'No direct tracker on ' + label);
   assert.ok(html.includes('<html lang="' + locale + '"'), label);
   assert.equal((html.match(/<h1>/g) ?? []).length, 1, label);

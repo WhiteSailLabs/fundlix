@@ -37,7 +37,7 @@ Change localized copy in content.mjs, interactive sections in showcase.mjs and s
 
 Fundlix owns the source. The existing canonical host checks out a reviewed Fundlix commit and verifies the explicit public file allowlist and SHA-256 values before copying to /fundlix/. The authoring files never ship in the public directory. Do not publish a competing site or change DNS to ship docs. Product docs publication does not deploy the application.
 
-This tree has 22 public files. Keep both languages in the host allowlist and verify them on the canonical domain after deployment. Update the host pin only after the Fundlix source is reviewed and merged. The Suite demo runs locally from the published package.
+The public file list in check.mjs includes local-address.js, the small copy helper loaded only on Try. If scripts or clipboard access are unavailable, readers can still copy the read-only address. Never link to or probe a visitor’s loopback address. Keep both languages in the host allowlist and verify them on the canonical domain after deployment. Update the host pin only after the Fundlix source is reviewed and merged. The Suite demo runs locally from the published package.
 
 ## Interactive sections
 
