@@ -2882,7 +2882,7 @@ async function assemble(
         });
       }
       if (connectivity.wind) {
-        const { openOwnerWind: windFactory } = await import('../gui-host/owner-wind.mts');
+        const { openOwnerWind: windFactory } = await import('../adapters/wind/owner-host.mts');
         const openOwnerWind = windFactory as (input: {
           settings?: unknown;
           projectDir: string;
