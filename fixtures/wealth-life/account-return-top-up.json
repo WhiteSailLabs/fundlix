@@ -1,0 +1,24 @@
+{
+  "currency": "CNY",
+  "opening": {
+    "date": "2025-01-01",
+    "valueCents": 10000
+  },
+  "closing": {
+    "date": "2026-01-01",
+    "valueCents": 18900
+  },
+  "cashflows": [
+    {
+      "date": "2025-07-01",
+      "direction": "deposit",
+      "cents": 10000
+    }
+  ],
+  "marks": [
+    {
+      "date": "2025-07-01",
+      "valueCents": 11000
+    }
+  ]
+}
