@@ -302,8 +302,15 @@ for (const [home, trial, readme] of [
   const homeCards = homeHtml.match(/id="investing-questions">([\s\S]*?)<\/section>/)?.[1];
   assert.ok(homeCards);
   assert.equal((homeCards.match(/<article class="scene"/g) ?? []).length, 4);
-  assert.ok(homeCards.includes(trial + '#proof'), home + ' retains the IVV proof entry');
-  assert.ok(!homeCards.includes('#' + feeRoute));
+  assert.doesNotMatch(homeHtml, /\bIVV\b|href="[^"]*#proof"/i, home + ' home does not direct newcomers to the archived fee example');
+  assert.ok(homeCards.includes(trial + '#' + feeRoute), home + ' links to the localized CSI 300 fee disclosure');
+  const archiveAt = trialHtml.indexOf('id="advanced-evidence"');
+  assert.ok(archiveAt > trialHtml.indexOf('id="limits"'), trial + ' advanced reference comes after the beginner experience');
+  const beginner = trialHtml.slice(0, archiveAt);
+  const jump = beginner.match(/<nav class="jump"[^>]*>([\s\S]*?)<\/nav>/)?.[1];
+  assert.ok(jump?.startsWith('<a href="#' + trialRoute + '"') && jump.includes('href="#' + feeRoute + '"'), trial + ' leads with the fund comparison and local fees');
+  assert.doesNotMatch(beginner, /\bIVV\b|href="#proof"/i, trial + ' no US ticker as a beginner entry');
+  assert.ok(trialHtml.slice(archiveAt).includes('id="' + ivvRoute + '"'), trial + ' historical filing remains addressable in the advanced reference');
   const trialSections = localizedCases.map(([id]) => {
     const html = trialHtml.match(new RegExp('<section class="section" id="' + id + '">([^]*?)</section>'))?.[1];
     assert.ok(html, trial + ' trial section ' + id);

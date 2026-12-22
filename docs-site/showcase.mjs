@@ -1,6 +1,6 @@
 // The report uses the same four observations as the full browser exercise.
 // Its two views differ only in the metric plotted on the vertical axis.
-import { cases, examples, samplePathMetrics, trialRoute } from './trial-cases.mjs';
+import { cases, examples, samplePathMetrics, feeRoute, trialRoute } from './trial-cases.mjs';
 import { savingsComparison } from './retirement.mjs';
 
 // Keep complete Chinese clauses together on narrow screens.
@@ -125,7 +125,7 @@ export function scenarios(lang, trial) {
     <fieldset class="topics"><legend class="sr">${title}</legend>${labels.join('')}${panels.join('')}</fieldset>
     <div class="extras" id="verify">${t('更多示例','More examples')}
       <a href="${trial}#${cases[lang][0][0]}">${t('基金为何跑输基准？','Why lag the benchmark?')}</a>
-      <a href="${trial}#proof">${t('查 IVV 费率原表','Check the original IVV fee table')} →</a>
+      <a href="${trial}#${feeRoute}">${t('沪深300基金的管理费，在哪查？','Where can I check a CSI 300 fund’s fees?')} →</a>
     </div></section>`;
 }
 
