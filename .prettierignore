@@ -1,4 +1,4 @@
-src/markdown/vendor/**
+src/gui/vendor/**
 
 # Historical v0.1 live validation checks immutable Git blob bytes.
 test/fixtures/pinned-v01/**

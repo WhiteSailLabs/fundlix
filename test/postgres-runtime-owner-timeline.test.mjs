@@ -1830,24 +1830,6 @@ test(
       f.request(url, { method: 'POST', subject, body, headers: { [scopeHeader]: usageScope } });
     assert.equal((await post(null)).status, 401);
     assert.equal((await post(b)).status, 412);
-    const panelPath = '/api/owner/portfolio/panel';
-    assert.equal((await post(null, { action: 'view' }, panelPath)).status, 401);
-    assert.equal((await post(b, { action: 'view' }, panelPath)).status, 412);
-    for (const url of [path, panelPath]) {
-      assert.equal(
-        (await f.request(url, { subject: a, headers: { [scopeHeader]: usageScope } })).status,
-        405
-      );
-      assert.equal((await post(a, {}, url + '?extra=1')).status, 405);
-    }
-    const badQuery = await post(a, { question, persist: true });
-    assert.equal(badQuery.status, 400);
-    assert.deepEqual(badQuery.body, { error: 'INVALID_PORTFOLIO_QUERY' });
-    const badPanel = await post(a, { action: 'unknown' }, panelPath);
-    assert.equal(badPanel.status, 400);
-    assert.deepEqual(badPanel.body, { error: 'INVALID_PORTFOLIO_REQUEST' });
-    assert.match(badPanel.headers['cache-control'], /private, no-store/);
-    assert.equal(f.modelCalls(), 0);
     assert.equal((await post(a)).body.status, 'denied');
     const { funds, publication } = await import('../fixtures/portfolio-desk/demo.mjs');
     const { digest, inspectPortfolioInput } = await import('../src/portfolio-ledger/model.mts');

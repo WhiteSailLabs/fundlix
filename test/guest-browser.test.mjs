@@ -3,7 +3,6 @@ import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import test from 'node:test';
-import { readBrowserAsset } from '../src/gui-host/browser-assets.mts';
 
 test(
   'generated guest UI revalidates restored history, omits cookies and clears a revoked tab',
@@ -17,11 +16,10 @@ test(
     const errors = [];
     const assets = new Map([
       ['/', 'guest-ui/guest.html'],
-      ['/guest.mjs', 'guest.mjs'],
+      ['/guest.mjs', 'guest-ui/guest.mjs'],
       ['/guest.css', 'guest-ui/guest.css'],
-      ['/markdown.mjs', 'markdown.mjs'],
-      ['/markdown-citations.mjs', 'markdown-citations.mjs'],
-      ['/vendor/marked-16.4.2.mjs', 'vendor/marked-16.4.2.mjs']
+      ['/markdown.mjs', 'gui/markdown.mjs'],
+      ['/vendor/marked-16.4.2.mjs', 'gui/vendor/marked-16.4.2.mjs']
     ]);
     const server = createServer(async (req, res) => {
       const file = assets.get(req.url);
@@ -35,11 +33,7 @@ test(
           'content-type': mime + '; charset=utf-8',
           'cache-control': 'no-store'
         });
-        return res.end(
-          file.endsWith('.mjs')
-            ? await readBrowserAsset(file)
-            : await readFile(new URL('../src/' + file, import.meta.url))
-        );
+        return res.end(await readFile(new URL('../src/' + file, import.meta.url)));
       }
       if (req.method !== 'POST') return res.writeHead(404).end();
       calls.push({

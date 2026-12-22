@@ -152,7 +152,6 @@ test('auth is a mandatory backend boundary; only intended public paths are expos
     '/gui.mjs',
     '/gui.css',
     '/markdown.mjs',
-    '/markdown-citations.mjs',
     '/vendor/marked-16.4.2.mjs',
     '/financial-chart-view.mjs',
     '/api/conversations/c/m/m/report.md'
@@ -231,7 +230,6 @@ test('two accounts have distinct durable Projects and old cookies cannot replay 
     b = await signIn(app, creds[1]);
   for (const path of [
     '/markdown.mjs',
-    '/markdown-citations.mjs',
     '/vendor/marked-16.4.2.mjs',
     '/financial-chart-view.mjs',
     '/owner-memory.mjs',

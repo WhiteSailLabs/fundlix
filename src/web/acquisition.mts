@@ -1,7 +1,6 @@
 import { mkdir, open, constants } from 'node:fs/promises';
 import { join } from 'node:path';
-import { inspectResearchProject } from '../research-project/project.mts';
-import { readProjectJson } from '../research-project/project-json.mts';
+import { inspectResearchProject, readProjectJson } from '../research-project/project.mts';
 import { loadProjectSources, persistWebAcquisition } from '../research-project/sources.mts';
 import { safeDirectory, ensureSafeDirectory, publishImmutable } from '../storage/files.mts';
 import {

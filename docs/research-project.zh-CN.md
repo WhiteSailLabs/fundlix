@@ -209,16 +209,6 @@ Response 是不可信任务数据，不产生权限；不能代替提供方批�
 
 不用的可选字段可省略。真实 `authorization` 的 `providerApproved`、`dataApproved`、`costApproved` 必须来自实际调用者明确决定，三者均为 `true`。测试通过原 API 注入 fixture gateway 不构成真实模型结果。CLI 输出任务/资料身份、状态及根用量；报告检查返回原持久报告与 Publication 身份，不打印提供方原始日志。
 
-### 不启动任务，核对已存的知识证据
-
-| 要做什么 | 入口 | 实际效果 |
-| --- | --- | --- |
-| 读当前资料原页 | `knowledge/current.mts` 的 `readCurrentKnowledgePage` | 核对当前修订号；传入页面摘要时也核对摘要，不提交任务。 |
-| 查已保存的采集回执 | `knowledge/acquisition.mts` 的 `inspectKnowledgeAcquisition` | 只读已有记录。未完成的尝试可能仍是「未知」，查询不会重跑。 |
-| 把准备好的资料提交为任务 | `knowledge/prepared-task.mts` | 明确进入 Project 任务编排，不是只读查询。 |
-
-前两个模块从 `research-project/project-json.mts` 直接引用有大小限制的 JSON 读取函数，不加载任务编排。这只限定模块依赖，不代表模块中的每个函数都只读：例如，主动采集向量仍可能调用后端。执行 `node --test test/knowledge-read-boundary.test.mjs` 可在禁止加载编排模块的条件下复核冷读取。
-
 ## Run 控制归属
 
 [Run 控制与终结归属](run-control.zh-CN.md)说明局部拒绝、已提交通知、取消和未知效果的边界。

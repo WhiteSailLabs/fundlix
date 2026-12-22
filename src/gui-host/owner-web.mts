@@ -12,7 +12,7 @@ import { acquireProjectWebSources, inspectWebAcquisition } from '../web/acquisit
 import { extractWebPdfLinks } from '../web/extraction.mts';
 import { LINKED_PDF_NATIVE_TABLES, openLinkedWebPdfOwner } from '../pdf/linked.mts';
 import { loadProjectSources } from '../research-project/sources.mts';
-import { readProjectJson } from '../research-project/project-json.mts';
+import { readProjectJson } from '../research-project/project.mts';
 import { normalizeWebUrl, ownerDocumentUrl, validateOwnerWebPageInput } from '../web/policy.mts';
 import { callYuanbaoSearchMcp } from '../web/yuanbao-search-mcp.mts';
 import { ensureSafeDirectory, publishImmutable } from '../storage/files.mts';

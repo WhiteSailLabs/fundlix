@@ -4,7 +4,7 @@ import { dirname, isAbsolute, join } from 'node:path';
 import { createKnowledgeIndex, queryKnowledge } from './index.mts';
 import { PROJECT_SOURCE_LIMITS } from '../research-project/sources.mts';
 import { openResearchMaterials } from '../research-project/materials.mts';
-import { readProjectJson } from '../research-project/project-json.mts';
+import { readProjectJson } from '../research-project/project.mts';
 import { normalizeDocumentCatalog, sha256 } from '../artifacts/source.mts';
 import { createProjectLocalEmbedding } from '../embedding/local-knowledge-runtime.mts';
 import { encodeTypedInputs } from '../embedding/embedding-protocol.mts';

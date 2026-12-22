@@ -13,7 +13,6 @@ import { privateHoldingIntent } from '../gui/portfolio-intent.mts';
 import { workspaceQuery } from '../portfolio-ledger/workspace-query.mts';
 import { bindOwnerMemoryRecall, type OwnerMemoryRecallHost } from '../owner-memory/recall.mts';
 import { readOwnerRequestUsage } from './owner-request-usage.mts';
-import { ownerPortfolioRoute, handleOwnerPortfolioRequest } from './owner-portfolio-request.mts';
 import { readBrowserAsset } from './browser-assets.mts';
 import {
   ownerTimelineScope,
@@ -405,7 +404,6 @@ const assets = new Map([
   ['/home-recommendations.mjs', ['home-recommendations.mjs', 'text/javascript']],
   ['/owner-memory.mjs', ['owner-memory.mjs', 'text/javascript']],
   ['/markdown.mjs', ['markdown.mjs', 'text/javascript']],
-  ['/markdown-citations.mjs', ['markdown-citations.mjs', 'text/javascript']],
   ['/planning-panel.mjs', ['planning-panel.mjs', 'text/javascript']],
   ['/portfolio-intent.mjs', ['portfolio-intent.mjs', 'text/javascript']],
   ['/public-pdf-navigation.mjs', ['public-pdf-navigation.mjs', 'text/javascript']],
@@ -2287,20 +2285,28 @@ async function openWorkspace(
           );
         }
       }
-      const portfolioRoute = ownerPortfolioRoute(pathname);
-      if (portfolioRoute) {
+      if (pathname === '/api/owner/portfolio/query' || pathname === '/api/owner/portfolio/panel') {
         if (!authenticatedMount || !timelineScope) reject(404, 'NOT_FOUND');
         if (req.method !== 'POST' || target !== pathname) reject(405, 'METHOD_NOT_ALLOWED');
         if (requestedTimelineScope !== timelineScope)
           reject(412, 'OWNER_TIMELINE_WORKSPACE_CHANGED');
         const body = await inputFor(req);
-        await handleOwnerPortfolioRequest(portfolioRoute, body, {
-          query: (question) => workspaceQuery(projectDir, demo.projectId, question),
-          panel: (input) => workspacePanel(projectDir, demo.projectId, input),
-          reply: (status, value) => send(status, value, undefined, timelineHeaders),
-          reject
-        });
-        return;
+        if (pathname === '/api/owner/portfolio/panel') {
+          try {
+            return send(
+              200,
+              await workspacePanel(projectDir, demo.projectId, body),
+              undefined,
+              timelineHeaders
+            );
+          } catch {
+            return send(400, { error: 'INVALID_PORTFOLIO_REQUEST' }, undefined, timelineHeaders);
+          }
+        }
+        if (!body || Object.keys(body).join() !== 'question' || typeof body.question !== 'string')
+          reject(400, 'INVALID_PORTFOLIO_QUERY');
+        const result = await workspaceQuery(projectDir, demo.projectId, body.question);
+        return send(200, result, undefined, timelineHeaders);
       }
       const feedbackMatch = feedbackPath.exec(target);
       if (feedbackMatch) {

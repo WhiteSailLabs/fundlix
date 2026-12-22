@@ -1,7 +1,7 @@
 import { mkdir, open, constants } from 'node:fs/promises';
 import { join } from 'node:path';
 import { safeDirectory, ensureSafeDirectory, publishImmutable } from '../storage/files.mts';
-import { readProjectJson } from '../research-project/project-json.mts';
+import { readProjectJson } from '../research-project/project.mts';
 import { loadProjectSources } from '../research-project/sources.mts';
 import { sha256 } from '../artifacts/source.mts';
 import { encodeTypedInputs } from '../embedding/embedding-protocol.mts';

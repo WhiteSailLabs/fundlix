@@ -31,15 +31,13 @@ Starting with the next release, include a versioned change list and link to it f
 7. A GitHub Release is not authorization to deploy. Follow the [production server rollout](#production-server-rollout-after-a-stable-release) when the owner requests that stable version. One deployment request covers the automatic preflight and handoff.
 8. Update README, article mappings and deployment claims only to proved scope. Norm/metadata correction is not a product release. Historical tags and measurements remain unchanged.
 
-### Ten questions for each subsequent release
+### Risk-based frozen release evaluation
 
-Freeze exactly **ten distinct questions** before running the next and later release cohorts:
+Choose 10, 20 or 30 distinct questions before dispatch, based on the version's actual change scope. The normal default is 20. The modern frozen plan contains the count, fixed / seeded / change groups, minimum qualification count and 90% threshold. The original 10-question 3/3/4 plan remains valid only for its historical batches. See [release preflight plan](release-preflight-plan.md) for the authoritative protocol.
 
-- **3 fixed basics**: repeat the same core questions across versions.
-- **3 seeded draws from the question bank**: freeze the eligible pool/version, sampling method and seed; save the selected IDs so someone can reproduce the draw. Exclude questions already used in the batch. Do not change the seed or selection after seeing results.
-- **4 questions on this release's changes**: link each one to the specific changed behavior (for example a PR, issue or contract) and state what its original answer should demonstrate.
+Keep selected IDs and seeds immutable. Link change questions to actual shipped changes. A missing original, unknown dispatch, unscored result, red line or runtime/flow fault is not an ordinary quality miss. Do not reinterpret, refill or rerun a previous batch to improve its result.
 
-By default, the Eval rubric tolerates at most one optional terminal Chinese full stop (`。`) on a graded line. Do not silently add other tolerances. Keep the original verdicts for already run batches, including the current one; neither this rubric default nor the 3/3/4 split applies retroactively.
+By default, the Eval rubric tolerates at most one optional terminal Chinese full stop (`。`) on a graded line. Do not silently add other tolerances or retroactively change historical verdicts.
 
 ## Opt-in GitHub Releases
 

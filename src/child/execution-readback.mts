@@ -4,7 +4,7 @@ import type { ScopeInput, SelectedScope } from './execution-profile.mts';
 import type { State, Call, ToolResult, ChildFact } from '../session/contracts.mts';
 import type { Bindings } from '../session/definition.mts';
 import type { HostSnapshot } from '../tools/host-contract.mts';
-import { validateRuntimeCheckpoint } from '../runtime/checkpoint.mts';
+import { validateRuntimeCheckpoint } from '../composition/runtime.mts';
 import { childMethodQuestion } from './runner.mts';
 import { createToolHost } from '../tools/host.mts';
 import { readChildSources } from '../artifacts/child-results.mts';

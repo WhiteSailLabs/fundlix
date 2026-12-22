@@ -1,4 +1,4 @@
-import { lexer } from '../markdown/vendor/marked-16.4.2.mjs';
+import { lexer } from '../gui/vendor/marked-16.4.2.mjs';
 
 // Only syntax emitted by the pinned GFM lexer is rendered. Raw HTML and
 // unsupported tokens still take the escaped, non-executable fallback.

@@ -217,16 +217,6 @@ After `npm run build`, import from `./dist/src/research-project/project.mts` and
 
 Optional API fields are omitted when unused. Live `authorization` requires `providerApproved`, `dataApproved` and `costApproved` all set to `true` by the actual caller's explicit decision. Tests may inject fixture gateways through the original API; this is not a live-model result. The CLI reports task/source identities, status and root usage, while report inspection returns the persisted report and publication identities. It does not print provider raw logs.
 
-### Inspect knowledge without starting a task
-
-| Need | Entry | Effect |
-| --- | --- | --- |
-| Read an existing page | `readCurrentKnowledgePage` in `knowledge/current.mts` | Checks the current revision and, if supplied, the page digest. It does not submit a task. |
-| Inspect a saved acquisition | `inspectKnowledgeAcquisition` in `knowledge/acquisition.mts` | Reads existing records. An incomplete attempt can remain unknown; inspection does not replay it. |
-| Submit prepared knowledge as a task | `knowledge/prepared-task.mts` | Intentionally calls Project orchestration. This is not a read operation. |
-
-The first two modules use the bounded JSON reader from `research-project/project-json.mts`, not the task workflow. This is an **import boundary**, not a claim that every function in those modules is read-only: for example, explicitly acquiring vectors can still invoke a backend. To check cold reads with the workflow unavailable, run `node --test test/knowledge-read-boundary.test.mjs`.
-
 ## Run control ownership
 
 See [Run control and termination ownership](run-control.md) for local refusal, committed notification, cancellation and unknown-effect boundaries.

@@ -505,12 +505,7 @@ test('guest browser assets have a separate tab-local store and no owner UI or da
   assert.match(asset.body, /sessionStorage\.removeItem/);
   assert.match(asset.body, /credentials:\s*'omit'/);
   assert.doesNotMatch(asset.body, /localStorage|indexedDB/);
-  for (const path of [
-    '/guest.css',
-    '/markdown.mjs',
-    '/markdown-citations.mjs',
-    '/vendor/marked-16.4.2.mjs'
-  ])
+  for (const path of ['/guest.css', '/markdown.mjs', '/vendor/marked-16.4.2.mjs'])
     assert.equal((await call(site, path)).status, 200);
   assert.equal((await call(site, '/gui.mjs')).status, 404);
   assert.equal((await call(site, '/api/workspace')).status, 404);

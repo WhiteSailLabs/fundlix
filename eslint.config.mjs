@@ -12,7 +12,7 @@ const controlFlowRules = {
 
 // TypeScript checks undefined names and unused declarations in .mts implementations.
 export default [
-  { ignores: ['src/markdown/vendor/**'] },
+  { ignores: ['src/gui/vendor/**'] },
   {
     files: ['src/**/*.{mjs,cjs,js}', 'test/**/*.{mjs,cjs,js}'],
     rules: commonRules

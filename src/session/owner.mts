@@ -142,7 +142,7 @@ import {
   bindProtectedSource,
   validateProtectedSourceBinding
 } from '../artifacts/source.mts';
-import { validateRuntimeCheckpoint } from '../runtime/checkpoint.mts';
+import { validateRuntimeCheckpoint } from '../composition/runtime.mts';
 import { planCheckpointTransition, validateGroupRefusal } from './checkpoint-transition.mts';
 import { validateCheckpointPayload } from './checkpoint-payload.mts';
 import { createCancelledCheckpointEncoder } from './checkpoint-profile.mts';
