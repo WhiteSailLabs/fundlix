@@ -472,9 +472,30 @@ test('conversation search reports matches, preserves current reading and clears 
   assert.equal(list.children.length, 2);
   assert.equal(get('history-search').focused, true);
   assert.equal(get('history-search-clear').hidden, true);
+  run('setHistoryOpen(true)');
   get('history-search').value = '现金';
-  get('history-search').listeners.keydown({ key: 'Escape', preventDefault() {} });
+  const escape = {
+    key: 'Escape',
+    defaultPrevented: false,
+    preventDefault() {
+      this.defaultPrevented = true;
+    }
+  };
+  get('history-search').listeners.keydown(escape);
+  get('history').listeners.keydown(escape); // The same event bubbles to the history panel.
   assert.equal(get('history-search').value, '');
+  assert.equal(get('history').hidden, false);
+  assert.equal(get('history-search').focused, true);
+  const secondEscape = {
+    key: 'Escape',
+    defaultPrevented: false,
+    preventDefault() {
+      this.defaultPrevented = true;
+    }
+  };
+  get('history-search').listeners.keydown(secondEscape);
+  get('history').listeners.keydown(secondEscape);
+  assert.equal(get('history').hidden, true);
   assert.equal(calls.length, 0);
 });
 

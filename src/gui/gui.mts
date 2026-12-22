@@ -3559,7 +3559,8 @@ byId('history-toggle').addEventListener('click', () =>
 );
 for (const id of ['history-toggle', 'history'])
   byId(id).addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape' || !panelExpanded('history-toggle')) return;
+    if (event.defaultPrevented || event.key !== 'Escape' || !panelExpanded('history-toggle'))
+      return;
     event.preventDefault();
     preserveReadingAnchor(() => setHistoryOpen(false));
     byId('history-toggle').focus();
