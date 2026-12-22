@@ -73,8 +73,13 @@ version selected by this consumer. Do not change only a displayed source
 revision or use an unpinned installation to validate a pinned consumer.
 
 The bridge fixture needs no SDK. The explicit official-fixture adapter reports
-`OFFICIAL_SDK_UNAVAILABLE` when the optional package cannot be loaded; the
-legacy Owner SOFR path reports `OWNER_DATA_SDK_UNAVAILABLE`. Other
+`OFFICIAL_SDK_UNAVAILABLE` when the optional package cannot be loaded, or
+`OFFICIAL_SDK_INCOMPATIBLE` when it loads without the required `readFund`
+function. In either case the source is listed as unavailable and has no query
+handle; independently enabled local sources still work. For an incompatible
+SDK, compare the installed version to the host's lockfile, restore the matching
+installation and open a new session before trying the official source again.
+The legacy Owner SOFR path reports `OWNER_DATA_SDK_UNAVAILABLE`. Other
 Owner-source reads can instead return `unavailable` with a null value.
 Do not turn any of these into unqualified official evidence or silently
 substitute an observation from a different source. The fixture and hosted paths
