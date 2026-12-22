@@ -646,6 +646,12 @@ test('the masthead keeps workspace tools visible, with model mode inside the per
     /<nav[^>]*>[^]*id="owner-memory-link"[^]*id="schedule-management-link"[^]*<\/nav>/
   );
   assert.doesNotMatch(masthead[1], /mode-badge|brand-symbol|subbrand/);
+  assert.match(html, /<title>Fundlix · 财富工作台<\/title>/);
+  assert.match(masthead[1], /class="workbench-wordmark">Fundlix<\/span>/);
+  assert.match(
+    html,
+    /<nav class="history-tools"[^>]*>[^]*id="saved-research-link"[^]*hidden>[^]*id="owner-timeline-link"[^]*hidden>[^]*<\/nav>/
+  );
   assert.match(html, /<details id="mode-disclosure"[\s\S]*?<p id="mode-badge"/);
 });
 
@@ -837,6 +843,27 @@ test('legacy answer missing chart anchors puts a labeled overview before the fir
   assert.equal(run('finish().map(n=>n.textContent).join(",")'), 'a,b');
 });
 
+test('owner-authorized data-only workspaces still expose a direct lookup without chat methods', () => {
+  const { get, run, calls } = boot();
+  run('state.workspace.capabilities=[];delete state.workspace.toolCatalog;configureToolCatalog()');
+  assert.equal(get('chart-skill-picker').hidden, true);
+  assert.equal(get('owner-direct-data-disclosure').hidden, true);
+  run(
+    `state.workspace.dataSources=[{title:'SOFR',handle:'sofr',unit:'percent',basis:'day'}];configureToolCatalog()`
+  );
+  assert.equal(get('owner-direct-data-disclosure').hidden, true);
+  run("state.workspace.usageScope='workspace-bound';configureToolCatalog()");
+  assert.equal(get('chart-skill-picker').hidden, false);
+  assert.equal(get('chart-skill-slot').hidden, false);
+  assert.equal(get('chat-tool-choice').hidden, true);
+  assert.equal(get('owner-direct-data-disclosure').hidden, false);
+  assert.match(get('owner-direct-data-toggle').textContent, /不调用模型.*1 项/);
+  assert.equal(calls.length, 0);
+  run('delete state.workspace.usageScope;configureToolCatalog()');
+  assert.equal(get('chart-skill-picker').hidden, true);
+  assert.equal(get('owner-direct-data').children.length, 0);
+});
+
 test('direct data is scoped to the signed-in catalog and never submits a chat', async () => {
   const { get, run, calls } = boot();
   run('configureDataPanel()');
@@ -861,9 +888,17 @@ test('direct data is scoped to the signed-in catalog and never submits a chat', 
       scope: 'workspace-bound'
     }
   ]);
+  assert.equal(result.children[0].textContent, '已取得数据');
+  assert.equal(result.dataset.state, 'available');
   assert.equal(result.children[1].textContent, '1.234 CNY');
   clear.onclick();
   assert.equal(result.children.length, 0);
+  assert.equal(result.dataset.state, undefined);
+  run("api=async()=>{throw Error('OWNER_DATA_INVALID_QUERY')}");
+  await query.onclick();
+  assert.equal(result.dataset.state, 'error');
+  assert.match(result.textContent, /请检查日期/);
+  assert.equal(query.disabled, false);
   run('delete state.workspace.dataSources;configureDataPanel()');
   assert.equal(panel.hidden, true);
   assert.equal(panel.children.length, 0);

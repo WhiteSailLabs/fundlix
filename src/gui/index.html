@@ -4,17 +4,20 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="color-scheme" content="light">
-  <title>Open ETF Agent · 研究工作台</title>
+  <title>Fundlix · 财富工作台</title>
   <link rel="stylesheet" href="/gui.css">
   <link rel="stylesheet" href="/schedule-management-page.css">
   <script type="module" src="/gui.mjs"></script>
 </head>
 <body>
-  <header class="masthead" aria-label="Open ETF Agent 研究工作台">
+  <header class="masthead" aria-label="Fundlix 财富工作台">
+    <div class="masthead-start">
     <button id="history-toggle" type="button" class="panel-toggle" aria-label="会话历史" aria-controls="history" aria-expanded="true">
       <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="4" width="14" height="12" rx="2"/><path d="M8 4v12"/></svg>
       <span>会话</span>
     </button>
+    <span class="workbench-wordmark">Fundlix</span>
+    </div>
     <nav class="workspace-tools" aria-label="工作台工具">
       <button id="owner-memory-link" class="secondary memory-nav" type="button" aria-controls="owner-memory-page" hidden>记忆管理</button>
       <button id="schedule-management-link" type="button" class="secondary schedule-nav" aria-controls="schedule-management-page" hidden>定时任务</button>
@@ -27,8 +30,10 @@
   <div id="workspace" class="workspace" data-history="true" data-evidence="false">
     <aside id="history" class="history" aria-label="会话历史">
       <header><h2>会话</h2><button id="new" type="button" class="secondary">＋ 新会话</button></header>
-      <a id="saved-research-link" href="/saved-research" hidden>研究成果</a>
-      <a id="owner-timeline-link" href="/timeline" hidden>对话时间线</a>
+      <nav class="history-tools" aria-label="研究与资产">
+        <a id="saved-research-link" href="/saved-research" hidden>研究成果</a>
+        <a id="owner-timeline-link" href="/timeline" hidden>对话时间线</a>
+      </nav>
       <label for="history-search" class="visually-hidden">搜索会话</label>
       <input id="history-search" type="search" autocomplete="off" maxlength="120" placeholder="搜索会话">
       <ul id="conversation-list"></ul>
@@ -109,14 +114,20 @@
               <summary id="chart-skill-toggle">选工具</summary>
               
               <div class="composer-panel tool-catalog">
-                <label for="chart-skill">本轮分析 Skill</label>
-                <select id="chart-skill"><option value="">自动</option></select>
+                <div id="chat-tool-choice">
+                  <label for="chart-skill">本轮分析方式</label>
+                  <select id="chart-skill" aria-describedby="chat-tool-help"><option value="">自动</option></select>
+                  <p id="chat-tool-help" class="tool-choice-note">选好后继续输入问题；分析方式不会自行发起请求。</p>
+                </div>
+                <details id="owner-direct-data-disclosure" hidden>
+                  <summary id="owner-direct-data-toggle">数据直查（不调用模型）</summary>
+                  <section id="owner-direct-data" aria-label="Fundlix Data 直接查询" hidden></section>
+                </details>
                 <section id="owner-tool-inventory" aria-label="可用工具" hidden>
                   <h3>可用工具（Agent 按需调用）</h3>
                   <small>以本轮可用权限和资料为准；附 PDF 时不使用外部网页或行情工具。</small>
                   <ul id="owner-tool-list"></ul>
                 </section>
-                <section id="owner-direct-data" aria-label="Fundlix Data 直接查询" hidden></section>
               </div>
             </details>
             <button id="chart-skill-clear" class="secondary" type="button" aria-label="清除本轮 Skill" title="清除本轮 Skill" hidden>×</button>

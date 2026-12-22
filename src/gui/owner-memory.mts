@@ -6,6 +6,7 @@ type MemoryRow = MemoryText & {
   version: Version;
   source?: { kind: string; ref: string };
 };
+type MemoryReadState = 'idle' | 'loading' | 'ready' | 'error';
 type MemoryEditor = MemoryRow | (MemoryText & { id: null; version?: never });
 type MemoryPayload =
   Record<string, unknown> | (MemoryText & { version?: Version }) | { version: Version };
@@ -25,6 +26,8 @@ type MemoryControls = {
 > &
   Record<
     | 'status'
+    | 'overview'
+    | 'empty'
     | 'editor'
     | 'editor-title'
     | 'conflict'
@@ -52,7 +55,9 @@ const markup = `
   <button type="button" data-memory="add">新增记忆</button>
   <button type="button" data-memory="refresh" class="secondary">刷新列表</button>
 </div>
-<p data-memory="status" role="status" class="muted"></p>
+<p data-memory="status" role="status" class="muted memory-status"></p>
+<p data-memory="overview" class="memory-overview" hidden></p>
+<div data-memory="empty" class="memory-empty" hidden><h2>让 Fundlix 记住你的长期偏好</h2><p>例如：日报先写重要变化，或者投资研究优先查原文。点击上方“新增记忆”即可保存；你可以随时停用或修改。</p></div>
 <button type="button" class="secondary" data-import="launch" hidden>发起记忆迁移</button>
 <section data-import="panel" aria-label="记忆迁移" hidden>
   <fieldset data-import="controls">
@@ -126,6 +131,26 @@ export async function requestOwnerMemory(
   return response.json();
 }
 
+// Only a successful authoritative read may render an empty state. A failed
+// refresh preserves previously read rows, but labels them as stale.
+export function memoryListPresentation(
+  rows: readonly MemoryText[],
+  readState: MemoryReadState,
+  wasRead: boolean
+) {
+  const enabled = rows.filter((row) => row.enabled).length;
+  const summary = `已启用 ${enabled} 条 · 已停用 ${rows.length - enabled} 条`;
+  return {
+    overview:
+      readState === 'ready'
+        ? summary
+        : readState === 'error' && wasRead
+          ? '上次读取：' + summary
+          : '',
+    empty: readState === 'ready' && rows.length === 0
+  };
+}
+
 export function mountOwnerMemory({
   root,
   navigate,
@@ -148,7 +173,8 @@ export function mountOwnerMemory({
     conflict = false,
     busy = false,
     visible = false,
-    ready = false;
+    ready = false,
+    readState: MemoryReadState = 'idle';
   const label = (value: boolean) => (value ? '已启用' : '已停用');
   const status = (text: string) => {
     node('status').textContent = text;
@@ -441,6 +467,7 @@ export function mountOwnerMemory({
     current = null;
     conflict = false;
     ready = false;
+    readState = 'idle';
     scope = null;
     busy = false;
     epoch++;
@@ -497,6 +524,10 @@ export function mountOwnerMemory({
     node('current-body').textContent = current?.body ?? '';
     node('current-status').textContent = current ? '最新版本 · ' + label(current.enabled) : '';
     const list = node('list');
+    const presentation = memoryListPresentation(rows, readState, ready);
+    node('overview').textContent = presentation.overview;
+    node('overview').hidden = !presentation.overview;
+    node('empty').hidden = !presentation.empty || Boolean(editor);
     if (!redraw) {
       for (const button of list.querySelectorAll('button'))
         button.disabled = busy || Boolean(editor);
@@ -521,11 +552,9 @@ export function mountOwnerMemory({
         edit.addEventListener('click', () => void editEntry(row.id));
         remove.addEventListener('click', () => void deleteEntry(row));
         actions.append(edit, remove);
-        item.append(
-          make('p', label(row.enabled), 'memory-badge'),
-          make('p', row.body, 'memory-copy'),
-          actions
-        );
+        const badge = make('p', label(row.enabled), 'memory-badge');
+        badge.setAttribute('data-enabled', String(row.enabled));
+        item.append(badge, make('p', row.body, 'memory-copy'), actions);
         return item;
       })
     );
@@ -554,7 +583,9 @@ export function mountOwnerMemory({
   }
   function refresh() {
     return perform(async (active) => {
+      readState = 'loading';
       status('正在读取记忆…');
+      render(false);
       try {
         const data = await request('GET', PATH);
         if (!active()) return;
@@ -568,9 +599,13 @@ export function mountOwnerMemory({
         importAvailable = data.memoryImport === true;
         if (!importAvailable) resetImport();
         ready = true;
+        readState = 'ready';
         status(rows.length ? `共 ${rows.length} 条记忆。` : '还没有保存的记忆。');
       } catch (error) {
-        if (active()) failure(error, '暂时读不到记忆列表，请重试。');
+        if (active()) {
+          readState = 'error';
+          failure(error, '暂时读不到记忆列表，请重试。');
+        }
       }
     });
   }
@@ -717,6 +752,7 @@ export function mountOwnerMemory({
       rows = [];
       busy = false;
       ready = false;
+      readState = 'idle';
       clearEditor();
       status('');
       if (!scope && visible) hide();
