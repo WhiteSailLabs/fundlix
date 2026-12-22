@@ -4,7 +4,7 @@ import { lstat, readFile } from 'node:fs/promises';
 import { join, isAbsolute } from 'node:path';
 import { safeDirectory, publishImmutable } from '../storage/files.mts';
 import { createPortfolioLedger } from './store.mts';
-import { readFundPdf, reviewFundPdf, type Statement } from './fund-pdf.mts';
+import { readFundPdf, reviewFundPdf, type Statement, type FundPdfEdits } from './fund-pdf.mts';
 import { UPLOADED_PDF_LIMITS } from '../pdf/parse-limits.mts';
 
 async function body(req: IncomingMessage, max: number) {
@@ -81,6 +81,26 @@ async function save(directory: string, view: ReturnType<typeof reviewFundPdf>, a
   return { versionId, duplicate, retained };
 }
 
+// Browser-visible contracts. The page imports only these types, never Node or the ledger.
+type Review = ReturnType<typeof reviewFundPdf>;
+export type FundPdfBrowserRoutes = {
+  '/pdf': { input: Blob; output: Statement };
+  '/cancel': { input: Record<string, never>; output: { cancelled: true } };
+  '/review': {
+    input: FundPdfEdits;
+    output: Omit<Review, 'checked'> & { anomalies: NonNullable<Review['checked']>['anomalies'] };
+  };
+  '/confirm': {
+    input: { revision: string; acknowledge: true; edits: FundPdfEdits };
+    output: Awaited<ReturnType<typeof save>>;
+  };
+};
+
+export type FundPdfBrowserRequest = <R extends keyof FundPdfBrowserRoutes>(
+  path: R,
+  input: FundPdfBrowserRoutes[NoInfer<R>]['input']
+) => Promise<FundPdfBrowserRoutes[R]['output']>;
+
 // One in-memory review for the OS owner. The fragment is never an HTTP URL parameter.
 export async function openFundPdfReview(directory: string) {
   if (!isAbsolute(directory) || !process.getuid) throw Error();
@@ -127,7 +147,7 @@ export async function openFundPdfReview(directory: string) {
       if (req.url === '/cancel') {
         selected = undefined;
         reviewed = null;
-        return send(200, { cancelled: true });
+        return send(200, { cancelled: true } satisfies FundPdfBrowserRoutes['/cancel']['output']);
       }
       if (req.url === '/pdf' && req.headers['content-type'] === 'application/pdf') {
         selected = undefined;
@@ -144,7 +164,11 @@ export async function openFundPdfReview(directory: string) {
         reviewed = null;
         const { checked, revision, ...result } = reviewFundPdf(selected, input);
         reviewed = revision;
-        return send(200, { ...result, revision, anomalies: checked?.anomalies ?? [] });
+        return send(200, {
+          ...result,
+          revision,
+          anomalies: checked?.anomalies ?? []
+        } satisfies FundPdfBrowserRoutes['/review']['output']);
       }
       if (
         req.url === '/confirm' &&

@@ -1,24 +1,35 @@
+// @ts-check
+/** @typedef {import('./fund-pdf-host.mts').FundPdfBrowserRoutes} Routes */
+/** @typedef {Routes['/pdf']['output']['rows'][number]} Row */
+/** @typedef {Routes['/review']['input']['rows'][number]} Edit */
 const key = location.hash.slice(1);
 history.replaceState(null, '', '/');
-const get = (id) => document.getElementById(id);
-const file = get('pdf'),
-  account = get('account'),
-  totals = get('totals'),
-  notes = get('notes'),
-  items = get('items'),
-  accept = get('accept'),
-  save = get('save'),
-  footer = document.querySelector('footer');
-const labels = {
-  fundCode: '基金代码',
-  name: '基金名称',
-  shareClass: '份额类别',
-  units: '持有份额',
-  value: '市值（元）',
-  currency: '币种',
-  nav: '单位净值',
-  navDate: '净值日期'
-};
+/** @template {HTMLElement} T @param {string} selector @param {new () => T} ctor */
+function required(selector, ctor) {
+  const element = document.querySelector(selector);
+  if (!(element instanceof ctor)) throw Error('持仓核对页缺少必需控件。');
+  return element;
+}
+const file = required('#pdf', HTMLInputElement),
+  account = required('#account', HTMLInputElement),
+  totals = required('#totals', HTMLElement),
+  notes = required('#notes', HTMLElement),
+  items = required('#items', HTMLElement),
+  accept = required('#accept', HTMLInputElement),
+  save = required('#save', HTMLButtonElement),
+  main = required('main', HTMLElement),
+  footer = required('footer', HTMLElement);
+/** @type {ReadonlyArray<readonly [keyof Row['fields'], string]>} */
+const labels = [
+  ['fundCode', '基金代码'],
+  ['name', '基金名称'],
+  ['shareClass', '份额类别'],
+  ['units', '持有份额'],
+  ['value', '市值（元）'],
+  ['currency', '币种'],
+  ['nav', '单位净值'],
+  ['navDate', '净值日期']
+];
 const errors = {
   PDF_ENCRYPTED: '不支持加密文件，需提供可读文字版。',
   SCAN: '未找到文字，扫描件暂不支持。',
@@ -30,12 +41,16 @@ const errors = {
   LIMIT: '文件过大。',
   TOTAL: '请核对原文合计与币种。'
 };
+/** @param {number | null} n */
 const amount = (n) =>
   n === null ? '未披露' : (n / 100).toLocaleString('zh-CN', { minimumFractionDigits: 2 }) + ' 元';
-let url,
-  revision,
-  rows = [],
-  busy = false;
+/** @type {string | null} */
+let url = null;
+/** @type {string | null} */
+let revision = null;
+/** @type {Array<() => Edit>} */
+let rows = [];
+let busy = false;
 function invalidate() {
   revision = null;
   save.disabled = true;
@@ -53,7 +68,11 @@ function clear() {
   footer.hidden = true;
   notes.textContent = '';
 }
-async function request(path, data) {
+/**
+ * Responses come from the matching local review host, not from PDF contents.
+ * @type {import('./fund-pdf-host.mts').FundPdfBrowserRequest}
+ */
+const request = async (path, data) => {
   const pdf = path === '/pdf';
   const res = await fetch(path, {
     method: 'POST',
@@ -61,27 +80,33 @@ async function request(path, data) {
       Authorization: 'Bearer ' + key,
       'Content-Type': pdf ? 'application/pdf' : 'application/json'
     },
-    body: pdf ? data : JSON.stringify(data)
+    body: data instanceof Blob ? data : JSON.stringify(data)
   });
   const value = await res.json();
-  if (!res.ok) throw Error(errors[value.error] ?? '无法核对。请检查本地会话、账户别名和文件格式。');
+  if (!res.ok) {
+    const messages = new Map(Object.entries(errors));
+    throw Error(messages.get(value?.error) ?? '无法核对。请检查本地会话、账户别名和文件格式。');
+  }
   return value;
-}
+};
+/** @param {() => Promise<void>} fn */
 async function run(fn) {
   if (busy) return;
   busy = true;
-  document.querySelector('main').inert = true;
+  main.inert = true;
   try {
     await fn();
   } catch (e) {
     invalidate();
-    notes.textContent = e.message;
+    notes.textContent = e instanceof Error ? e.message : '无法核对。';
   } finally {
     busy = false;
-    document.querySelector('main').inert = false;
+    main.inert = false;
   }
 }
+/** @param {Row} row @returns {() => Edit} */
 function render(row) {
+  if (!url) throw Error('原文件暂不可用。');
   const node = document.createElement('article'),
     link = document.createElement('a'),
     exclude = document.createElement('input'),
@@ -94,7 +119,7 @@ function render(row) {
   link.textContent = '原 PDF 第 ' + row.page + ' 页 · 第 ' + row.row + ' 行';
   const grid = document.createElement('div'),
     fields = { ...row.fields };
-  for (const [name, title] of Object.entries(labels)) {
+  for (const [name, title] of labels) {
     const box = document.createElement('label'),
       input = document.createElement('input'),
       original = document.createElement('small');
@@ -151,7 +176,9 @@ async function review() {
     ...r.anomalies.map(
       (item) =>
         item.id +
-        (item.code === 'VALUATION_RESIDUAL'
+        (item.code === 'VALUATION_RESIDUAL' &&
+        typeof item.detail === 'object' &&
+        'residualCents' in item.detail
           ? ' 份额与净值折算后相差 ' + amount(item.detail.residualCents)
           : '')
     )
@@ -163,7 +190,7 @@ async function review() {
 file.onchange = () =>
   run(async () => {
     clear();
-    const selected = file.files[0];
+    const selected = file.files?.[0];
     await request('/cancel', {});
     if (!selected) return;
     if (selected.size > 1048576) throw Error(errors.LIMIT);
@@ -178,8 +205,8 @@ account.oninput = invalidate;
 accept.onchange = () => {
   save.disabled = !revision || !accept.checked;
 };
-get('review').onclick = () => run(review);
-get('cancel').onclick = () =>
+required('#review', HTMLButtonElement).onclick = () => run(review);
+required('#cancel', HTMLButtonElement).onclick = () =>
   run(async () => {
     clear();
     account.value = file.value = '';
