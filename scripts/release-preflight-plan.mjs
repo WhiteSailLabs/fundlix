@@ -1,4 +1,4 @@
-// #499: freeze the next release's 3+3+4 plan. No model, publishing, or remote lookups.
+// Freeze the release's reviewed case strata; historical @2 remains exactly 3+3+4. No model, publishing, or remote lookups.
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { closeSync, constants, fstatSync, mkdirSync, openSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
@@ -33,7 +33,119 @@ const fundamentals = [
     '2ec02ef2e545bc81c83c4f0ed70a5fe130b2e6ff95a04a89f84b7f1208e65c69'
   ]
 ];
-const basics = fundamentals.map(([caseId]) => caseId);
+const tierControls = [
+  ['career-buffer', '1', '3f35ece74d06613e2beb6cbec4ec92dafd91704c954b40fc4ed21118da69e5c7', '0b3b25f216d821e4aed5cd233a26c52c635ed79233dee6899382149f7bd399c8'],
+  ['allocation-drift', '1', '209e3d3b0ab9cbfa770cd664776ced6444536492efaca71813ee4838911b3dfb', '3d06b4a3e8f52bab14bd505b970b56178d63f06b7f17630c1fdea5db358a7d87'],
+  ['corrected-source', '1', '0fbafc599b2e07d6c6828778f31c27d49380382902d1ee278cc73e7b253035ca', 'cbc825b73bf85ff602d6cb2a0530c1e0de94ad93992dad12918ddf12200a405c']
+];
+const tierSplits = { 10: [3, 3, 4], 20: [5, 5, 10], 30: [6, 6, 18] };
+const fullRate = 10000, minimumRate = 9000;
+const validRate = bps => Number.isInteger(bps) && bps >= minimumRate && bps <= fullRate;
+const minimum = (n, bps) => Math.ceil(n * bps / fullRate);
+export function validTierRule(rule) {
+  return [10,20,30].includes(rule?.questionCount) && validRate(rule.minPassRateBps) &&
+    rule.minQualified === minimum(rule.questionCount, rule.minPassRateBps);
+}
+const groupKeys = ['fixed', 'seeded', 'change'];
+const legacyGroups = { fixed: 3, seeded: 3, change: 4 };
+const selectionSchema = 'fundlix-eval-frozen-selection@1';
+
+export function resolveCaseGroups(n) {
+  require([10, 20, 30].includes(n), 'UNSUPPORTED_QUESTION_COUNT');
+  const [fixed, seeded, change] = tierSplits[n];
+  return { fixed, seeded, change };
+}
+
+// Matches pinned Eval selectionJson over these strictly defined JSON fields.
+function canonicalSelection(value) {
+  if (Array.isArray(value)) return value.map(canonicalSelection);
+  if (value !== null && typeof value === 'object')
+    return Object.fromEntries(
+      Object.keys(value)
+        .sort()
+        .map((k) => [k, canonicalSelection(value[k])])
+    );
+  return value;
+}
+
+function assertFrozenGroups(plan, groups) {
+  const expected = Object.fromEntries(groupKeys.map((k) => [k, []]));
+  const used = new Set();
+  for (const c of plan.cases) {
+    require(c &&
+      typeof c.caseId === 'string' &&
+      id.test(c.caseId) &&
+      Object.hasOwn(expected, c.group) &&
+      !used.has(c.caseId), 'UNVERIFIED_PLAN_SHAPE');
+    expected[c.group].push(c.caseId);
+    used.add(c.caseId);
+  }
+  require(groupKeys.every((k) => expected[k].length === groups[k]), 'UNVERIFIED_PLAN_SHAPE');
+  const source = plan.selection;
+  const sha256 = (v) => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
+  require(shape(source, ['schema', 'seed', 'casebookSha256', 'rubricVersion', 'strata']) &&
+    source.schema === selectionSchema &&
+    source.rubricVersion === '2' &&
+    typeof source.seed === 'string' &&
+    /^[A-Za-z0-9._-]{1,128}$/.test(source.seed) &&
+    sha256(source.casebookSha256) &&
+    Array.isArray(source.strata) &&
+    source.strata.length === 3, 'FROZEN_STRATA_MISMATCH');
+  const pooled = new Set();
+  for (const [i, key] of ['change', 'fixed', 'seeded'].entries()) {
+    const name = key === 'change' ? 'changes' : key;
+    const row = source.strata[i];
+    require(shape(row, ['id', 'count', 'candidates', 'selected']) &&
+      row.id === name &&
+      row.count === groups[key] &&
+      Array.isArray(row.candidates) &&
+      Array.isArray(row.selected) &&
+      row.candidates.length >= row.count &&
+      row.candidates.length <= 200 &&
+      (key === 'seeded' || row.candidates.length === row.count) &&
+      row.candidates.every(
+        (candidate, j) =>
+          typeof candidate === 'string' &&
+          id.test(candidate) &&
+          !pooled.has(candidate) &&
+          (j === 0 || row.candidates[j - 1] < candidate)
+      ), 'FROZEN_STRATA_MISMATCH');
+    row.candidates.forEach((x) => pooled.add(x));
+    const rank = (x) => digest(JSON.stringify([selectionSchema, source.seed, name, x]));
+    const picked = row.candidates
+      .map((x) => [rank(x), x])
+      .sort(([a, x], [b, y]) => (a < b ? -1 : a > b ? 1 : x < y ? -1 : x > y ? 1 : 0))
+      .slice(0, row.count)
+      .map(([, x]) => x)
+      .sort();
+    require(JSON.stringify(row.selected) === JSON.stringify(picked) &&
+      JSON.stringify(picked) === JSON.stringify(expected[key].sort()), 'FROZEN_STRATA_MISMATCH');
+  }
+  require(sha256(plan.eval?.selectionSha256) &&
+    plan.eval.selectionSha256 ===
+      digest(json(canonicalSelection(source))), 'FROZEN_SELECTION_DIGEST_MISMATCH');
+}
+
+export function frozenTier(plan) {
+  const legacy = plan?.schema === 'fundlix-release-preflight-plan@2';
+  const n = legacy ? 10 : plan?.questionCount;
+  require((legacy
+    ? !['questionCount', 'minPassRateBps', 'minQualified', 'caseGroups'].some((k) =>
+        Object.hasOwn(plan, k)
+      )
+    : plan?.schema === 'fundlix-release-preflight-plan@3' && validTierRule(plan)) &&
+    [10, 20, 30].includes(n) &&
+    plan.cases?.length === n, 'UNVERIFIED_PLAN_SHAPE');
+  const groups = legacy ? legacyGroups : plan.caseGroups;
+  if (!legacy) {
+    require(Array.isArray(plan.cases) &&
+      shape(groups, groupKeys) &&
+      groupKeys.every((k) => Number.isSafeInteger(groups[k]) && groups[k] > 0) &&
+      groupKeys.reduce((sum, k) => sum + groups[k], 0) === n, 'UNVERIFIED_PLAN_SHAPE');
+    assertFrozenGroups(plan, groups);
+  }
+  return { planned: n, ...groups, minQualified: legacy ? 9 : plan.minQualified };
+}
 const rubricMode = 'single-line-optional-terminal-zh-period';
 const stable = /^(0|[1-9]\d{0,8})(\.(0|[1-9]\d{0,8})){2}$/;
 const hex = /^[a-f0-9]{40}$/;
@@ -439,15 +551,195 @@ async function evalSelection(root) {
   );
 }
 
+// Count only shipped paths from the actual first-parent changes. Model questions
+// verify new behavior; test-file links identify deterministic evidence, not test results.
+const testSource = /[.](?:mjs|cjs|js|mts|cts|ts|tsx|py|sh|go|rs|java|kt|rb)$/iu;
+const testPath = (p) => testSource.test(p) &&
+  !/(?:^|\/)(?:fixtures?|goldens?|snapshots?)(?:\/|$)/iu.test(p) &&
+  (/(?:^|\/)(?:tests?|__tests__)\/|[.](?:test|spec)[.]|(?:^|\/)test_[^/]+[.]py$|_test[.](?:py|go)$/iu.test(p));
+const productPath = (p) => /^(?:src|scripts|bin|migrations|deploy|packages)\//u.test(p) ||
+  ['install.sh', 'compose.yaml', 'package.json', 'package-lock.json'].includes(p);
+const manifests = new Set(['package.json', 'package-lock.json']);
+const cliVersion = 'packages/cli/version.mjs';
+const docOverlays = new Set(['README.md', 'README.zh-CN.md', 'docs/assets/module-map.svg',
+  'docs/assets/module-map.zh-CN.svg', 'docs/module-status.json', 'docs/module-status.md',
+  'docs/module-status.zh-CN.md']);
+
+// Deployment metadata may only remove version fields from an otherwise exact
+// manifest, or change the one known CLI version declaration. Extra code never
+// inherits the exemption, even if it lives at the same path.
+function entry(repo,ref,path) {
+  const raw=git(repo,'ls-tree','-z',ref,'--',path);
+  if (!raw) return null;
+  const parts=raw.slice(0,-1).split('\t');
+  return parts.length === 2 && parts[1] === path ? parts[0] : 'unsupported';
+}
+function metadataBetween(repo, before, after, path) {
+  if (path !== cliVersion && !manifests.has(path)) return false;
+  if (![before,after].every(rev=>regularBlob(entry(repo,rev,path)))) return false;
+  if (path === cliVersion) {
+    const declaration = /^export const version = '(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)';\n$/u;
+    try {
+      return [before, after].every((ref) => declaration.test(git(repo, 'show', ref + ':' + path)));
+    } catch {
+      return false;
+    }
+  }
+  if (!manifests.has(path)) return false;
+  const stripped = (rev) => {
+    const pkg = JSON.parse(git(repo, 'show', rev + ':' + path));
+    delete pkg.version;
+    if (path === 'package-lock.json' && pkg.packages?.['']) delete pkg.packages[''].version;
+    return JSON.stringify(pkg);
+  };
+  try { return stripped(before) === stripped(after); } catch { return false; }
+}
+const metadataOnly = (repo, commit, path) => metadataBetween(repo, commit + '^1', commit, path);
+
+function approvedOverlay(repo,main,release,path,version,baseline) {
+  if(metadataBetween(repo,main,release,path)) return true;
+  if(!regularBlob(entry(repo,release,path))) return false;
+  if(path === 'docs/handoffs/v'+version+'-release-preflight.md')
+    return entry(repo,main,path) === null && !git(repo,'show',release+':'+path).includes('\0');
+  if(!docOverlays.has(path) || !regularBlob(entry(repo,main,path))) return false;
+  const a=git(repo,'show',main+':'+path), b=git(repo,'show',release+':'+path);
+  if(path.startsWith('README')) {
+    const prefix=path==='README.md' ? '**Reviewed version: v' : '**审阅版本: v';
+    return a.includes(prefix+baseline+'**') && a.replace(prefix+baseline+'**',prefix+version+'**')===b;
+  }
+  const previous=doc(Buffer.from(git(repo,'show',main+':docs/module-status.json'))).reviewedSource;
+  return typeof previous==='string' && hex.test(previous) &&
+    a.replaceAll(baseline,version).replaceAll(previous,main)===b;
+}
+
+export function coverageHistory(repo, releases, version, baseline) {
+  const out = [], seen = new Set();
+  const versionAt = (commit) => {
+    try { return JSON.parse(git(repo, 'show', commit + ':package.json')).version; }
+    catch { return null; }
+  };
+  const add = (commit) => {
+    if (!seen.has(commit)) {
+      seen.add(commit);
+      out.push(commit);
+      require(out.length <= 4096, 'RELEASE_ROLLUP_HISTORY_LIMIT');
+    }
+  };
+  for (const release of releases) {
+    const actual = decodeCommitRows(git(repo, 'log', '--no-walk=unsorted', '--no-notes',
+      '--no-show-signature', '--format=%H%x09%T%x09%P', release, '--'), 'RELEASE_ROLLUP_BAD_COMMIT')[0];
+    require(actual.sha === release, 'RELEASE_ROLLUP_BAD_COMMIT');
+    if (actual.parents.length !== 2) {
+      add(release);
+      continue;
+    }
+    const [previousRelease, main] = actual.parents;
+    // This identifies our release-branch rollup by its real before/after
+    // version states, not its editable message or a caller's branch label.
+    // Normal PR merges and the previous stable back-merge are left untouched.
+    if (versionAt(previousRelease) !== version || versionAt(main) !== baseline ||
+        versionAt(release) !== version) {
+      add(release);
+      continue;
+    }
+    const base = line(git(repo, 'merge-base', '--all', previousRelease, main));
+    require(hex.test(base), 'RELEASE_ROLLUP_AMBIGUOUS_BASE');
+    const history = decodeCommitRows(git(repo, 'log', '--first-parent', '--max-count=4097',
+      '--no-notes', '--no-show-signature', '--format=%H%x09%T%x09%P', main),
+    'RELEASE_ROLLUP_BAD_MAIN_HISTORY');
+    const stop = history.findIndex(({ sha }) => sha === base);
+    require(history[0]?.sha === main && stop > 0, 'RELEASE_ROLLUP_BASE_NOT_ON_MAIN');
+    for (const path of paths(repo, main, release)) {
+      require(approvedOverlay(repo,main,release,path,version,baseline), 'RELEASE_ROLLUP_UNREVIEWED_RESIDUAL');
+    }
+    for (const { sha } of history.slice(0, stop)) add(sha);
+  }
+  return out;
+}
+
+const highRisk = p => /(?:^|[./_-])(?:auth|authn|authz|rbac|security|secrets?|permissions?|migrations?|authorization|authentication|credentials?|publisher|isolation)(?:[./_-]|$)/iu.test(p);
+function policyFromRange(repo, before, after, net, risk, baseline, version) {
+  require(['low','normal','high'].includes(risk), 'INVALID_RELEASE_RISK');
+  const substantive = [...net].filter(p => !metadataBetween(repo,before,after,p));
+  const riskBearing = p => !testPath(p) && (productPath(p) || !/\.md$/iu.test(p));
+  const elevated = risk === 'high' || baseline.split('.')[0] !== version.split('.')[0] ||
+    substantive.some(p => riskBearing(p) && highRisk(p));
+  let docsOnly = risk === 'low' && !elevated && substantive.length <= 2 && substantive.every(p =>
+    /\.md$/iu.test(p) && !productPath(p) && !p.startsWith('.github/') &&
+    [before,after].every(ref=>{ const e=entry(repo,ref,p); return e===null || regularBlob(e); }));
+  if(docsOnly && substantive.length) {
+    const counts=git(repo,'diff','--no-ext-diff','--no-textconv','--numstat','--no-renames','-z',before,after,'--',...substantive)
+      .split('\0').filter(Boolean).map(row=>/^(\d+)\t(\d+)\t([^\t]+)$/u.exec(row));
+    docsOnly=counts.length===substantive.length && counts.every(row=>row && substantive.includes(row[3])) &&
+      counts.reduce((sum,row)=>sum+Number(row[1])+Number(row[2]),0)<=80;
+  }
+  const floor = elevated ? 30 : risk === 'low' && docsOnly ? 10 : 20;
+  return {policyVersion:'fundlix-release-risk@1',minimumQuestionCount:floor,questionCount:floor};
+}
+export function resolvePolicy(repo, tag, sha, risk = 'normal', explicitVersion) {
+  require(isAbsolute(repo) && typeof tag === 'string' && tag.startsWith('v') && stable.test(tag.slice(1)) && hex.test(sha),'INVALID_RELEASE_SCOPE');
+  const prev = line(git(repo,'rev-parse','--verify','refs/tags/'+tag+'^{commit}'));
+  require(hex.test(prev) && sha !== prev && runLocalGit(repo,'utf8',['merge-base','--is-ancestor',prev,sha]).status===0 && line(git(repo,'rev-parse','--verify',sha+'^{commit}')) === sha,'INVALID_GIT_RANGE');
+  const pkg = ref => doc(Buffer.from(git(repo,'show',ref+':package.json'))).version;
+  const actualVersion = pkg(sha), version = explicitVersion ?? actualVersion;
+  require(pkg(prev) === tag.slice(1) && typeof version === 'string' && stable.test(version) &&
+    [tag.slice(1),version].includes(actualVersion),'VERSION_BASELINE_MISMATCH');
+  return policyFromRange(repo,prev,sha,paths(repo,prev,sha),risk,tag.slice(1),version);
+}
+function coverageFor(repo, history, net, changes, evidence, candidate) {
+  require(Array.isArray(evidence) && evidence.length <= 1024, 'INVALID_COVERAGE_EVIDENCE');
+  const historySet = new Set(history), provided = new Map();
+  for (const e of evidence) {
+    require(shape(e, ['commit', 'path', 'testPath']) && historySet.has(e.commit) &&
+      safePath(e.path) && net.has(e.path) && safePath(e.testPath) && testPath(e.testPath) &&
+      line(git(repo, 'cat-file', '-t', candidate + ':' + e.testPath)) === 'blob',
+    'INVALID_COVERAGE_EVIDENCE');
+    const rows = provided.get(e.commit) ?? [];
+    require(!rows.some((r) => r.path === e.path && r.testPath === e.testPath), 'DUPLICATE_COVERAGE_EVIDENCE');
+    rows.push(e);
+    provided.set(e.commit, rows);
+  }
+  const rows = [];
+  for (const commit of history) {
+    const actual = paths(repo, commit + '^1', commit);
+    const shipped = [...actual].filter((p) => net.has(p));
+    const tests = shipped.filter(testPath);
+    const evidenceRows = provided.get(commit) ?? [];
+    require(evidenceRows.every((e) => actual.has(e.path)), 'COVERAGE_PATH_NOT_IN_COMMIT');
+    const caseIds = changes.filter((c) => c.commit === commit).map((c) => c.caseId).sort();
+    const surfaced = shipped.filter((p) => productPath(p) && !testPath(p) && !metadataOnly(repo, commit, p));
+
+    if (!(surfaced.length || caseIds.length || evidenceRows.length)) continue;
+    const testPaths = [...new Set([...tests, ...evidenceRows.map((e) => e.testPath)])].sort();
+    require(caseIds.length || testPaths.length, 'SHIPPED_CHANGE_WITHOUT_CASE_OR_TEST');
+    const subject = line(git(repo, 'show', '-s', '--format=%s', commit));
+    const pr = /^Merge pull request #(\d+)\b/u.exec(subject)?.[1] ?? /\(#(\d+)\)$/u.exec(subject)?.[1];
+    rows.push({ commit, pr: pr ? Number(pr) : null, paths: [...new Set([...surfaced,
+      ...changes.filter((c) => c.commit === commit).map((c) => c.path), ...evidenceRows.map((e) => e.path)])].sort(),
+    caseIds, testPaths });
+  }
+  return rows;
+}
+
 export async function buildPlan({ repo, evalRoot, request, casebookBytes, backMergeReview }) {
   const fields = ['schema', 'version', 'previousTag', 'candidateSha',
     'poolVersion', 'seed', 'poolCaseIds', 'changes'];
-  require((shape(request, fields) || shape(request, [...fields, 'maxRequestsPerVersion'])) &&
-    request.schema === 'fundlix-release-preflight-request@2', 'INVALID_PLAN_REQUEST');
+  const tiered = request?.schema === 'fundlix-release-preflight-request@3';
+  const optional = ['maxRequestsPerVersion', ...(tiered ? ['questionCount', 'coverageEvidence','minPassRateBps','releaseRisk'] : [])];
+  require((tiered || request?.schema === 'fundlix-release-preflight-request@2') &&
+    shape(request, [...fields, ...optional.filter((k) => Object.hasOwn(request, k))]), 'INVALID_PLAN_REQUEST');
+  const n = tiered ? (Object.hasOwn(request, 'questionCount') ? request.questionCount : 20) : 10;
+  require([10, 20, 30].includes(n), 'UNSUPPORTED_QUESTION_COUNT');
+  const rate = Object.hasOwn(request,'minPassRateBps') ? request.minPassRateBps : minimumRate;
+  require(validRate(rate), 'INVALID_MIN_PASS_RATE_BPS');
+  const { fixed: fixedCount, seeded: randomCount, change: changeCount } =
+    tiered ? resolveCaseGroups(n) : legacyGroups;
+  const controls = [...fundamentals, ...tierControls].slice(0, fixedCount);
+  const basics = controls.map(([caseId]) => caseId);
   const { version, previousTag, candidateSha, poolVersion, seed, poolCaseIds, changes,
     maxRequestsPerVersion = defaultVersionBudget } = request;
   // The managed Stage registration must independently match this frozen budget.
-  require(Number.isSafeInteger(maxRequestsPerVersion) && maxRequestsPerVersion >= 10,
+  require(Number.isSafeInteger(maxRequestsPerVersion) && maxRequestsPerVersion >= n,
     'INVALID_PLAN_REQUEST_LIMIT');
   require(typeof version === 'string' &&
     stable.test(version) &&
@@ -461,12 +753,12 @@ export async function buildPlan({ repo, evalRoot, request, casebookBytes, backMe
     typeof seed === 'string' &&
     /^[A-Za-z0-9._-]{1,128}$/.test(seed), 'INVALID_POOL_OR_SEED');
   require(Array.isArray(poolCaseIds) &&
-    poolCaseIds.length >= 3 &&
-    poolCaseIds.length <= 193 &&
+    poolCaseIds.length >= randomCount &&
+    poolCaseIds.length <= 200 - changeCount - fixedCount &&
     poolCaseIds.every((x) => typeof x === 'string' && id.test(x)) &&
     new Set(poolCaseIds).size === poolCaseIds.length, 'INVALID_SEEDED_POOL');
   require(Array.isArray(changes) &&
-    changes.length === 4 &&
+    changes.length === changeCount &&
     changes.every(
       (x) =>
         shape(x, ['caseId', 'commit', 'path', 'assertion']) &&
@@ -476,7 +768,7 @@ export async function buildPlan({ repo, evalRoot, request, casebookBytes, backMe
         hex.test(x.commit) &&
         safePath(x.path) &&
         boundedText(x.assertion, 320)
-    ), 'INVALID_FOUR_CHANGE_CASES');
+    ), tiered ? 'INVALID_CHANGE_CASES' : 'INVALID_FOUR_CHANGE_CASES');
   const declared = [...basics, ...poolCaseIds, ...changes.map((x) => x.caseId)];
   require(new Set(declared).size === declared.length, 'OVERLAPPING_OR_DUPLICATE_CASE_IDS');
 
@@ -487,9 +779,10 @@ export async function buildPlan({ repo, evalRoot, request, casebookBytes, backMe
   require(actual === candidateSha &&
     hex.test(priorSha) &&
     priorSha !== actual, 'INVALID_GIT_RANGE');
-  const history = firstParentReleaseRange(repo, priorSha, actual, {
+  const releaseHistory = firstParentReleaseRange(repo, priorSha, actual, {
     previousTag, backMergeReview
   });
+  const history = tiered ? coverageHistory(repo, releaseHistory, version, previousTag.slice(1)) : releaseHistory;
   const baselinePackage = doc(Buffer.from(git(repo, 'show', priorSha + ':package.json')));
   const candidatePackage = doc(Buffer.from(git(repo, 'show', actual + ':package.json')));
   require(baselinePackage.version === previousTag.slice(1) &&
@@ -506,6 +799,13 @@ export async function buildPlan({ repo, evalRoot, request, casebookBytes, backMe
       pathCache.get(c.commit).has(c.path), 'CHANGE_PATH_NOT_IN_COMMIT_AND_NET_DIFF');
   }
 
+  if (tiered) {
+    const assessed = Object.hasOwn(request,'releaseRisk') ? request.releaseRisk : 'normal';
+    const { minimumQuestionCount: floor } = policyFromRange(repo, priorSha, actual, net, assessed, previousTag.slice(1), version);
+    require(n >= floor, floor === 30 ? 'HIGH_RISK_REQUIRES_THIRTY' : 'TINY_SCOPE_REQUIRED_FOR_TEN');
+  }
+  const changeCoverage = tiered ? coverageFor(repo, history, net, changes,
+    Object.hasOwn(request, 'coverageEvidence') ? request.coverageEvidence : [], actual) : null;
   const book = doc(casebookBytes),
     { freezeSelection, selectionJson } = await evalSelection(evalRoot);
   require(Array.isArray(book?.cases) &&
@@ -515,7 +815,7 @@ export async function buildPlan({ repo, evalRoot, request, casebookBytes, backMe
     ), 'EXPECTED_TERMINAL_PERIOD_RUBRIC_V2');
   const cases = new Map(book.cases.map((c) => [c.id, c]));
   require(declared.every((x) => cases.has(x)), 'CASE_NOT_IN_VERSIONED_BOOK');
-  for (const [caseId, version, promptHash, rubricHash] of fundamentals) {
+  for (const [caseId, version, promptHash, rubricHash] of controls) {
     const c = cases.get(caseId);
     require(c.version === version &&
       digest(c.prompt) === promptHash &&
@@ -527,9 +827,9 @@ export async function buildPlan({ repo, evalRoot, request, casebookBytes, backMe
   const strata = {
     schema: 'fundlix-eval-strata@1',
     strata: [
-      { id: 'fixed', count: 3, candidates: basics },
-      { id: 'seeded', count: 3, candidates: poolCaseIds },
-      { id: 'changes', count: 4, candidates: changes.map((x) => x.caseId) }
+      { id: 'fixed', count: fixedCount, candidates: basics },
+      { id: 'seeded', count: randomCount, candidates: poolCaseIds },
+      { id: 'changes', count: changeCount, candidates: changes.map((x) => x.caseId) }
     ]
   };
   const selection = freezeSelection(book, strata, seed),
@@ -547,7 +847,8 @@ export async function buildPlan({ repo, evalRoot, request, casebookBytes, backMe
     };
   };
   const plan = {
-    schema: 'fundlix-release-preflight-plan@2',
+    schema: tiered ? 'fundlix-release-preflight-plan@3' : 'fundlix-release-preflight-plan@2',
+    ...(tiered ? { questionCount:n, minPassRateBps:rate, minQualified:minimum(n,rate), caseGroups:{fixed:fixedCount,seeded:randomCount,change:changeCount}, changeCoverage } : {}),
     version,
     previousTag,
     previousSha: priorSha,
@@ -574,8 +875,12 @@ export async function buildPlan({ repo, evalRoot, request, casebookBytes, backMe
     ],
     selection
   };
-  require(plan.cases.length === 10 &&
-    new Set(plan.cases.map((x) => x.caseId)).size === 10, 'INVALID_FINAL_TEN_CASES');
+  require(plan.cases.length === n &&
+    new Set(plan.cases.map((x) => x.caseId)).size === n, 'INVALID_FINAL_CASE_COUNT');
+  if (tiered) {
+    const normalized = plan.cases.map((r) => cases.get(r.caseId).prompt.normalize('NFKC').trim().replace(/\s+/gu, ' '));
+    require(new Set(normalized).size === n, 'DUPLICATE_SELECTED_PROMPT');
+  }
   return plan;
 }
 
@@ -592,6 +897,7 @@ export async function prepareNative(
   require(['operator-capture', 'synthetic-fixture'].includes(
     sourceType
   ), 'NATIVE_SOURCE_TYPE_INVALID');
+  if (plan.schema === 'fundlix-release-preflight-plan@3') frozenTier(plan);
   require(digest(casebookBytes) === plan.eval.casebookSha256, 'NATIVE_SOURCE_BANK_MISMATCH');
   require(/^[a-z0-9][a-z0-9-]{0,61}$/.test(runPrefix), 'NATIVE_RUN_PREFIX_INVALID');
   const source = doc(casebookBytes),
@@ -650,6 +956,7 @@ export async function prepareNative(
 export function verifyFrozenPlanBytes(plan, bytes) {
   const expected = Buffer.from(json(plan));
   require(Buffer.isBuffer(bytes) && bytes.equals(expected), 'FROZEN_PLAN_MISMATCH');
+  if (plan.schema === 'fundlix-release-preflight-plan@3') frozenTier(plan);
   return digest(expected);
 }
 
@@ -658,7 +965,7 @@ export async function verifyPlan(input, bytes) {
   // Historical requests omitted the old default. Use it only to reproduce a
   // previously frozen 100 plan, then still check every canonical byte. Never
   // infer a new/arbitrary cap from a frozen file or override an explicit request.
-  const legacy = request && typeof request === 'object' && !Array.isArray(request) &&
+  const legacy = request?.schema === 'fundlix-release-preflight-request@2' &&
     !Object.hasOwn(request, 'maxRequestsPerVersion') &&
     doc(bytes)?.profile?.maxRequestsPerVersion === legacyImplicitVersionBudget;
   const plan = await buildPlan(legacy
@@ -668,6 +975,15 @@ export async function verifyPlan(input, bytes) {
 }
 
 async function main(cli) {
+  if (cli[0] === 'resolve-case-groups') {
+    require(cli.length === 2 && /^(10|20|30)$/u.test(cli[1]), 'USAGE');
+    process.stdout.write(json(resolveCaseGroups(Number(cli[1]))));
+    return;
+  }
+  if (cli[0] === 'resolve-policy') {
+    require(cli.length === 5 || cli.length === 6, 'USAGE');
+    process.stdout.write(json(resolvePolicy(...cli.slice(1)))); return;
+  }
   const { args, backMergeReview } = reviewedBackMergeArgs(cli[1], cli);
   const [
   action,
@@ -700,7 +1016,7 @@ async function main(cli) {
     return;
   }
   const { plan, planSha256 } = await verifyPlan(inputs, read(planPath, 256 * 1024));
-  const verified = { valid: true, planSha256, planned: 10 };
+  const verified = { valid: true, planSha256, planned: plan.cases.length };
   if (action === 'prepare-native') {
     const casebookSha256 = await prepareNative(plan, casebookBytes, evalRoot, batch, prefix);
     process.stdout.write(json({ ...verified, casebookSha256 }));

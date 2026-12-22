@@ -1,6 +1,6 @@
 // Offline #499 reviewer. No requests to GitHub or a model, and no publisher hook.
 import { pathToFileURL } from 'node:url';
-import { releasePlanEvidence } from './release-preflight-plan.mjs';
+import { coverageHistory, frozenTier, releasePlanEvidence } from './release-preflight-plan.mjs';
 
 const {
   boundedText,
@@ -34,7 +34,8 @@ const strings = (xs) => boundedList(xs, 40) && xs.every((x) => boundedText(x, 32
 
 function digestPlan(bytes) {
   const plan = parse(bytes);
-  require(plan?.schema === 'fundlix-release-preflight-plan@2' &&
+  const { planned, fixed, seeded } = frozenTier(plan);
+  require(
     typeof plan.version === 'string' &&
     stable.test(plan.version) &&
     typeof plan.previousTag === 'string' &&
@@ -46,15 +47,15 @@ function digestPlan(bytes) {
     plan.profile?.model === 'gpt-6.3-astra' &&
     plan.profile.maxRequestsPerCase === 1 &&
     Number.isSafeInteger(plan.profile.maxRequestsPerVersion) &&
-    plan.profile.maxRequestsPerVersion >= 10 &&
+    plan.profile.maxRequestsPerVersion >= planned &&
     Array.isArray(plan.cases) &&
-    plan.cases.length === 10 &&
-    new Set(plan.cases.map((x) => x?.caseId)).size === 10 &&
+    plan.cases.length === planned &&
+    new Set(plan.cases.map((x) => x?.caseId)).size === planned &&
     plan.cases.every(
       (x, i) =>
         typeof x.caseId === 'string' &&
         id.test(x.caseId) &&
-        x.group === (i < 3 ? 'fixed' : i < 6 ? 'seeded' : 'change') &&
+        x.group === (i < fixed ? 'fixed' : i < fixed + seeded ? 'seeded' : 'change') &&
         x.rubricVersion === '2' &&
         hash256(x.promptSha256) &&
         hash256(x.rubricSha256)
@@ -145,9 +146,11 @@ export function releaseNotes({ repo, planBytes, evidence, backMergeReview, reque
     git(repo, 'rev-parse', candidate + '^{tree}').trim() === plan.candidateTree &&
     pkg(prior) === plan.previousTag.slice(1) &&
     pkg(candidate) === plan.version, 'FINAL_CANDIDATE_OR_VERSION_MISMATCH');
-  const history = firstParentReleaseRange(repo, prior, candidate, {
+  const rawHistory = firstParentReleaseRange(repo, prior, candidate, {
     previousTag: plan.previousTag, backMergeReview
   });
+  const history = plan.questionCount === undefined ? rawHistory :
+    coverageHistory(repo, rawHistory, plan.version, plan.previousTag.slice(1));
   require(evidence.entries.length === history.length, 'SCOPE_FIRST_PARENT_COVERAGE');
   const first = new Set(history),
     net = paths(repo, prior, candidate);
@@ -211,7 +214,7 @@ export function releaseNotes({ repo, planBytes, evidence, backMergeReview, reque
     entries.set(row.commit, row);
   }
   require(usedPr.size === pullIndex.size, 'STALE_OR_UNUSED_PR');
-  const verifiedChanges = plan.cases.slice(6).map((x) => x.change);
+  const verifiedChanges = plan.cases.filter((x) => x.group === 'change').map((x) => x.change);
   require(verifiedChanges.every(
     (x) =>
       x &&
@@ -222,11 +225,24 @@ export function releaseNotes({ repo, planBytes, evidence, backMergeReview, reque
     `# Fundlix v${plan.version}`,
     '',
     `Compared ${plan.previousTag} to \`${candidate}\`.`,
-    `Candidate tree: \`${plan.candidateTree}\`; ten-case plan: \`${ref.planSha256}\`.`,
+    `Candidate tree: \`${plan.candidateTree}\`; ${plan.questionCount || 'ten'}-case plan: \`${ref.planSha256}\`.`,
     '',
     'Roadmap checked against: ' + evidence.roadmap.map(issueLink).join(', ') + '.',
     ''
   ];
+  if (plan.questionCount !== undefined) {
+    require(Array.isArray(plan.changeCoverage), 'MISSING_FROZEN_CHANGE_COVERAGE');
+    lines.push('## Changed behavior and verification', '');
+    for (const row of plan.changeCoverage) {
+      const known = entries.get(row.commit);
+      require(known && row.pr === known.pr, 'CHANGE_COVERAGE_PR_MISMATCH');
+      const who = known.pr ? prLink(known.pr) : `\`${row.commit.slice(0, 8)}\``;
+      const checks = [...row.caseIds.map((x) => `case: \`${x}\``), ...row.testPaths.map((p) =>
+        `[test: ${escape(p)}](${project}/blob/${candidate}/${p})`)];
+      lines.push(`- ${who}: ${checks.join(', ')}`);
+    }
+    lines.push('');
+  }
   for (const group of [...categories, 'Not shipped']) {
     lines.push(`## ${group}`, '');
     let count = 0;
@@ -294,7 +310,7 @@ export function releaseCounts({ planBytes, report }) {
   let sent = 0,
     originalAnswers = 0,
     evalPasses = 0,
-    unknownSend = 0;
+    unknownSend = 0, redline = 0, unscored = 0;
   for (const row of report.rows) {
     require(shape(row, ['caseId', 'runId', 'dispatch', 'original', 'eval']) &&
       cases.has(row.caseId) &&
@@ -315,8 +331,9 @@ export function releaseCounts({ planBytes, report }) {
       originalAnswers++;
     }
     require(shape(row.eval, ['verdict', 'answerSha256', 'rubricSha256']) &&
-      verdicts.includes(row.eval.verdict), 'EVAL_VERDICT_INVALID');
+      (verdicts.includes(row.eval.verdict) || (plan.questionCount !== undefined && row.eval.verdict === 'blocked')), 'EVAL_VERDICT_INVALID');
     if (row.eval.verdict === 'unscored') {
+      unscored++;
       require(row.eval.answerSha256 === null &&
         row.eval.rubricSha256 === null, 'UNSCORED_MUST_NOT_CLAIM_EVIDENCE');
     } else {
@@ -325,6 +342,7 @@ export function releaseCounts({ planBytes, report }) {
         row.eval.rubricSha256 ===
           cases.get(row.caseId).rubricSha256, 'EVAL_ORIGINAL_OR_RUBRIC_MISMATCH');
       if (row.eval.verdict === 'pass') evalPasses++;
+      if (row.eval.verdict === 'blocked') redline++;
     }
   }
   return {
@@ -335,6 +353,7 @@ export function releaseCounts({ planBytes, report }) {
     sent,
     originalAnswers,
     evalPasses,
+    ...(plan.questionCount !== undefined ? { redline, unscored } : {}),
     unknownSend
   };
 }

@@ -2,6 +2,7 @@
 // Renders reviewed release notes only. This does not write a branch, trigger CI, or prove who produced the supplied Stage report.
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
+import { frozenTier } from "./release-preflight-plan.mjs";
 import { releaseCounts } from "./release-scope-notes.mjs";
 
 const sha256 = (data) => createHash("sha256").update(data).digest("hex");
@@ -46,9 +47,10 @@ function main([
       sha256(read(taskPath)) === bundle.files?.tasks?.sha256,
     "CANDIDATE_OR_BATCH_MISMATCH",
   );
+  const { planned, minQualified } = frozenTier(JSON.parse(plan));
   const frozen = new Map(task.tasks.map((x) => [x.caseId, x.runId]));
   check(
-    frozen.size === 10 &&
+    task.tasks.length === planned && frozen.size === planned &&
       result.rows?.length === frozen.size &&
       result.rows.every(
         (row) => frozen.has(row.caseId) && row.runId === frozen.get(row.caseId),
@@ -59,7 +61,8 @@ function main([
   check(
     c.candidateSha === tmpl.candidateSha &&
       c.version === tmpl.version &&
-      c.planned === 10 &&
+      (c.redline === undefined || (c.redline === 0 && c.unscored === 0 &&
+        c.evalPasses >= minQualified)) &&
       c.unknownSend === 0 &&
       c.sent === c.planned &&
       c.originalAnswers === c.planned,

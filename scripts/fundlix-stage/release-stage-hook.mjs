@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { validTierRule } from '../release-preflight-plan.mjs';
 // Read-only stdin/stdout bridge for release-flow's managed Stage hook. It does
 // not run Stage, authenticate a caller, or grant publication eligibility.
 import {
@@ -29,7 +30,7 @@ const reserved = new Set([
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const decode = (bytes) => new TextDecoder('utf-8', { fatal: true }).decode(bytes);
 const json = (bytes) => JSON.parse(decode(bytes));
-const between0And10 = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 10;
+const tiered = (ref) => Object.hasOwn(ref, 'questionCount');
 const matches = (value, re) => typeof value === 'string' && re.test(value);
 const fixed = (value, fields) =>
   value &&
@@ -83,7 +84,8 @@ function privateBytes(path, max, optional = false) {
 
 function assertBinding(ref) {
   check(
-    fixed(ref, ['version', 'candidate', 'planSha256']) &&
+    ref && fixed(ref, ['version', 'candidate', 'planSha256', ...(tiered(ref) ? ['questionCount','minPassRateBps','minQualified'] : [])]) &&
+      (!tiered(ref) || validTierRule(ref)) &&
       matches(ref.version, stable) &&
       matches(ref.candidate, sha) &&
       matches(ref.planSha256, sha256),
@@ -114,11 +116,12 @@ function redactedResults(ref, planBytes, resultsBytes) {
       qualified: c.evalPasses,
       unknown: c.unknownSend
     },
+    ...(tiered(ref) ? { redline: c.redline, unscored: c.unscored } : {}),
     resultSha256: hash(resultsBytes)
   };
 }
 
-function readTerminal(bytes) {
+function readTerminal(bytes, total) {
   const content = decode(bytes);
   // No replay from a partially written terminal line; the producer seals bytes
   // before making them visible, and this reader never starts a recovery attempt.
@@ -134,21 +137,21 @@ function readTerminal(bytes) {
     rows.slice(0, -1).every((r) => r && !terminalPhases.has(r.phase)) &&
       matches(end.code, token) &&
       matches(end.next, token) &&
-      end.denominator === 10 &&
+      end.denominator === total &&
       (end.phase === 'complete' ? end.code === 'BATCH_OBSERVED' : !reserved.has(end.code)),
     'INVALID_STAGE_TRANSCRIPT'
   );
   return end;
 }
 
-function termCounts(c) {
+function termCounts(c, total) {
   if (c === null) return null;
   check(
     c &&
-      [c.confirmedSent, c.originals, c.qualified, c.unknown].every(between0And10) &&
+      [c.confirmedSent, c.originals, c.qualified, c.unknown].every((n) => Number.isSafeInteger(n) && n >= 0 && n <= total) &&
       c.qualified <= c.originals &&
       c.originals <= c.confirmedSent &&
-      c.confirmedSent + c.unknown <= 10 &&
+      c.confirmedSent + c.unknown <= total &&
       (c.unknown ? c.sent === null : c.sent === c.confirmedSent),
     'INVALID_STAGE_TRANSCRIPT_COUNTS'
   );
@@ -166,6 +169,14 @@ export function readStageSnapshot(
   { stageTranscript = null, planBytes = null, resultsBytes = null }
 ) {
   assertBinding(ref);
+  const total = tiered(ref) ? ref.questionCount : 10;
+  if (planBytes) {
+    const plan = json(planBytes);
+    check(hash(planBytes) === ref.planSha256 && plan.version === ref.version && plan.candidateSha === ref.candidate &&
+      plan.schema === (tiered(ref) ? 'fundlix-release-preflight-plan@3' : 'fundlix-release-preflight-plan@2') &&
+      Object.hasOwn(plan, 'questionCount') === tiered(ref) && (!tiered(ref) || ['questionCount','minPassRateBps','minQualified'].every(k=>plan[k]===ref[k])) &&
+      plan.cases?.length === total, 'STAGE_SNAPSHOT_BINDING_MISMATCH');
+  }
   const report = resultsBytes && planBytes ? redactedResults(ref, planBytes, resultsBytes) : null;
   const base = { ...ref, releaseEligible: false };
   // A historical/exported sanitized report is useful readback, never an
@@ -179,14 +190,15 @@ export function readStageSnapshot(
           ...report
         }
       : { ...base, code: 'STAGE_SNAPSHOT_PENDING', next: 'READ_SAME_RUNS_ONLY', counts: null };
-  const end = readTerminal(stageTranscript),
-    c = termCounts(end.counts);
+  const end = readTerminal(stageTranscript, total),
+    c = termCounts(end.counts, total);
+  if (tiered(ref) && end.phase === 'complete') check(['questionCount','minPassRateBps','minQualified'].every(k=>end[k]===ref[k]), 'STAGE_TERMINAL_BINDING_INVALID');
   if (report && c)
     check(JSON.stringify(report.counts) === JSON.stringify(c), 'STAGE_SNAPSHOT_NOT_SYNCHRONIZED');
   if (end.phase !== 'complete') return { ...base, code: end.code, next: end.next, counts: c };
   check(
-    c?.sent === 10 &&
-      c.originals === 10 &&
+    c?.sent === total &&
+      c.originals === total &&
       c.unknown === 0 &&
       matches(end.inventoryKey, sha256) &&
       matches(end.observerKey, sha256) &&
@@ -203,6 +215,7 @@ export function readStageSnapshot(
   return {
     ...base,
     ...report,
+    ...(tiered(ref) ? { runtimeHealthy: end.runtimeHealthy === true } : {}),
     code: 'BATCH_OBSERVED',
     next: 'VERIFY_EXISTING_RELEASE_QUALIFICATION',
     observerRevision: end.observerRevision,
