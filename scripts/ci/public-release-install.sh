@@ -16,31 +16,57 @@ clean() { env -i HOME="$work/user" PATH="$PATH" LANG=C "$@"; }
 mkdir "$work/user" "$work/empty-cwd"
 cd "$work/empty-cwd"
 get() {
-  clean curl -q --fail --silent --show-error --location --retry 1 \
-    --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 90 \
-    --max-filesize "$3" --output "$2" -- "$1"
+  local phase=$4 status rc=0
+  printf 'public-install phase=%s\n' "$phase"
+  status=$(clean curl -q --fail-with-body --silent --show-error --location --retry 1 \
+    --retry-max-time 15 --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 90 \
+    --max-filesize "$3" --dump-header "$work/http.headers" --write-out '%{http_code}' \
+    --output "$2" -- "$1") || rc=$?
+  if (( rc )); then
+    printf 'public-install request_failed phase=%s http=%s curl_exit=%s\n' "$phase" "$status" "$rc" >&2
+    # Only allowlisted public rate-limit fields; never print arbitrary headers or bodies.
+    awk 'BEGIN { IGNORECASE=1 }
+      /^x-ratelimit-(limit|remaining|reset|resource):|^retry-after:/ { sub(/\r$/, ""); print }
+    ' "$work/http.headers" >&2
+    if [[ "$phase" == api-* && -f "$2" ]]; then
+      jq -r '.message // empty | if test("^API rate limit exceeded") then
+        "public-install official_response=API rate limit exceeded"
+        elif . == "Not Found" then "public-install official_response=Not Found"
+        elif . == "Forbidden" then "public-install official_response=Forbidden"
+        else "public-install official_response=unclassified; inspect the official response separately" end' \
+        "$2" >&2 2>/dev/null || true
+    fi
+    return "$rc"
+  fi
 }
 api=https://api.github.com/repos/hpoenixf/fundlix
-get "$api/commits/$tag" "$work/tag.json" 1048576
+get "$api/commits/$tag" "$work/tag.json" 1048576 api-publication-commit
 publication=$(jq -er '.sha | select(test("^[a-f0-9]{40}$"))' "$work/tag.json")
 raw="https://raw.githubusercontent.com/hpoenixf/fundlix/$publication"
-get "$raw/.github/release.json" "$work/spec.json" 65536
+get "$raw/.github/release.json" "$work/spec.json" 65536 raw-publication-contract
 jq -e --arg version "${tag#v}" '.publish == true and .version == $version and
   (.candidateSha | test("^[a-f0-9]{40}$")) and
   (.deploymentAsset.sha256 | test("^[a-f0-9]{64}$"))' "$work/spec.json" >/dev/null
 candidate=$(jq -r .candidateSha "$work/spec.json")
 digest=$(jq -r .deploymentAsset.sha256 "$work/spec.json")
-get "$api/commits/$candidate" "$work/candidate.json" 1048576
+get "$api/commits/$candidate" "$work/candidate.json" 1048576 api-candidate-tree
 tree=$(jq -er '.commit.tree.sha | select(test("^[a-f0-9]{40}$"))' "$work/candidate.json")
-get "$api/releases/tags/$tag" "$work/release.json" 1048576
+get "$api/releases/tags/$tag" "$work/release.json" 1048576 api-release-assets
 jq -e --arg tag "$tag" --arg digest "sha256:$digest" '
   .tag_name == $tag and .draft == false and .prerelease == false and
   ([.assets[] | select(.name == "fundlix-linux-x64.tar.gz" and .digest == $digest)] | length) == 1
 ' "$work/release.json" >/dev/null
-get "$raw/install.sh" "$work/install.sh" 65536
+get "$raw/install.sh" "$work/install.sh" 65536 raw-installer
 # The installer itself downloads the official versioned assets anonymously,
 # rejects unsafe archive layouts and validates SHA256SUMS before extraction.
-clean bash "$work/install.sh" --version "$tag" --prefix "$work/releases"
+printf 'public-install phase=official-release-asset-download-and-install\n'
+if clean bash "$work/install.sh" --version "$tag" --prefix "$work/releases"; then
+  printf 'public-install phase=installed-identity\n'
+else
+  rc=$?
+  printf 'public-install failed phase=official-release-asset-download-and-install exit=%s\n' "$rc" >&2
+  exit "$rc"
+fi
 app="$work/releases/$tag"
 test "$(cat "$app/install.sha256")" = "$digest  fundlix-linux-x64.tar.gz"
 grep -Fxq "commit=$candidate" "$app/release.receipt"
