@@ -15,7 +15,7 @@ import zipfile
 
 
 # Pin the reviewed Release Doctor implementation; never run candidate code.
-DOCTOR_SHA256 = "9d6821bb71fe1d1ec3c93ddf6724ea305ec617c52ee9978e506cb4dcafc99a39"
+DOCTOR_SHA256 = "34bc6b2d9bd303c438a5491a99aa1ea270c8928246ba87dc4101ea78b8086706"
 POLICY_FILE = "stage-target.json"
 OBSERVATION_FILE = "stage-observation.json"
 DEFAULT_VERSION_BUDGET = 200

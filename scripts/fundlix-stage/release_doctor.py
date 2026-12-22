@@ -53,7 +53,8 @@ def _attested(att,pin):
     except (InvalidSignature,ValueError):raise Stop("INVALID_STAGE_SIGNATURE")
     return loadj(data)
 
-TIER_GROUPS = {10: (3, 3, 4), 20: (5, 5, 10), 30: (6, 6, 18)}
+QUESTION_COUNTS = (10, 20, 30)
+LEGACY_GROUPS = {"fixed": 3, "seeded": 3, "change": 4}
 
 def plan_size(plan):
     if plan["schema"] == "fundlix-release-preflight-plan@2":
@@ -62,13 +63,14 @@ def plan_size(plan):
         return 10
     need(plan["schema"] == "fundlix-release-preflight-plan@3", "PLAN_CANDIDATE_MISMATCH")
     n = plan.get("questionCount")
-    need(isint(n) and n in TIER_GROUPS, "INVALID_FROZEN_QUESTION_COUNT")
+    need(isint(n) and n in QUESTION_COUNTS, "INVALID_FROZEN_QUESTION_COUNT")
     rate, minimum = plan.get("minPassRateBps"), plan.get("minQualified")
     need(isint(rate) and 9000 <= rate <= 10000 and isint(minimum)
          and minimum == (n * rate + 9999) // 10000, "INVALID_FROZEN_QUALIFICATION")
     groups = plan.get("caseGroups")
-    need(type(groups) is dict and groups == dict(zip(("fixed","seeded","change"), TIER_GROUPS[n], strict=True))
-         and all(isint(v) for v in groups.values()), "TIER_COMPOSITION_MISMATCH")
+    need(type(groups) is dict and set(groups) == {"fixed","seeded","change"}
+         and all(isint(v) and v > 0 for v in groups.values()) and sum(groups.values()) == n,
+         "TIER_COMPOSITION_MISMATCH")
     budget = plan["profile"].get("maxRequestsPerVersion")
     need(isint(budget) and n <= budget <= 200, "STAGE_BUDGET_NOT_BOUND")
     return n
@@ -110,14 +112,15 @@ def check(b,root,pin=None,now=None):
         d={x[k]:x for x in rows};need(len(d)==n,"DUPLICATE_CASE");return d
     cp=index(plan["cases"],"caseId");ts=index(tasks["tasks"],"caseId");ms=index(manifest["cases"],"caseId");bs=index(book["cases"],"id")
     need(cp.keys()==ts.keys()==ms.keys()==bs.keys(),"MIXED_CASESETS")
-    groups=dict(zip(("fixed", "seeded", "change"), TIER_GROUPS[n], strict=True))
+    # The verified plan owns the mix. Only legacy evidence has a fixed 3/3/4 mix.
+    groups=plan["caseGroups"] if tiered else LEGACY_GROUPS
     need(collections.Counter(x["group"] for x in cp.values())==groups,"TIER_COMPOSITION_MISMATCH" if tiered else "NOT_3_3_4")
     strata=plan["selection"]["strata"]
     need(isinstance(plan["selection"]["seed"],str) and plan["selection"]["seed"].strip() and len(strata)==3 and {s["id"] for s in strata}=={"fixed","seeded","changes"},"STRATA_MISMATCH")
     for s in strata:
         group="change" if s["id"]=="changes" else s["id"]
         ids={k for k,r in cp.items() if r["group"]==group}
-        need(s["count"]==groups[group] and len(s["selected"])==s["count"] and set(s["selected"])==ids and ids<=set(s["candidates"]),"STRATA_MISMATCH")
+        need((not tiered or isint(s["count"])) and s["count"]==groups[group] and len(s["selected"])==s["count"] and set(s["selected"])==ids and ids<=set(s["candidates"]),"STRATA_MISMATCH")
     runs={}
     for key,t in ts.items():
         m=ms[key];p=cp[key];entry=bs[key];run=t["runId"];pr=t["promptSha256"]

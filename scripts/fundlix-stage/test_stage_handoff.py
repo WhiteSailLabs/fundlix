@@ -62,9 +62,9 @@ class StageHandoff(unittest.TestCase):
         path.write_bytes(js(self.policy))
         path.chmod(0o600)
 
-    def fixture_bundle(self, candidate=CANDIDATE, max_per_case=1, max_per_version=200, question_count=None, rate=9000):
+    def fixture_bundle(self, candidate=CANDIDATE, max_per_case=1, max_per_version=200, question_count=None, rate=9000, groups=None):
         cases, tasks, manifest, book, strata = [], [], [], [], []
-        counts={None:(3,3,4),10:(3,3,4),20:(5,5,10),30:(6,6,18)}[question_count]
+        counts=groups or {None:(3,3,4),10:(3,3,4),20:(5,5,10),30:(6,6,18)}[question_count]
         for group, count in zip(("fixed", "seeded", "change"), counts, strict=True):
             ids = []
             for i in range(count):
@@ -179,13 +179,37 @@ class StageHandoff(unittest.TestCase):
             reject({"minPassRateBps":rate},"INVALID_FROZEN_QUALIFICATION")
         for minimum in (17,19,18.0,True,None):
             reject({"minQualified":minimum},"INVALID_FROZEN_QUALIFICATION")
+        # Same total but different from the actual 5/5/10 case and strata inventories.
         reject({"caseGroups":{"fixed":6,"seeded":4,"change":10}},"TIER_COMPOSITION_MISMATCH")
+        for groups in ({"fixed":4,"seeded":5,"change":10}, {"fixed":0,"seeded":5,"change":15},
+                       {"fixed":-1,"seeded":5,"change":16}, {"fixed":True,"seeded":5,"change":14},
+                       {"fixed":"5","seeded":5,"change":10}, {"fixed":5,"seeded":15},
+                       {"fixed":5,"seeded":5,"change":10,"extra":0}):
+            reject({"caseGroups":groups},"TIER_COMPOSITION_MISMATCH")
         reject({"caseGroups":{"fixed":5.0,"seeded":5,"change":10}},"TIER_COMPOSITION_MISMATCH")
         reject({"questionCount":10,"minQualified":9,"caseGroups":{"fixed":3,"seeded":3,"change":4}},"FROZEN_BATCH_SIZE_MISMATCH")
         reject({"cases":correct["cases"][:-1]},"FROZEN_BATCH_SIZE_MISMATCH")
         bad=[dict(x) for x in correct["cases"]];bad[-1]["group"]="fixed"
         reject({"cases":bad},"TIER_COMPOSITION_MISMATCH")
         reject({"profile":{**correct["profile"],"maxRequestsPerVersion":201}},"STAGE_BUDGET_NOT_BOUND")
+
+    def test_authenticated_plan_can_choose_a_nondefault_group_mix(self):
+        self.fixture_bundle(question_count=20, groups=(4,5,11))
+        path=self.root/"plan.json"; plan=json.loads(path.read_bytes())
+        self.assertEqual(self.cmd(claim=False)["state"],"READY_FOR_HANDOFF")
+        plan["caseGroups"]={"fixed":5,"seeded":5,"change":10}
+        path.write_bytes(js(plan))
+        self.assertEqual(self.cmd(claim=False)["blocker"],"PLAN_DIGEST_MISMATCH")
+        self.assertFalse((self.control/"v2.0.0.claim.json").exists())
+
+    def test_legacy_mix_stays_exact_without_modern_fields(self):
+        self.fixture_bundle(question_count=10,groups=(2,3,5))
+        path=self.root/"plan.json"; plan=json.loads(path.read_bytes())
+        for key in ("questionCount","minPassRateBps","minQualified","caseGroups"): del plan[key]
+        plan["schema"]="fundlix-release-preflight-plan@2";raw=js(plan);path.write_bytes(raw)
+        self.bundle["files"]["plan"]["sha256"]=sha(raw)
+        self.bundle.pop("stage");self.write_bundle()
+        self.assertEqual(self.cmd(claim=False)["blocker"],"NOT_3_3_4")
 
     def test_stricter_rate_uses_integer_ceiling_and_survives_claim(self):
         self.fixture_bundle(question_count=20,rate=9501)
