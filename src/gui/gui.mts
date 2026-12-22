@@ -158,6 +158,7 @@ type PageState = {
   sendAcknowledged: boolean;
   loading: 'sent' | 'open' | null;
   loadFailed: boolean;
+  pollRecovery: 'idle' | 'paused' | 'retrying';
   pending: PendingTurn | null;
   failures: number;
   selection: number;
@@ -287,6 +288,7 @@ const state: PageState = {
   sendAcknowledged: false,
   loading: null,
   loadFailed: false,
+  pollRecovery: 'idle',
   pending: null,
   failures: 0,
   selection: 0,
@@ -1654,7 +1656,8 @@ function controls() {
   syncScheduleManagement();
   const loading = byId('conversation-state'),
     loadingText = byId('conversation-state-text');
-  loading.hidden = !state.loading && !state.loadFailed;
+  const pollRead = state.pollRecovery !== 'idle';
+  loading.hidden = !state.loading && !state.loadFailed && !pollRead;
   loading.dataset.loading = String(Boolean(state.loading));
   const status =
     state.loading === 'sent'
@@ -1663,9 +1666,16 @@ function controls() {
         ? '正在加载对话…'
         : state.loadFailed
           ? '暂时无法加载对话。'
-          : '';
+          : state.pollRecovery === 'retrying'
+            ? '正在重新读取任务状态…'
+            : pollRead
+              ? '暂时读不到最新状态。已显示的消息仍可阅读；重试只会查询，不会重新提交。'
+              : '';
   if (loadingText.textContent !== status) loadingText.textContent = status;
-  byId('conversation-retry').hidden = !state.loadFailed;
+  const retryRead = byId('conversation-retry');
+  retryRead.hidden = !state.loadFailed && !pollRead;
+  retryRead.disabled = state.pollRecovery === 'retrying';
+  retryRead.textContent = pollRead ? '重新查询状态' : '重新加载';
   byId('transcript').setAttribute('aria-busy', String(Boolean(state.loading)));
   byId('send-feedback').hidden = !state.sending;
   const working = state.detail?.messages.some((m) => m.working);
@@ -2837,14 +2847,34 @@ async function loadOlderTurns() {
 function scheduleRefresh() {
   clearTimeout(state.poll);
   if (!state.detail?.messages.some((m) => m.working)) return;
-  state.poll = setTimeout(
-    () =>
-      refresh().catch((error) => {
-        if (++state.failures < 3) scheduleRefresh();
-        else failed(error);
-      }),
-    500
-  );
+  const selection = state.selection;
+  state.poll = setTimeout(() => {
+    if (state.selection !== selection || state.pollRecovery !== 'idle') return;
+    const appliedBeforeRead = state.appliedRefresh;
+    void refresh().catch(() => {
+      if (state.selection !== selection || state.appliedRefresh !== appliedBeforeRead) return;
+      if (++state.failures < 3) scheduleRefresh();
+      else {
+        state.pollRecovery = 'paused';
+        controls();
+      }
+    });
+  }, 500);
+}
+async function retryPausedPoll() {
+  if (state.pollRecovery !== 'paused' || !state.conversation || state.loading || state.submitting)
+    return;
+  const selection = state.selection;
+  state.pollRecovery = 'retrying';
+  controls();
+  try {
+    // Read the existing conversation; do not select a different page or resend a turn.
+    await refresh();
+  } catch {
+    if (state.selection !== selection || state.pollRecovery !== 'retrying') return;
+    state.pollRecovery = 'paused';
+    controls();
+  }
 }
 async function refresh() {
   const selected = state.conversation,
@@ -2869,6 +2899,7 @@ async function refresh() {
   }
   if (stale()) return;
   state.appliedRefresh = seq;
+  state.pollRecovery = 'idle';
   // Whichever read wins for this selection also settles its loading UI.
   const resolving = Boolean(state.loading || state.loadFailed);
   state.loading = null;
@@ -2941,6 +2972,8 @@ async function select(id: string, messageId?: string) {
   }
   clearTimeout(state.poll);
   const selection = ++state.selection;
+  state.pollRecovery = 'idle';
+  state.failures = 0;
   state.conversation = id;
   if (changed || differentAnchor) {
     turnHistory = freshTurnHistory(messageId);
@@ -3630,7 +3663,12 @@ byId('new').addEventListener('click', () => {
     });
 });
 byId('stop').addEventListener('click', stopCurrentRun);
+window.addEventListener('online', () => void retryPausedPoll());
 byId('conversation-retry').addEventListener('click', () => {
+  if (state.pollRecovery !== 'idle') {
+    void retryPausedPoll();
+    return;
+  }
   if (state.loadFailed && !state.submitting && state.conversation)
     void select(state.conversation, conversationHash().messageId);
 });
