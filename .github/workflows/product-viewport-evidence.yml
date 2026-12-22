@@ -1,0 +1,40 @@
+name: Optional product-site viewport evidence
+
+# A candidate-only measurement, not a release/deployment job or required check.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/product-viewport-evidence.yml'
+      - 'docs-site/viewport-evidence.py'
+
+permissions:
+  contents: read
+
+jobs:
+  evidence:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Ensure the runner can render Chinese without missing-glyph boxes
+        run: |
+          if [ -z "$(fc-list ':lang=zh-cn' family)" ]; then
+            sudo apt-get -qq update
+            sudo apt-get -qq install --no-install-recommends fonts-noto-cjk
+          fi
+          fc-match -f '%{family}\n' ':lang=zh-cn'
+      - name: Render checked-out static pages with the runner's Chrome and ChromeDriver
+        run: python3 docs-site/viewport-evidence.py "$RUNNER_TEMP/fundlix-viewports"
+      - name: Save candidate screenshots and measured results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: product-viewport-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/fundlix-viewports/
+          if-no-files-found: error
+          retention-days: 14
