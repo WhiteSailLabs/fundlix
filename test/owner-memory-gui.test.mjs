@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { once } from 'node:events';
 import { memoryListPresentation, requestOwnerMemory } from '../dist/browser/owner-memory.mjs';
 const path = '/api/owner/memories';
@@ -219,10 +219,12 @@ test(
     await page.keyboard.press('Enter');
     assert.ok(await focused(entry + ' button'));
     assert.equal(calls.filter((call) => call.method !== 'GET').length, writesBeforeCancel);
-    if (process.env.GUI_OWNER_PREVIEW_SHOTS === '1')
+    if (process.env.GUI_OWNER_PREVIEW_SHOTS === '1') {
+      await mkdir('test-output', { recursive: true });
       await page.screenshot({
         path: 'test-output/owner-workspace-a-390-memory-keyboard-return.png'
       });
+    }
     await page.click(entry + ' button');
     await page.waitForSelector('#owner-memory-body', { visible: true });
     const first = stores.get('owner-a').get('first');
