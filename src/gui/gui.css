@@ -318,6 +318,12 @@ dialog::backdrop{background:#14282480}
 .memory-page-header h1{margin:.15rem 0}
 .memory-page-header p{margin:.25rem 0 .65rem}
 .memory-page-actions{display:flex;gap:.45rem;flex-wrap:wrap}
+.memory-filter:not([hidden]){display:grid;gap:.35rem;margin-block:1rem .45rem}
+.memory-filter label{font-size:.875rem;font-weight:650;color:var(--ink)}
+.memory-filter > div{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center}
+.memory-filter input{min-inline-size:8rem;inline-size:min(100%,20rem);flex:1 1 8rem;min-height:44px;padding:.5rem .65rem;border:1px solid var(--line);border-radius:.5rem;background:var(--paper);color:var(--ink);font-size:1rem}
+.memory-filter small{color:var(--muted)}
+.memory-filter small:empty{display:none}
 .memory-page-list{list-style:none;margin:.8rem 0;padding:0;display:grid;gap:.65rem}
 .memory-page-list > li,#owner-memory-page [data-memory=editor]{padding:.85rem;border-radius:.75rem;border:1px solid var(--line);background:var(--paper)}
 .memory-page-list .memory-badge{font-size:.83rem;font-weight:650;color:var(--muted);margin:0}

@@ -19,14 +19,25 @@ type MemoryControls = {
   form: HTMLFormElement;
   body: HTMLTextAreaElement;
   enabled: HTMLInputElement;
+  query: HTMLInputElement;
   list: HTMLUListElement;
 } & Record<
-  'add' | 'back' | 'refresh' | 'cancel' | 'save' | 'load-current' | 'keep' | 'use-current',
+  | 'add'
+  | 'back'
+  | 'refresh'
+  | 'cancel'
+  | 'save'
+  | 'load-current'
+  | 'keep'
+  | 'use-current'
+  | 'clear-query',
   HTMLButtonElement
 > &
   Record<
     | 'status'
     | 'overview'
+    | 'filter'
+    | 'filter-status'
     | 'empty'
     | 'editor'
     | 'editor-title'
@@ -108,6 +119,11 @@ const markup = `
     </div>
   </section>
 </section>
+<div data-memory="filter" class="memory-filter" hidden>
+  <label for="owner-memory-query">在本页记忆中查找</label>
+  <div><input id="owner-memory-query" data-memory="query" type="text" inputmode="search" autocomplete="off" spellcheck="false" maxlength="160" placeholder="输入记忆中的关键词"><button type="button" data-memory="clear-query" class="secondary" hidden>清除筛选</button></div>
+  <small data-memory="filter-status" role="status"></small>
+</div>
 <ul data-memory="list" class="memory-page-list" aria-label="记忆条目"></ul>`;
 
 export async function requestOwnerMemory(
@@ -151,6 +167,13 @@ export function memoryListPresentation(
   };
 }
 
+// This is a view of rows the owner already read, not a server-side recall.
+export function memoryTextMatches(texts: readonly MemoryText[], query: string) {
+  const normalize = (value: string) => value.normalize('NFKC').toLowerCase();
+  const term = normalize(query.trim());
+  return texts.map((row) => !term || normalize(row.body).includes(term));
+}
+
 export function mountOwnerMemory({
   root,
   navigate,
@@ -164,7 +187,8 @@ export function mountOwnerMemory({
   };
   const form = node('form'),
     body = node('body'),
-    enabled = node('enabled');
+    enabled = node('enabled'),
+    query = node('query');
   let scope: string | null | undefined,
     epoch = 0,
     rows: MemoryRow[] = [],
@@ -458,7 +482,39 @@ export function mountOwnerMemory({
       );
     });
   };
+  function applyFilter() {
+    const box = node('filter'),
+      info = node('filter-status'),
+      clear = node('clear-query');
+    box.hidden = !ready || (rows.length < 2 && !query.value);
+    query.disabled = clear.disabled = busy || Boolean(editor);
+    clear.hidden = !query.value;
+    const results = memoryTextMatches(rows, query.value);
+    for (const [i, item] of Array.from(node('list').children).entries())
+      (item as HTMLElement).hidden = results[i] === false;
+    const count = results.filter(Boolean).length;
+    info.textContent =
+      !box.hidden && query.value.trim()
+        ? count
+          ? '本页匹配 ' + count + ' / ' + rows.length + ' 条记忆。'
+          : '本页没有匹配的记忆。可以换个关键词，或清除筛选。'
+        : '';
+  }
+  function clearFilter() {
+    query.value = '';
+    applyFilter();
+    if (node('filter').hidden) node('add').focus();
+    else query.focus();
+  }
+  query.addEventListener('input', applyFilter);
+  query.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || event.isComposing || !query.value) return;
+    event.preventDefault();
+    clearFilter();
+  });
+  node('clear-query').addEventListener('click', clearFilter);
   function unavailable() {
+    query.value = '';
     importAvailable = false;
     resetImport();
     status('暂时无法访问记忆管理，请返回并重新登录。');
@@ -529,6 +585,7 @@ export function mountOwnerMemory({
     node('overview').hidden = !presentation.overview;
     node('empty').hidden = !presentation.empty || Boolean(editor);
     if (!redraw) {
+      applyFilter();
       for (const button of list.querySelectorAll('button'))
         button.disabled = busy || Boolean(editor);
       return;
@@ -559,6 +616,7 @@ export function mountOwnerMemory({
         return item;
       })
     );
+    applyFilter();
   }
   function update(row: MemoryRow) {
     const index = rows.findIndex((entry) => entry.id === row.id);
@@ -586,13 +644,12 @@ export function mountOwnerMemory({
   // Resolve the logical row in the new tree (or Add if it no longer exists).
   function focusEditorTrigger(id: string | null) {
     const index = id === null ? -1 : rows.findIndex((row) => row.id === id);
+    const item = index < 0 ? null : (node('list').children.item(index) as HTMLElement | null);
     const edit =
-      index < 0
-        ? null
-        : node('list')
-            .children.item(index)
-            ?.querySelector<HTMLButtonElement>('[data-memory-action="edit"]');
-    (edit ?? node('add')).focus();
+      item && !item.hidden
+        ? item.querySelector<HTMLButtonElement>('[data-memory-action="edit"]')
+        : null;
+    (edit ?? (id !== null && query.value && !node('filter').hidden ? query : node('add'))).focus();
   }
   function acceptMemoryList(data: unknown) {
     if (
@@ -776,6 +833,8 @@ export function mountOwnerMemory({
   });
   function hide() {
     if (!visible) return;
+    query.value = '';
+    applyFilter();
     resetImport();
     visible = false;
     root.hidden = true;
@@ -784,6 +843,7 @@ export function mountOwnerMemory({
   return {
     setScope(next: string | null) {
       if (next === scope) return;
+      query.value = '';
       importAvailable = false;
       resetImport();
       scope = next;
