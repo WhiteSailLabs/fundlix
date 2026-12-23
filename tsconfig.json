@@ -13,5 +13,6 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
+  "files": ["src/schedule-delivery/cli.mjs"],
   "include": ["src/**/*.mts", "src/data/**/*.mjs", "src/portfolio-ledger/fund-pdf-page.mjs", "test/types/**/*.mts"]
 }
