@@ -345,7 +345,10 @@ dialog::backdrop{background:#14282480}
 #owner-memory-page textarea{width:100%;resize:vertical;line-height:1.5}
 #owner-memory-page [data-memory=conflict]{border-block-start:1px solid var(--line);margin-top:.7rem;padding-top:.25rem}
 
-.workspace-page-back{min-height:44px}
+button.secondary.workspace-page-back{display:inline-flex;align-items:center;gap:.4rem;min-height:44px;padding-inline:.25rem .55rem;color:var(--primary);background:transparent;border-color:transparent}
+button.secondary.workspace-page-back::before{content:"";inline-size:.45rem;block-size:.45rem;border-inline-start:2px solid currentColor;border-block-end:2px solid currentColor;transform:rotate(45deg)}
+button.secondary.workspace-page-back:hover{background:var(--accent)}
+button.secondary.workspace-page-back[hidden]{display:none}
 .workspace-page-header{margin-block:.65rem .8rem}
 .workspace-page-header h1{margin:0;font-size:clamp(1.55rem,2.8vw,2.15rem);line-height:1.24}
 .workspace-page-header p{margin:.4rem 0}
@@ -461,6 +464,8 @@ dialog::backdrop{background:#14282480}
 .masthead{min-height:56px;border-bottom:1px solid var(--line);background:var(--paper)}
 .masthead-start{display:flex;align-items:center;gap:.55rem;min-width:0}
 .masthead .panel-toggle{min-height:44px}
+.workbench-brand{display:inline-flex;align-items:center;gap:.4rem;white-space:nowrap}
+.workbench-mark{display:inline-grid;place-items:center;inline-size:1.5rem;block-size:1.5rem;border-radius:.4rem;background:var(--primary);color:var(--paper);font-weight:750;line-height:1}
 .workbench-wordmark{font-size:1.03rem;font-weight:750;letter-spacing:-.035em;color:var(--primary);white-space:nowrap}
 .history{padding:1rem .8rem;background:var(--panel)}
 .history header{flex-wrap:wrap;gap:.35rem}
@@ -500,5 +505,10 @@ dialog::backdrop{background:#14282480}
   .intro > p{font-size:.9375rem}
   .history{background:var(--panel)}
 }
-@media(max-width:360px){.workbench-wordmark{display:none}}
+/* Keep the login mark visible at narrow widths; retain its full name for assistive tech. */
+@media(max-width:420px){.workbench-mark{display:none}}
+@media(max-width:360px){
+  .workbench-mark{display:inline-grid}
+  .workbench-wordmark{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+}
 @media(max-height:550px){.intro{margin-block-start:.5rem}.masthead{min-height:44px}}
