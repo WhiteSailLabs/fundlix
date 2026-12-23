@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
-import { buildEvalObservation } from '../src/eval-observation.mjs';
+import { buildEvalObservation, readEvalTimeline } from '../src/eval-observation.mjs';
 
 const cmd = promisify(execFile);
 const entry = fileURLToPath(new URL('../src/public-eval-cli.mjs', import.meta.url));
@@ -144,4 +144,31 @@ test('observation statuses diagnose actual missing, truncated, invalid and misma
   assert.equal(failure.runtime.status, 'completed');
   assert.equal(failure.evaluation.code, 'HTTP_ARTIFACT_CHECK_FAILED');
   assert.equal(failure.receipt.verifiedByHttp, false);
+});
+
+test('a reader with no errno leaves the timeline unavailable without swallowing the HTTP verdict', async () => {
+  const run = {
+    caseId: 'T1',
+    status: 'completed',
+    runId: 'r',
+    rootId: 'root',
+    directory: 'unused'
+  };
+  for (const reason of [null, undefined, new Error('internal reader detail')]) {
+    const read = async () => {
+      throw reason;
+    };
+    const missing = { status: 'unavailable', code: 'RUN_LOG_UNREADABLE' };
+    assert.deepEqual(await readEvalTimeline(run, read), missing);
+    const observation = await buildEvalObservation(
+      { cases: [run] },
+      { cases: [{ caseId: 'T1', status: 'failed', code: 'HTTP_ARTIFACT_CHECK_FAILED' }] },
+      read
+    );
+    assert.deepEqual(observation.cases[0].timeline, missing);
+    assert.deepEqual(observation.cases[0].evaluation, {
+      status: 'failed',
+      code: 'HTTP_ARTIFACT_CHECK_FAILED'
+    });
+  }
 });
