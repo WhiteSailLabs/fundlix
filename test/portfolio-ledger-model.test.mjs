@@ -136,3 +136,38 @@ test('extreme acknowledged valuation residual cannot overflow aggregate cents si
     /PORTFOLIO_AMOUNT_OVERFLOW/
   );
 });
+
+test('historical look-through only rejects a tie at the latest eligible disclosure per fund', async () => {
+  const { input } = inspectPortfolioInput(await fixture('january'));
+  const [old, other] = await fixture('compositions');
+  const conflicting = {
+    ...old,
+    sourceId: 'old-other',
+    exposures: [{ assetId: 'OTHER', industryId: 'OTHER', weightBps: 10000 }]
+  };
+  const revision = { ...old, disclosedOn: '2030-01-25', sourceId: 'corrected' };
+  const project = (rows) => portfolioLookThrough(input, 'synthetic-version', rows);
+  const expected = project([revision]);
+  assert.equal(expected.evidence[0].sourceId, 'corrected');
+  for (const [a, b] of [
+    [old, conflicting],
+    [conflicting, old]
+  ]) {
+    for (const rows of [
+      [a, b, revision],
+      [a, revision, b],
+      [revision, a, b]
+    ])
+      assert.deepEqual(project(rows), expected);
+    // A revision that is not public by the holdings date leaves the tie unresolved.
+    assert.throws(
+      () => project([a, b, { ...revision, disclosedOn: '2030-02-01' }]),
+      /AMBIGUOUS_PORTFOLIO_COMPOSITION/
+    );
+  }
+  // A current conflict in a different fund survives the first fund's correction.
+  assert.throws(
+    () => project([old, conflicting, other, { ...other, sourceId: 'other-source' }, revision]),
+    /AMBIGUOUS_PORTFOLIO_COMPOSITION/
+  );
+});

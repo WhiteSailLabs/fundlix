@@ -29,7 +29,7 @@ Each contribution is rounded to integer cents; the explicit residual closes the 
 
 ## Fund and industry look-through
 
-Composition entries record fund code, period end (`asOf`), public availability date (`disclosedOn`), source identifier and weighted constituents. Constituents may carry an industry ID. Historical queries only use disclosures both dated and available by the holdings date; later restatements do not leak backward. Overlapping funds are aggregated before calling the v1.0.14 look-through projector. Missing funds, undisclosed fund weights and unknown industries remain visible. They are not normalized away. Weights on incomplete portfolios explicitly use the known-value slice and `totalPortfolioWeightsAvailable: false`.
+Composition entries record fund code, period end (`asOf`), public availability date (`disclosedOn`), source identifier and weighted constituents. Constituents may carry an industry ID. Historical queries only use disclosures both dated and available by the holdings date; later restatements do not leak backward. For each fund, the latest eligible period wins, then the latest publication for that period. If two disclosures tie for that slot, the result is ambiguous. Once a single newer eligible disclosure supersedes them, an older collision does not block the result. Changing the order of those records does not resolve a tie. Overlapping funds are aggregated before calling the v1.0.14 look-through projector. Missing funds, undisclosed fund weights and unknown industries remain visible. They are not normalized away. Weights on incomplete portfolios explicitly use the known-value slice and `totalPortfolioWeightsAvailable: false`.
 
 ## Conversation and host integration
 
