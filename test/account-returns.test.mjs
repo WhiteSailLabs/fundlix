@@ -153,3 +153,51 @@ test('a full loss has period TWR -100% and no finite XIRR root; impossible balan
   assert.equal(impossible.twr.status, 'negative-balance');
   assert.equal(impossible.twr.rate, null);
 });
+
+test('initial deposit after opening starts TWR at funding, not at zero or at account opening', () => {
+  const first = '2025-07-01';
+  const data = {
+    opening: { date: '2025-01-01', valueCents: 0 },
+    closing: { date: '2026-07-01', valueCents: 11000 },
+    cashflows: [{ date: first, direction: 'deposit', cents: 10000 }],
+    marks: [{ date: first, valueCents: 0 }]
+  };
+  const r = get(data);
+  const funded = get({
+    ...data,
+    opening: { date: first, valueCents: 10000 },
+    cashflows: [],
+    marks: []
+  });
+  assert.equal(r.twr.status, 'computed');
+  assert.deepEqual(r.twr, funded.twr);
+  assert.equal(r.twr.segments.length, 1);
+  assert.equal(r.twr.segments[0].from, first);
+  near(r.twr.rate, 0.1);
+  near(r.xirr.annualRate, 0.1);
+
+  assert.equal(get({ ...data, marks: [] }).twr.status, 'missing-boundary-valuation');
+  assert.equal(get({ ...data, marks: [{ date: first, valueCents: 1 }] }).twr.status, 'zero-base');
+  const onlyDeposit = get({ ...data, closing: { date: first, valueCents: 10000 } });
+  assert.equal(onlyDeposit.twr.status, 'zero-base');
+  assert.equal(onlyDeposit.twr.rate, null);
+});
+
+test('an empty interval after full redemption is not reclassified as initial funding', () => {
+  const out = '2025-04-01';
+  const back = '2025-07-01';
+  const r = get({
+    cashflows: [
+      { date: out, direction: 'withdrawal', cents: 10000 },
+      { date: back, direction: 'deposit', cents: 10000 }
+    ],
+    marks: [
+      { date: out, valueCents: 10000 },
+      { date: back, valueCents: 0 }
+    ]
+  });
+  assert.equal(r.twr.status, 'zero-base');
+  assert.equal(r.twr.rate, null);
+  assert.equal(r.twr.at, out);
+  assert.equal(r.twr.segments.length, 1);
+});
