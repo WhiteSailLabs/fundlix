@@ -230,6 +230,7 @@ type Controls = Record<
   | 'schedule-cancel'
   | 'schedule-editor-retry'
   | 'conversation-retry'
+  | 'workspace-entry-retry'
   | 'turn-history-load'
   | 'turn-history-latest'
   | 'chart-skill-clear'
@@ -1739,6 +1740,7 @@ function controls() {
         : '提交演练';
   send.setAttribute('aria-label', send.title);
   send.dataset.retry = String(Boolean(state.pending));
+  byId('question').disabled = !state.workspace;
   byId('question').readOnly = Boolean(state.submitting || state.pending);
   const materialBusy = Boolean(state.submitting || state.pending);
   for (const field of materialFields()) field.disabled = materialBusy;
@@ -1754,7 +1756,7 @@ function controls() {
   byId('source').disabled = Boolean(
     state.submitting || state.pending || byId('pdf-file').files?.[0]
   );
-  byId('new').disabled = Boolean(state.submitting || state.pending);
+  byId('new').disabled = !state.workspace || Boolean(state.submitting || state.pending);
   for (const b of document.querySelectorAll<HTMLButtonElement>('[data-reuse-question]')) {
     b.disabled = Boolean(state.submitting || state.pending || byId('question').value.trim());
   }
@@ -3056,8 +3058,8 @@ async function select(id: string, messageId?: string) {
     return false;
   }
 }
-async function load() {
-  const workspace = await api<Workspace>('/api/workspace');
+async function load(initialWorkspace?: Workspace) {
+  const workspace = initialWorkspace ?? (await api<Workspace>('/api/workspace'));
   if (workspace.projectId !== state.workspace?.projectId) {
     state.readSources.clear();
     byId('history-search').value = '';
@@ -3767,6 +3769,7 @@ byId('conversation-retry').addEventListener('click', () => {
 byId('composer').addEventListener('submit', async (e) => {
   e.preventDefault();
   if (
+    !state.workspace ||
     state.submitting ||
     state.loading ||
     state.loadFailed ||
@@ -3935,9 +3938,8 @@ byId('composer').addEventListener('submit', async (e) => {
     controls();
   }
 });
-try {
-  initWorkbench();
-  await load();
+async function restoreWorkbench(initialWorkspace?: Workspace) {
+  await load(initialWorkspace);
   if (timelineOriginalScope) {
     // Never fall back to the first available conversation, or override the
     // exact timeline address with an unrelated pending local draft.
@@ -3977,11 +3979,93 @@ try {
           restoreDraft();
         } else message('上一笔提交仍待确认。重试将使用原消息编号。');
       }
-    } else restoreDraft();
+    } else {
+      restoreDraft();
+      render();
+    }
     if (!state.pending && !stored && legacy)
       message('发现旧版未确认提交，未重发。请先核对会话历史。');
   }
   controls();
+}
+
+async function readWorkspaceEntry(): Promise<Workspace> {
+  let response;
+  try {
+    response = await workspaceFetch('/api/workspace', { signal: AbortSignal.timeout(15000) });
+  } catch {
+    throw Error('GUI_ENTRY_TEMPORARILY_UNAVAILABLE');
+  }
+  if (response.status === 401 || response.status === 403 || response.redirected)
+    throw Error('GUI_ENTRY_SESSION_UNAVAILABLE');
+  if (response.status === 408 || response.status === 429 || response.status >= 500)
+    throw Error('GUI_ENTRY_TEMPORARILY_UNAVAILABLE');
+  if (!response.ok) throw Error('GUI_ENTRY_UNAVAILABLE');
+  try {
+    const workspace = await response.json();
+    if (
+      workspace &&
+      typeof workspace.projectId === 'string' &&
+      typeof workspace.mode === 'string' &&
+      Array.isArray(workspace.capabilities) &&
+      Array.isArray(workspace.conversations) &&
+      Array.isArray(workspace.sources)
+    )
+      return workspace;
+  } catch {
+    // A reachable reverse proxy may send HTML instead of a workspace response.
+  }
+  throw Error('GUI_ENTRY_TEMPORARILY_UNAVAILABLE');
+}
+const entryPanel = byId('workspace-entry-state'),
+  entryStatus = byId('workspace-entry-status'),
+  entryRetry = byId('workspace-entry-retry');
+let openingWorkspace = false;
+async function openWorkbench(retrying = false) {
+  if (openingWorkspace || state.workspace) return;
+  openingWorkspace = true;
+  try {
+    // The timeline keeps its existing workspace precondition and redirect path.
+    if (timelineOriginalScope) {
+      await restoreWorkbench();
+      return;
+    }
+    entryPanel.hidden = false;
+    entryPanel.dataset.loading = 'true';
+    entryRetry.disabled = true;
+    entryStatus.textContent = '正在连接工作台…';
+    byId('intro').hidden = true;
+    let workspace;
+    try {
+      workspace = await readWorkspaceEntry();
+    } catch (error) {
+      const code = error instanceof Error ? error.message : '';
+      const retryable = code === 'GUI_ENTRY_TEMPORARILY_UNAVAILABLE';
+      entryRetry.hidden = !retryable;
+      entryStatus.textContent = retryable
+        ? '暂时无法连接工作台。可以重新连接，不会发送问题。'
+        : code === 'GUI_ENTRY_SESSION_UNAVAILABLE'
+          ? '当前会话无法读取工作台。请检查登录状态或工作区权限。'
+          : '无法打开工作台。请检查服务入口。';
+      return;
+    }
+    entryRetry.hidden = true;
+    entryPanel.hidden = true;
+    if (retrying) byId('reading-pane').focus({ preventScroll: true });
+    await restoreWorkbench(workspace);
+  } catch (error) {
+    failed(error);
+  } finally {
+    openingWorkspace = false;
+    entryPanel.dataset.loading = 'false';
+    entryRetry.disabled = false;
+  }
+}
+
+entryRetry.addEventListener('click', () => void openWorkbench(true));
+try {
+  initWorkbench();
+  await openWorkbench();
 } catch (error) {
   failed(error);
 }
