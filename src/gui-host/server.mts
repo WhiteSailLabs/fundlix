@@ -1,3 +1,4 @@
+import { scheduledIdleTask } from './scheduled-idle.mts';
 import { accountMemory } from '../owner-memory/account.mts';
 import { scheduleManagementView } from '../schedule/management-view.mts';
 import { ownerCatalog, ownerDirectRead } from '../data/owner-readonly.mjs';
@@ -3251,12 +3252,21 @@ async function openWorkspace(
     }, 3600000);
     telemetryLoop.unref();
   }
+  const idleTask =
+    processRole === 'scheduled-worker' && dailyFence && !isolatedDailyOpenAITrial
+      ? scheduledIdleTask(
+          holdsDailyFence,
+          () => !used() && !dailyFlight && !digestFlight && !copyFlight,
+          hostSignal.signal
+        )
+      : undefined;
   // The isolated trial only runs on the launcher's explicit one-shot sweep.
   if (!isolatedDailyOpenAITrial && consumesDaily && (dailyAutorun || digestProfile)) {
     dailyLoop = setInterval(() => {
-      void sweepDaily().catch(() => {});
-      void sweepDigest().catch(() => {});
-      if (dailyBriefCopy) void sweepDailyBriefCopies().catch(() => {});
+      const ordinary = [sweepDaily(), sweepDigest()];
+      if (dailyBriefCopy) ordinary.push(sweepDailyBriefCopies());
+      if (idleTask) idleTask.tick(ordinary);
+      for (const work of ordinary) void work.catch(() => {});
     }, 15_000);
     dailyLoop.unref();
   }
@@ -3277,6 +3287,7 @@ async function openWorkspace(
         hostSignal.abort();
         closing = Promise.allSettled([
           ...working.values(),
+          idleTask?.drain(),
           dailyFlight,
           copyFlight,
           digestFlight,

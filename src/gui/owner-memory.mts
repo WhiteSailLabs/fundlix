@@ -581,6 +581,19 @@ export function mountOwnerMemory({
     enabled.checked = false;
     render();
   }
+  function acceptMemoryList(data: unknown) {
+    if (
+      !isRecord(data) ||
+      !Array.isArray(data.memories) ||
+      !data.memories.every((row: unknown) => valid(row))
+    )
+      throw Error('INVALID_MEMORY_LIST');
+    rows = data.memories;
+    importAvailable = data.memoryImport === true;
+    if (!importAvailable) resetImport();
+    ready = true;
+    readState = 'ready';
+  }
   function refresh() {
     return perform(async (active) => {
       readState = 'loading';
@@ -589,17 +602,7 @@ export function mountOwnerMemory({
       try {
         const data = await request('GET', PATH);
         if (!active()) return;
-        if (
-          !isRecord(data) ||
-          !Array.isArray(data.memories) ||
-          !data.memories.every((row: unknown) => valid(row))
-        )
-          throw Error('INVALID_MEMORY_LIST');
-        rows = data.memories;
-        importAvailable = data.memoryImport === true;
-        if (!importAvailable) resetImport();
-        ready = true;
-        readState = 'ready';
+        acceptMemoryList(data);
         status(rows.length ? `共 ${rows.length} 条记忆。` : '还没有保存的记忆。');
       } catch (error) {
         if (active()) {
@@ -693,13 +696,28 @@ export function mountOwnerMemory({
         status('可以保留草稿并继续编辑，或采用最新版本。');
       } catch (error) {
         if (!active()) return;
-        if (errorStatus(error) === 404) rows = rows.filter((entry) => entry.id !== id);
-        failure(
-          error,
-          errorStatus(error) === 404
-            ? '原记忆已删除。可复制当前草稿，再新增一条。'
-            : '暂时读不到最新版本。'
-        );
+        if (errorStatus(error) !== 404) {
+          failure(error, '暂时读不到最新版本。');
+          return;
+        }
+        // An item 404 can also conceal an expired owner session. Confirm
+        // collection access before treating the missing row as a deletion.
+        current = null;
+        try {
+          const data = await request('GET', PATH);
+          if (!active()) return;
+          acceptMemoryList(data);
+          if (rows.some((entry) => entry.id === id)) {
+            status('列表中仍有这条记忆，请重试读取最新版本。');
+            return;
+          }
+          status('当前列表已找不到原记忆。请复制当前草稿，取消编辑后可新增一条。');
+          if (visible) body.focus();
+        } catch (recheckError) {
+          if (!active()) return;
+          if (errorStatus(recheckError) === 404) unavailable();
+          else failure(recheckError, '暂时无法确认原记忆是否已删除。草稿已保留，请重试。');
+        }
       }
     });
   });
