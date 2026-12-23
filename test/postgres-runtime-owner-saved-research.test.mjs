@@ -164,7 +164,11 @@ test(
         question,
         sourceManifestSha256: manifestSha256
       });
-      const response = '# ' + label + '\n\nSaved from one synthetic source.';
+      const response =
+        '# ' +
+        label +
+        '\n\n' +
+        'Saved from one synthetic source.\n\n'.repeat(label === 'Blue owner' ? 40 : 1);
       const gateway = {
         mode: 'fixture',
         async next({ messages }) {
@@ -269,6 +273,75 @@ test(
     assert.equal(opened.json.citations[0].sha256, own.revision.sources[0].sha256);
     assert.match(opened.json.citations[0].excerpt, /Synthetic original for Blue owner/);
     assert.strictEqual(Object.hasOwn(opened.json, 'directory'), false);
+    if (process.env.GUI_PDF_PLAYWRIGHT) {
+      const { chromium } = await import(process.env.GUI_PDF_PLAYWRIGHT);
+      const browser = await chromium.launch({
+        executablePath: process.env.GUI_PDF_CHROMIUM,
+        headless: true
+      });
+      try {
+        for (const width of [390, 1280]) {
+          const page = await browser.newPage({ viewport: { width, height: 680 } });
+          page.setDefaultTimeout(5000);
+          const apiReads = [],
+            unexpectedMethods = [];
+          // Same signed-in loopback host/project/reports used by the HTTP
+          // assertions. This proxy only bridges the fixture's virtual origin.
+          await page.route('**/*', async (req) => {
+            const url = new URL(req.request().url());
+            if (url.origin !== origin) return req.abort();
+            if (req.request().method() !== 'GET') {
+              unexpectedMethods.push(req.request().method());
+              return req.abort();
+            }
+            const path = url.pathname + url.search;
+            if (path.startsWith('/api/')) apiReads.push(path);
+            const real = await send(app, path, { cookie: a });
+            return req.fulfill({
+              status: real.status,
+              contentType: real.headers['content-type'] || 'text/plain',
+              body: real.text
+            });
+          });
+          const url = origin + '/saved-research#' + ref;
+          await page.goto(url);
+          const jump = page.getByRole('button', { name: '查看 1 条原文引用' });
+          await jump.waitFor();
+          await page.locator('#saved-items a').first().waitFor();
+          const listReads = apiReads.filter((path) => path === rootPath).length;
+          assert.equal(listReads, 1);
+          assert.equal(apiReads.filter((path) => path === route).length, 1);
+          assert.ok((await page.locator('#saved-citations-title').boundingBox()).y > 680);
+          const before = [...apiReads];
+          await jump.focus();
+          await page.keyboard.press('Enter');
+          await page.waitForFunction(() => document.activeElement.id === 'saved-citations-title');
+          assert.match(
+            await page.locator('#saved-citation-items').innerText(),
+            /Synthetic original for Blue owner/
+          );
+          const citationHeading = await page.locator('#saved-citations-title').boundingBox();
+          assert.ok(citationHeading.y >= 0 && citationHeading.y + citationHeading.height <= 680);
+          await page.keyboard.press('Tab');
+          assert.equal(await page.evaluate(() => document.activeElement.id), 'saved-back-report');
+          await page.keyboard.press('Enter');
+          await page.waitForFunction(() => document.activeElement.id === 'saved-title');
+          assert.equal(page.url(), url);
+          assert.deepEqual(
+            apiReads,
+            before,
+            'in-page evidence navigation must not refetch or rerun'
+          );
+          assert.deepEqual(unexpectedMethods, [], 'navigating to evidence is read-only');
+          await page.goto(origin + '/saved-research#invalid');
+          await page.getByText('该成果链接已失效。', { exact: true }).waitFor();
+          assert.equal(await page.locator('#saved-jump-citations').isVisible(), false);
+          await page.close();
+        }
+      } finally {
+        await browser.close();
+      }
+    }
     await app.close();
 
     app = await launch();
