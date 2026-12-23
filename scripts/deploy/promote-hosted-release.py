@@ -152,12 +152,24 @@ class ApiNoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def public_stream(url, *, api=False):
-    # Ignore machine proxy variables/auth. No cookies, token or user-configured URL.
+    # Ignore machine proxy variables/auth. Never send API credentials to asset hosts.
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), ApiNoRedirect() if api else ReleaseRedirect())
     headers = {"User-Agent": "Fundlix-private-deployment/1"}
     if api:
         headers["Accept"] = "application/vnd.github+json"
-    return opener.open(urllib.request.Request(url, headers=headers), timeout=20)
+        token = os.environ.get("GITHUB_TOKEN")
+        if token and url.startswith("https://api.github.com/repos/" + REPO + "/"):
+            headers["Authorization"] = "Bearer " + token
+    try:
+        return opener.open(urllib.request.Request(url, headers=headers), timeout=20)
+    except urllib.error.HTTPError as exc:
+        if exc.code == 429 or (exc.code == 403 and
+                (exc.headers.get("X-RateLimit-Remaining") == "0" or exc.headers.get("Retry-After")
+                 or b"rate limit" in exc.read(4096).lower())):
+            raise Stop("GITHUB_RATE_LIMITED") from None
+        if exc.code in (401, 403):
+            raise Stop("GITHUB_RELEASE_ACCESS_DENIED") from None
+        raise
 
 
 def api_json(path):
@@ -208,12 +220,20 @@ def copy_public(url, size, target):
 
 def call(argv, *, payload=None, cwd, timeout=45):
     # Any credential delivery belongs to the existing supervisor, never the launcher.
-    # Its adapter receives only the request; ignore stderr rather than leaking diagnostics.
+    # Log only fixed categories. Adapter output can contain credentials.
     env = {"PATH": os.defpath, "LANG": "C", "LC_ALL": "C", "TMPDIR": str(cwd)}
-    with tempfile.TemporaryFile(dir=cwd) as sink:
+    with tempfile.TemporaryFile(dir=cwd) as sink, tempfile.TemporaryFile(dir=cwd) as errors:
         r = subprocess.run(argv, stdin=subprocess.DEVNULL if payload is None else None,
-                           input=payload, stdout=sink, stderr=subprocess.DEVNULL, env=env,
+                           input=payload, stdout=sink, stderr=errors, env=env,
                            cwd=cwd, timeout=timeout, check=False)
+        if r.returncode:
+            errors.seek(0)
+            diagnostic = errors.read(4096).lower()
+            category = next((label for marker, label in (
+                (b"permission denied", "permission"), (b"no such file", "missing-file"),
+                (b"timed out", "timeout"), (b"connection refused", "connection-refused")
+            ) if marker in diagnostic), "other" if diagnostic else "empty")
+            print(f"Hosted subprocess failed (exit={r.returncode}, stderr={category})", file=sys.stderr)
         sink.seek(0)
         raw = sink.read(LIMIT + 1)
     need(len(raw) <= LIMIT, "PRIVATE_RESPONSE_TOO_LARGE")

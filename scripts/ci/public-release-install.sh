@@ -17,8 +17,12 @@ mkdir "$work/user" "$work/empty-cwd"
 cd "$work/empty-cwd"
 get() {
   local phase=$4 status rc=0
+  local -a options=(--location)
+  if [[ "$1" == "$api/"* && -n "${GITHUB_TOKEN:-}" ]]; then
+    options=(--header "Authorization: Bearer $GITHUB_TOKEN")
+  fi
   printf 'public-install phase=%s\n' "$phase"
-  status=$(clean curl -q --fail-with-body --silent --show-error --location --retry 1 \
+  status=$(clean curl -q --fail-with-body --silent --show-error "${options[@]}" --retry 1 \
     --retry-max-time 15 --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 90 \
     --max-filesize "$3" --dump-header "$work/http.headers" --write-out '%{http_code}' \
     --output "$2" -- "$1") || rc=$?
@@ -60,6 +64,7 @@ jq -e --arg tag "$tag" --arg digest "sha256:$digest" '
   .tag_name == $tag and .draft == false and .prerelease == false and
   ([.assets[] | select(.name == "fundlix-linux-x64.tar.gz" and .digest == $digest)] | length) == 1
 ' "$work/release.json" >/dev/null
+unset GITHUB_TOKEN
 get "$raw/install.sh" "$work/install.sh" 65536 raw-installer
 # The installer itself downloads the official versioned assets anonymously,
 # rejects unsafe archive layouts and validates SHA256SUMS before extraction.
