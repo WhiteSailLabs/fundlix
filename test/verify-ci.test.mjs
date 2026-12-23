@@ -73,3 +73,23 @@ test('Verify plans precisely the old npm test glob and requires all shard jobs',
   assert.equal(shards.filter((shard) => shard.length === 0).length, 0);
   assert.deepEqual(shards.flat().sort(), expected);
 });
+
+test('Verify requires real synthetic owner browser coverage on one existing shard', () => {
+  const workflow = readFileSync(
+    new URL('../.github/workflows/verify.yml', import.meta.url),
+    'utf8'
+  );
+  const step = workflow
+    .split('name: Qualify synthetic owner workspace in real Chrome')[1]
+    .split('name: Preserve synthetic owner viewport evidence')[0];
+  assert.match(step, /if: matrix\.index == 1/u);
+  assert.match(step, /shell: bash/u);
+  assert.match(step, /puppeteer-core@\d+\.\d+\.\d+/u);
+  assert.match(step, /command -v google-chrome/u);
+  assert.match(step, /export GUI_MEMORY_PUPPETEER=/u);
+  assert.match(step, /export GUI_OWNER_PREVIEW_PUPPETEER=/u);
+  for (const file of ['owner-workspace-browser', 'owner-memory-gui', 'schedule-browser'])
+    assert.ok(step.includes('test/' + file + '.test.mjs'));
+  assert.ok(step.includes("grep -Fx '# skipped 0'"));
+  assert.doesNotMatch(step, /continue-on-error|\|\| true/u);
+});

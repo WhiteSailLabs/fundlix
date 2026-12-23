@@ -2,6 +2,60 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { launchOwnerWorkspacePreview } from '../scripts/acceptance/preview-owner-workspace.mjs';
 
+test('loopback preview fixture can start without PostgreSQL or external credentials', async (t) => {
+  const app = await launchOwnerWorkspacePreview();
+  t.after(() => app.close());
+  const send = (path, options = {}) => fetch(app.origin + path, options);
+  assert.equal((await send('/api/workspace')).status, 403);
+  assert.equal((await send('/account/login')).status, 200);
+  assert.equal((await send('/account/login.mjs')).status, 200);
+  const login = (password) =>
+    send('/api/auth/sign-in/email', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: app.signIn.email, password })
+    });
+  assert.equal((await login('wrong synthetic password')).status, 401);
+  const signedIn = await login(app.signIn.password);
+  assert.equal(signedIn.status, 200);
+  const cookie = signedIn.headers.get('set-cookie').split(';')[0];
+  const options = { headers: { cookie } };
+  const workspace = await (await send('/api/workspace', options)).json();
+  assert.equal(workspace.capabilities.includes('daily-watch'), true);
+  const schedules = await (await send('/api/schedule-management', options)).json();
+  assert.equal(schedules.items[0].state, 'enabled');
+  assert.equal(schedules.items[0].latest, null);
+  assert.equal(schedules.items[1].state, 'paused');
+  assert.equal(schedules.items[1].latest.state, 'completed');
+  const watch = await (await send('/api/daily-watch', options)).json();
+  assert.equal(watch.emailAvailable, false);
+  assert.equal(watch.digest.available, false);
+  assert.equal(
+    await (await send('/api/owner/memories', options)).json().then((x) => x.memories.length),
+    2
+  );
+  app.setMemoryUnavailable(true);
+  assert.equal((await send('/api/owner/memories', options)).status, 503);
+  app.setScheduleUnavailable(true);
+  assert.equal((await send('/api/schedule-management', options)).status, 503);
+  app.setDataAvailable(false);
+  assert.equal(
+    Object.hasOwn(await (await send('/api/workspace', options)).json(), 'usageScope'),
+    false
+  );
+  assert.equal(
+    (
+      await send('/api/owner/data/query', {
+        method: 'POST',
+        headers: { cookie },
+        body: '{}'
+      })
+    ).status,
+    403
+  );
+  assert.deepEqual(app.dataRequests, []);
+});
+
 test(
   'split owner workspace uses real routes and fits both phone and desktop screens',
   {
@@ -43,14 +97,62 @@ test(
         text
       );
     assert.equal((await fetch(app.origin + '/api/workspace')).status, 403);
-    for (const width of [390, 1440]) {
-      await page.setViewport({ width, height: width === 390 ? 844 : 990, isMobile: width === 390 });
-      await page.goto(app.origin + '/preview/sign-in');
+    const viewportFits = async (label) => {
+      assert.ok(
+        await page.evaluate(() => {
+          if (document.documentElement.scrollWidth > innerWidth + 1) return false;
+          return [
+            ...document.querySelectorAll(
+              '#reading-pane, #owner-memory-page, #schedule-management-pane'
+            )
+          ]
+            .filter((node) => node.getClientRects().length && node.clientWidth > 0)
+            .every((node) => node.scrollWidth <= node.clientWidth + 1);
+        }),
+        label + ' overflows the viewport'
+      );
+    };
+    for (const width of [390, 1440, 320]) {
+      await page.setViewport({ width, height: width < 600 ? 844 : 990, isMobile: width < 600 });
+      // Actual account page and browser module, but ephemeral, loopback-only
+      // credentials. A rejected attempt must not reveal or grant a session.
+      await page.goto(app.origin + '/account/login');
+      if (width !== 390) {
+        await page.waitForSelector('#logout', { visible: true });
+        await page.click('#logout');
+      }
+      await page.waitForSelector('#login button', { visible: true });
+      await viewportFits('login at ' + width);
+      await page.type('#email', app.signIn.email);
+      await page.type('#password', 'incorrect fixture password');
+      await page.click('#login button');
+      await waitText('#status', '操作未完成');
+      await page.waitForFunction(() => document.querySelector('#password').value === '');
+      assert.equal(await page.$eval('#session', (node) => node.hidden), true);
+      if (process.env.GUI_OWNER_PREVIEW_SHOTS === '1')
+        await page.screenshot({ path: `test-output/owner-workspace-a-${width}-login-error.png` });
+      await page.type('#password', app.signIn.password);
+      await page.click('#login button');
+      await page.waitForSelector('#session a', { visible: true });
+      await page.click('#session a');
+      await page.waitForSelector('#owner-memory-link:not([hidden])');
+      await viewportFits('workspace at ' + width);
       assert.equal(await page.$('#home-recommendations'), null);
       await page.waitForSelector('#owner-memory-link:not([hidden])');
       await pick('#owner-memory-link');
       await waitText('#owner-memory-page [role="status"]', '共 2 条');
       assert.equal(await visiblePrimary('[data-memory="add"]'), true);
+      await viewportFits('memory at ' + width);
+      await waitText('[data-memory="overview"]', '已启用 1 条');
+      app.setMemoryUnavailable(true);
+      await page.click('[data-memory="refresh"]');
+      await waitText('#owner-memory-page [role="status"]', '暂时读不到');
+      await waitText('[data-memory="overview"]', '上次读取');
+      assert.equal((await page.$$('[data-memory="list"] li')).length, 2);
+      assert.equal(await page.$eval('[data-memory="empty"]', (node) => node.hidden), true);
+      app.setMemoryUnavailable(false);
+      await page.click('[data-memory="refresh"]');
+      await waitText('#owner-memory-page [role="status"]', '共 2 条');
       assert.equal(
         await page.$eval('[data-memory="back"]', (node) => node.textContent),
         '返回工作台'
@@ -69,9 +171,47 @@ test(
         await page.$eval('.schedule-management-state', (node) => node.textContent),
         '已启用'
       );
+      await viewportFits('schedule at ' + width);
+      const scheduleRows = await page.$$eval('.schedule-management-row', (rows) =>
+        rows.map((row) => row.innerText)
+      );
+      assert.match(scheduleRows[0], /已启用/);
+      assert.match(scheduleRows[0], /还没有执行记录/);
+      assert.match(scheduleRows[1], /已暂停/);
+      assert.match(scheduleRows[1], /2026-12-09.*已完成/);
       if (process.env.GUI_OWNER_PREVIEW_SHOTS === '1')
         await page.screenshot({ path: `test-output/owner-workspace-a-${width}-schedule.png` });
+      // A data-only catalog must stay visible without a chat skill, and a
+      // fixture response must never trigger a model or write into a conversation.
+      await page.click('#schedule-management-pane > button');
+      await page.click('#chart-skill-picker > summary');
+      await page.click('#owner-direct-data-toggle');
+      await page.waitForSelector('#owner-direct-data select', { visible: true });
+      assert.equal(await page.$eval('#chat-tool-choice', (node) => node.hidden), true);
+      const requestCount = app.dataRequests.length;
+      await page.$eval('#owner-direct-data input[data-field=on]', (node) => {
+        node.value = '2026-12-09';
+        node.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await page.click('#owner-direct-data button');
+      await waitText('.direct-data-result', '1.234 %');
+      assert.deepEqual(app.dataRequests.slice(requestCount), [
+        { handle: 'sofr', on: '2026-12-09' }
+      ]);
+      await viewportFits('data tools at ' + width);
+      if (process.env.GUI_OWNER_PREVIEW_SHOTS === '1')
+        await page.screenshot({ path: `test-output/owner-workspace-a-${width}-data.png` });
+      app.setDataAvailable(false);
+      await page.reload();
+      await page.waitForFunction(() => !document.getElementById('owner-memory-link').hidden);
+      assert.equal(await page.$eval('#chart-skill-picker', (node) => node.hidden), true);
+      assert.equal(app.dataRequests.length, requestCount + 1);
+      app.setDataAvailable(true);
+      await page.reload();
+      await page.waitForSelector('#owner-memory-link:not([hidden])');
       if (width !== 390) continue;
+      await pick('#schedule-management-link');
+      await waitText('#schedule-management-pane', '每个工作日关注黄金与纳指');
       app.setScheduleUnavailable(true);
       await page.click('#schedule-management-pane > button');
       await pick('#schedule-management-link');
