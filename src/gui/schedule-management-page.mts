@@ -56,6 +56,15 @@ function stateLabel(state: string): string {
     ? stateNames[state as keyof typeof stateNames]
     : '等待更新';
 }
+// Keep the authoritative text visible; color is a secondary scanning cue.
+// Recurring task configuration and its most recent execution are independent.
+function stateTone(state: string) {
+  if (['enabled', 'completed'].includes(state)) return 'positive';
+  if (['confirmed', 'running', 'submitted'].includes(state)) return 'progress';
+  if (['needs-review', 'autorun-off', 'delivery-unavailable'].includes(state)) return 'attention';
+  if (['missed', 'failed'].includes(state)) return 'error';
+  return 'neutral';
+}
 
 export function scheduleRows(view: ScheduleView | null) {
   if (view?.schemaVersion !== 'schedule-management-view@1' || !Array.isArray(view.items)) {
@@ -70,6 +79,8 @@ export function scheduleRows(view: ScheduleView | null) {
       title:
         typeof item.title === 'string' && item.title.trim() ? item.title : kindNames[item.kind],
       stateLabel: stateLabel(item.state),
+      stateTone: stateTone(item.state),
+      lastRunTone: item.latest ? stateTone(item.latest.state) : 'neutral',
       when: [item.localTime ?? item.scheduledAt, item.timeZone].filter(Boolean).join(' · '),
       lastRun: item.latest
         ? [item.latest.date, stateLabel(item.latest.state)].filter(Boolean).join(' · ')
@@ -140,13 +151,21 @@ export function mountScheduleManagementPage({
       for (const item of list) {
         const row = make('article', '', 'schedule-management-row');
         const detail = make('div');
+        const lastRun = make(
+          'p',
+          '最近执行：' + item.lastRun,
+          'muted schedule-management-execution'
+        );
+        lastRun.dataset.tone = item.lastRunTone;
         detail.append(
           make('h2', item.title),
           make('p', [item.when, kindNames[item.kind]].filter(Boolean).join(' · '), 'muted'),
-          make('p', '最近执行：' + item.lastRun, 'muted')
+          lastRun
         );
         const actions = make('div', '', 'schedule-management-row-actions');
-        actions.append(make('span', item.stateLabel, 'schedule-management-state'));
+        const badge = make('span', item.stateLabel, 'schedule-management-state');
+        badge.dataset.tone = item.stateTone;
+        actions.append(badge);
         if (item.capabilities?.edit === true) {
           actions.append(button('编辑', () => openEditor({ mode: 'edit', item })));
         }
