@@ -121,7 +121,7 @@ test(
     assert.equal(peak, 1);
     const filter = '.schedule-alert-filter';
     const shown = () =>
-      page.$eval('.schedule-management-row', (cards) =>
+      page.$$eval('.schedule-management-row', (cards) =>
         cards
           .filter((card) => card.getClientRects().length)
           .map((card) => card.querySelector('h2').textContent)
