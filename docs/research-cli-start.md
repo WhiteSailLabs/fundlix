@@ -40,31 +40,62 @@ Astra 使用官方模型 ID，不声称锁定不可变快照；使用 `fixtures/
 <a id="first-pdf"></a>
 ### First PDF without a key / 首份 PDF 先不发请求
 
-Start with a single trusted **text-layer PDF**. This rehearsal selects one local file, freezes what was selected and queues a task without sending anything. It does not generate a report or verify any real fund. Use the [v2.0.4 Linux x64 release archive](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.4), verify its published SHA-256, and run the commands below from the extracted archive root with Node.js 26.15.1. This is the full release archive’s Research CLI, not the npm `fundlix demo` or the text-only `run ask` above. No PostgreSQL or Docker is needed for this path.
+You can register one trusted, text-layer PDF from an **empty directory** with the published npm CLI. No source checkout, server, Docker, PostgreSQL or model key. The online installation downloads software; the rehearsal afterward reads local files and does not dispatch a model. It produces a queued Run, **not a research answer**.
 
-先选一份可信、带文字层的 PDF。这次只选定本地文件、冻结清单并登记任务，不发题、不生成报告，也不核验真实基金。下载并按发布页给出的 SHA-256 校验上面链接的 v2.0.4 Linux x64 归档，用 Node.js 26.15.1 在解包根目录执行；这不是 npm 包的 `fundlix demo`，也不是上面的纯文本 `run ask`。此路径不用 PostgreSQL 或 Docker。
+在空目录安装下列固定版本即可；不用下载整套 Linux 归档。安装和获取合成样本需要联网，但选文件、排队和回读都是本地操作。演练不会给出基金结论、生成报告或验证发行方身份。
 
-Use a fresh `first-pdf` directory. The copied Orion document is synthetic. To inspect your own trusted document locally, replace the source of the `cp` command with its explicit path (keep the same destination); do not point the file list at a folder, glob or URL. / 用一个新的 `first-pdf` 目录。Orion 是合成样例；按自己的材料演练时，只把 `cp` 的来源换成可信文件的明确路径，保留目标路径。不传文件夹、通配符或网址。
+```sh
+npm install --ignore-scripts --omit=optional --no-audit --no-fund --save-exact @fundlix/cli@2.0.2
+cli() { ./node_modules/.bin/fundlix research "$@"; }
+```
+
+Pick **one** trusted local PDF and set `PDF` to its path (not a folder, URL or glob). For a reproducible public example, use this fictional Orion document. / 自己的可信文件只需设定 `PDF` 路径，不要上传。也可以用下面的合成样例，先核对文件字节：
+
+```sh
+curl -fsSL 'https://raw.githubusercontent.com/hpoenixf/fundlix/1e97941ac407b553351dd5ded198ec7cadec2584/fixtures/financial-report/orion-fy2025.pdf' -o orion.pdf &&
+  node -e 'const b=require("node:fs").readFileSync("orion.pdf");if(require("node:crypto").hash("sha256",b)!=="03ca994eb0da2af67e49fcee1fa15aea639efb0c7b8fe803128361727999d0c0")throw Error("Unexpected PDF bytes")' &&
+  PDF="$PWD/orion.pdf"
+```
+
+**Already using the verified [v2.0.4 Linux x64 archive](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.4)?** Skip the install and download. From its extracted root with Node 26.15.1, set `cli() { node dist/src/research-cli.mjs "$@"; }` and `PDF="$PWD/dist/fixtures/financial-report/orion-fy2025.pdf"`. Both routes use the same steps below. / 已有校验过的归档可直接走同一套演练，不需要再安装 npm 包。
 
 ```sh
 (
   set -eu
+  umask 077
   mkdir first-pdf
-  cp dist/fixtures/financial-report/orion-fy2025.pdf first-pdf/source.pdf
+  cp "${PDF:?Set PDF to one trusted local file}" first-pdf/source.pdf
   printf '%s\n' '["first-pdf/source.pdf"]' > first-pdf/files.json
   printf '%s\n' 'What is disclosed? Cite the physical PDF page. If undisclosed, say so.' > first-pdf/question.txt
   cat > first-pdf/config.json <<'JSON'
 {"schemaVersion":"research-project@1","gateway":{"mode":"fixture","provider":"fixture","protocol":"fixture@1","model":"offline"},"capabilities":["report","pdf"],"limits":{"maxRounds":20,"maxTools":32,"timeoutMs":300000,"model":24,"tool":40}}
 JSON
-  cli() { node dist/src/research-cli.mjs "$@"; }
   cli project init --project first-pdf/project --config first-pdf/config.json
   cli source import --project first-pdf/project --files first-pdf/files.json > first-pdf/import.json
   manifest=$(node -p 'require("./first-pdf/import.json").manifestSha256')
-  cli source list --project first-pdf/project --manifest "$manifest"
+  cli source list --project first-pdf/project --manifest "$manifest" > first-pdf/list.json
   cli run submit --project first-pdf/project --run pdf-dry --question first-pdf/question.txt --manifest "$manifest"
-  cli run inspect --project first-pdf/project --run pdf-dry
+  cli run inspect --project first-pdf/project --run pdf-dry > first-pdf/inspect.json
+  node - <<'JS'
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const read = name => JSON.parse(readFileSync('first-pdf/' + name));
+const { manifestSha256, manifest: { files } } = read('list.json');
+const run = read('inspect.json');
+assert.equal(files.length, 1);
+assert.equal(files[0].kind, 'pdf');
+assert.equal(files[0].originalSha256, require('node:crypto').hash('sha256', readFileSync('first-pdf/source.pdf')));
+assert.equal(manifestSha256, read('import.json').manifestSha256);
+assert.equal(run.sourceManifestSha256, manifestSha256);
+assert.equal(run.runId, 'pdf-dry');
+assert.equal(run.phase, 'ready');
+assert.equal(run.run.rootUsage.model, 0);
+console.log('One local PDF bound to the queued Run; zero model calls. No answer yet.');
+JS
 )
 ```
+
+Maintainer replay (Linux, Node 24.24.0, published `@fundlix/cli@2.0.2`, optional Data omitted): one original PDF, a matching manifest in a separate `run inspect` process, zero model calls. Reading a report at this point exited 1 with `PROJECT_REPORT_NOT_READY`. This is not an independent-user timing or a live PDF-answer test. / 这是实际 npm 安装包的本地回放，不是初访用户五分钟完成研究的证据。
 
 The list must show exactly one `pdf` and its `originalSha256`. The manifest hash identifies the frozen selection, not the issuer. `run inspect` should show the same `sourceManifestSha256` and `rootUsage.model: 0`; `ready` is not answered. A second PDF is rejected (`PROJECT_SOURCE_LIMIT_PDFS`). Running `work` on this offline project refuses (`CLI_LIVE_WORK_REQUIRED`); attempting to read a report now returns `PROJECT_REPORT_NOT_READY`. / 清单应只列出一份 PDF 和原文件摘要；清单摘要绑定所选文件，不验证发行方身份。检查 Run 上的 `sourceManifestSha256` 一致、模型用量为 0；`ready` 不是已作答。两份 PDF 会被拒绝；演练项目不能 `work`，此时也没有可读报告。
 
