@@ -9,6 +9,7 @@ test('loopback preview fixture can start without PostgreSQL or external credenti
   assert.equal((await send('/api/workspace')).status, 403);
   assert.equal((await send('/account/login')).status, 200);
   assert.equal((await send('/account/login.mjs')).status, 200);
+  assert.equal((await send('/account/login.css')).status, 200);
   const login = (password) =>
     send('/api/auth/sign-in/email', {
       method: 'POST',
@@ -146,6 +147,14 @@ test(
       }
       await page.waitForSelector('#login button', { visible: true });
       await viewportFits('login at ' + width);
+      assert.equal(await page.title(), 'Fundlix · 工作台登录');
+      assert.equal(
+        await page.$eval('.login-card', (node) => getComputedStyle(node).borderTopLeftRadius),
+        '16px'
+      );
+      for (const control of ['#email', '#password', '#login button']) {
+        assert.ok(await visiblePrimary(control), 'login control must be visible and at least 44px');
+      }
       await page.type('#email', app.signIn.email);
       await page.type('#password', 'incorrect fixture password');
       await page.click('#login button');

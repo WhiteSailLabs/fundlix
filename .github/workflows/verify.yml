@@ -55,6 +55,13 @@ jobs:
         if: matrix.index == 1
         shell: bash
         run: |
+          # Hosted Chrome lacks Chinese glyphs by default. Install a real
+          # CJK font so viewport evidence measures the actual text layout.
+          if ! fc-match -f '%{family}\n' ':lang=zh-cn' | grep -F 'Noto Sans CJK'; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+          fi
+          fc-match -f '%{family}\n' ':lang=zh-cn' | grep -F 'Noto Sans CJK'
           support="$RUNNER_TEMP/owner-ui-browser"
           npm install --prefix "$support" --no-save --no-package-lock --ignore-scripts --no-audit --no-fund puppeteer-core@25.19.0
           export GUI_MEMORY_PUPPETEER="$support/node_modules/puppeteer-core/lib/puppeteer/puppeteer-core.js"
