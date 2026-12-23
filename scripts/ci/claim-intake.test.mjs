@@ -77,13 +77,15 @@ function autoFixture(intake = {}) {
   const issue = {
     state: 'open',
     labels: ['good first issue', ...(intake.priority ? [] : ['claim:auto']), ...(intake.priority ? ['first-time-priority'] : [])].map(name => ({ name })),
+    created_at: intake.createdAt,
     body: intake.body ?? '**Build / 实际功能**\n\n> **Claiming / 认领**: Open to everyone from publication. Comment before working and wait for a maintainer to confirm; one active claim per person.',
   }
   const e = clean()
   if (intake.command) e.comment.body = intake.command
+  if (intake.claimAt) e.comment.created_at = intake.claimAt
   if (intake.plain) issue.labels = [{name: 'good first issue'}]
   if (intake.marked) issue.labels.push({name: marker})
-  return { calls, notes, repo, note: msg => notes.push(msg), api: async (path, req) => {
+  return { calls, notes, event: e, repo, note: msg => notes.push(msg), api: async (path, req) => {
     calls.push([path, req])
     if (req?.method === 'POST' && path.endsWith('/assignees')) {
       assignees = [{ login: intake.wrongAssignee ? 'someone-else' : e.comment.user.login }]
@@ -191,4 +193,46 @@ test('a previous review label does not reserve an otherwise eligible unassigned 
   const held = autoFixture({plain: true, marked: true, command: 'claim', comments: [event.comment], timeline: [{event: 'connected'}]})
   assert.equal(await runIntake(event, held), 'already-marked')
   assert.equal(held.calls.filter(([, r]) => r?.method === 'POST').length, 0)
+})
+
+const explicitPriority = (deadline = '2026-12-20 19:31 Asia/Shanghai (UTC+08:00)') =>
+  '**AI-friendly maintenance / 欢迎 AI 辅助的维护任务**\n\n> **Claiming / 认领**: First-time Fundlix contributors only until **`' + deadline +
+  '`**. A first-time contributor has no PR previously merged into Fundlix. If this issue is still unclaimed at the deadline, anyone may claim it.'
+const publishedPriority = '**Task type / 任务类型:** Easy / 简单 · AI-friendly\n\n### Claiming / 认领\n' +
+  'First-time Fundlix contributors have priority for 48 hours after creation. After that, an unclaimed issue opens to everyone. Post a standalone `/claim` and wait for confirmation; one active starter issue per contributor. / 创建起 48 小时内，新贡献者优先；到期仍未认领则对所有人开放。单独留言 `/claim` 并等确认。'
+const priorMerge = { incomplete_results: false, total_count: 1, items: [{}] }
+
+test('optional priority label cannot bypass a prose-defined future deadline', async () => {
+  for (const body of [explicitPriority(), publishedPriority,
+    '**Task type / 任务类型:** AI-friendly maintenance / 欢迎 AI 辅助维护\n\n### Claiming / 认领\nFirst-time contributors (no merged Fundlix PR) have priority until **2026-12-20 19:31 Beijing time (UTC+08:00)**. / 首次贡献者优先至北京时间 2026-12-20 19:31。']) {
+    const f = autoFixture({plain: true, body, createdAt: '2026-12-18T11:29:17Z', claimAt: '2026-12-20T11:00:00Z', search: priorMerge})
+    assert.equal(await runIntake(f.event, f), 'summary-only')
+    assert.ok(f.calls.some(([path]) => path.startsWith('/search/issues?')))
+    assert.equal(f.calls.some(([, r]) => r?.method === 'POST'), false)
+    const fresh = autoFixture({plain: true, body, createdAt: '2026-12-18T11:29:17Z', claimAt: '2026-12-20T11:00:00Z'})
+    assert.equal(await runIntake(fresh.event, fresh), 'approved')
+    assert.ok(fresh.calls.some(([path])=>path.startsWith('/search/issues?')))
+  }
+})
+
+test('after the precise prose deadline the old priority label is only a cue', async () => {
+  for (const [body, claimAt] of [[explicitPriority(), '2026-12-20T11:31:00Z'],
+    [publishedPriority, '2026-12-20T11:29:17Z']]) {
+    const f = autoFixture({priority: true, body, createdAt:'2026-12-18T11:29:17Z', claimAt, search: priorMerge})
+    assert.equal(await runIntake(f.event, f), 'approved')
+    assert.equal(f.calls.some(([path])=>path.startsWith('/search/issues?')), false)
+  }
+})
+
+test('unresolved or invalid priority timestamps do not approve a returning contributor', async () => {
+  for (const [body, createdAt, claimAt] of [
+    [explicitPriority('2026-02-30 19:31 Asia/Shanghai (UTC+08:00)'), '2026-12-18T11:29:17Z', '2026-12-20T11:31:00Z'],
+    [publishedPriority, undefined, '2026-12-20T11:31:00Z'],
+    [explicitPriority(), '2026-12-18T11:29:17Z', undefined],
+    [publishedPriority, '2026-12-18T11:29:17Z', '2026-12-18T11:00:00Z'],
+  ]) {
+    const f = autoFixture({plain: true, body, createdAt, claimAt, search: priorMerge})
+    assert.equal(await runIntake(f.event, f), 'summary-only')
+    assert.equal(f.calls.some(([,r])=>r?.method==='POST'), false)
+  }
 })
