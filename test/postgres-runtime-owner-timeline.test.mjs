@@ -2656,6 +2656,12 @@ test(
     await worker.sweepDaily();
     assert.equal(calls, 1);
     assert.equal((await f.read('/api/daily-watch')).body.items[0].history[0].status, 'completed');
+    const managed = (await f.read('/api/schedule-management')).body.items.find(
+      (item) => item.id === value.requestId
+    );
+    assert.equal(managed.state, 'completed');
+    assert.deepEqual(managed.latest, { date: value.onceOn, state: 'completed' });
+    assert.equal(managed.capabilities.cancel, false);
     await assert.rejects(db.cancelOnce(value.requestId), { code: 'GUI_ONCE_ALREADY_CLAIMED' });
     assert.equal(await db.claim(version), null);
     now += 86400000;
