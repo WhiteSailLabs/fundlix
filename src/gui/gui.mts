@@ -228,6 +228,7 @@ type Controls = Record<
   | 'daily-digest-save'
   | 'schedule-digest-link'
   | 'schedule-cancel'
+  | 'schedule-editor-retry'
   | 'conversation-retry'
   | 'turn-history-load'
   | 'turn-history-latest'
@@ -3207,7 +3208,8 @@ const draftView = byId('schedule-draft'),
   dailyForm = byId('daily-form'),
   digestView = byId('daily-digest-settings');
 const scheduleStatus = byId('schedule-status'),
-  scheduleCancel = byId('schedule-cancel');
+  scheduleCancel = byId('schedule-cancel'),
+  scheduleEditorRetry = byId('schedule-editor-retry');
 let scheduleEditor: ScheduleEditor | null = null,
   scheduleSaving = false,
   scheduleScrollTop = 0,
@@ -3294,6 +3296,8 @@ function enterSchedule(mode: 'manage' | 'editor') {
 }
 function clearScheduleEditor() {
   scheduleEditor = null;
+  scheduleEditorRetry.hidden = true;
+  scheduleEditorRetry.disabled = false;
   dailyRequestId = null;
   byId('daily-question').readOnly = false;
   dailyEmailToken = null;
@@ -3336,6 +3340,9 @@ scheduleNav.addEventListener('click', () => {
   openScheduleManagement();
 });
 scheduleCancel.addEventListener('click', closeScheduleEditor);
+scheduleEditorRetry.addEventListener('click', () => {
+  if (scheduleEditor && !scheduleEditorRetry.hidden) void readScheduleEditor(scheduleEditor);
+});
 byId('schedule-digest-link').addEventListener(
   'click',
   () => void openScheduleEditor({ mode: 'edit', item: { kind: 'daily-digest' } })
@@ -3430,15 +3437,24 @@ async function openScheduleEditor({
   form.hidden = false;
   save.disabled = true;
   enterSchedule('editor');
-  scheduleStatus.textContent = '正在读取任务设置…';
   byId('schedule-title').focus();
+  await readScheduleEditor(editor);
+}
+
+async function readScheduleEditor(editor: ScheduleEditor) {
+  if (scheduleEditor !== editor || scheduleEditorRetry.disabled) return;
+  scheduleEditorRetry.disabled = true;
+  scheduleStatus.textContent = '正在读取任务设置…';
+  const isDigest = editor.kind === 'daily-digest',
+    save = byId(isDigest ? 'daily-digest-save' : 'daily-save'),
+    slot = byId('schedule-form-slot');
   try {
     const [data, requestId] = await Promise.all([
       api<DailyWatch>('/api/daily-watch', undefined, 8000),
-      homeAction ? homeActionId(activeWorkspace().projectId, homeAction.ref) : null
+      editor.homeRef ? homeActionId(activeWorkspace().projectId, editor.homeRef) : null
     ]);
-    if (scheduleEditor === editor && requestId) dailyRequestId = requestId;
     if (scheduleEditor !== editor) return;
+    if (requestId) dailyRequestId = requestId;
     dailyEmailToken = data.emailConsentToken ?? null;
     dailyDigestToken = data.digest?.consentToken ?? null;
     if (isDigest) {
@@ -3474,10 +3490,21 @@ async function openScheduleEditor({
       !isDigest && data.autorun === false ? '定时服务尚未开启，可先保存。' : '';
     slot.hidden = false;
     save.disabled = false;
+    scheduleEditorRetry.hidden = true;
     byId(isDigest ? 'daily-digest-time' : 'daily-question').focus();
-  } catch {
-    if (scheduleEditor === editor)
-      scheduleStatus.textContent = '暂时读不到任务设置，未保存任何改动。请返回后重试。';
+  } catch (error) {
+    if (scheduleEditor !== editor) return;
+    const code = error instanceof Error ? error.message : '';
+    const unavailable = code === 'WATCH_MISSING' || code === 'DIGEST_UNAVAILABLE';
+    scheduleEditorRetry.hidden = unavailable;
+    scheduleStatus.textContent =
+      code === 'WATCH_MISSING'
+        ? '找不到原任务，未保存任何改动。请返回列表。'
+        : code === 'DIGEST_UNAVAILABLE'
+          ? '当前无法设置邮件摘要，未保存任何改动。请返回列表。'
+          : '暂时读不到任务设置，未保存任何改动。可在这里重试，当前草稿会保留。';
+  } finally {
+    if (scheduleEditor === editor) scheduleEditorRetry.disabled = false;
   }
 }
 function saveSchedule(
