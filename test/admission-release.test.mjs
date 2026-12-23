@@ -20,7 +20,13 @@ const bindings = {
 // Release tests need a dispatched unknown result, not an incidental 100 ms queue expiry.
 async function fixture(t) {
   const directory = await mkdtemp(join(process.env.RELEASE_TEST_ROOT ?? tmpdir(), 'release-'));
-  const session = await openSession({ directory: join(directory, 'session') });
+  // Build terminal proof without racing a paused CI worker against the Session lease.
+  // Admission deadlines and the dedicated expiry/lease tests retain their own clocks.
+  const sessionNow = Date.now();
+  const session = await openSession({
+    directory: join(directory, 'session'),
+    clock: () => sessionNow
+  });
   const admission = await createSharedAdmission({
     directory: join(directory, 'capacity'),
     routeId: 'test-route',
