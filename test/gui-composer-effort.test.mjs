@@ -149,6 +149,28 @@ function boot({ realSelect = false } = {}) {
   get('pdf-file').files = [];
   return { get, run, calls, media };
 }
+test('first-question examples are draft-only alternatives, never a substitute for an enabled feed or user input', () => {
+  for (const setup of [
+    'state.workspace.liveNotice.freeform = false',
+    "state.workspace.capabilities.push('home-recommendations')",
+    "byId('question').value = ' '",
+    "byId('question').value = '已有问题'",
+    "byId('pdf-file').files = [{}]",
+    "byId('chart-skill').value = 'financial-chart@1'",
+    "chosenMaterials = 'frozen-materials'",
+    'state.pending = {}',
+    'state.detail = { messages: [{}] }',
+    "byId('main').dataset.ownerMemory = 'true'",
+    "byId('main').dataset.scheduleView = 'manage'"
+  ]) {
+    const { run, calls } = boot();
+    assert.equal(run('canFillQuestionExample()'), true);
+    run(setup);
+    assert.equal(run('canFillQuestionExample()'), false, setup);
+    assert.equal(calls.length, 0);
+  }
+});
+
 test('only verified owner capabilities display known provider choices; default is omitted', () => {
   const { get, run } = boot();
   run('configureEffortPicker()');

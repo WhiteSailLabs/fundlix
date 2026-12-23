@@ -483,6 +483,13 @@ button.secondary.workspace-page-back[hidden]{display:none}
 .intro{margin-block-start:clamp(1.1rem,5dvh,3.35rem)}
 .intro h1{font-size:clamp(1.55rem,3.1vw,2.2rem);font-weight:720;letter-spacing:-.025em;line-height:1.25}
 .intro > p{font-size:1rem;line-height:1.65;max-width:58ch}
+#question-examples:not([hidden]){display:block;margin-block-start:1.6rem;max-inline-size:42rem}
+#question-examples h2{margin:0;font-size:1rem;color:var(--ink)}
+#question-examples p{margin:.15rem 0 .65rem;font-size:.875rem;color:var(--muted)}
+.question-example-list{display:grid;gap:.55rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr))}
+.question-example-list button{display:grid;align-content:start;gap:.25rem;min-inline-size:0;padding:.7rem .85rem;text-align:start;white-space:normal;line-height:1.5}
+.question-example-list button:hover{border-color:var(--primary);background:var(--accent)}
+.question-example-list small{color:var(--primary);font-size:.75rem}
 #home-recommendations{margin-block-start:1.6rem}
 #home-recommendations header small{font-size:.875rem;font-weight:650;color:var(--ink)}
 .home-feed-card{border-radius:.65rem;gap:.4rem .6rem;text-align:start}
