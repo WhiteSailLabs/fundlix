@@ -232,13 +232,22 @@ export function planningPanel(call: <T>(body: unknown) => Promise<T>) {
     void calculate();
   });
   const examples = el('details');
-  examples.append(el('summary', '为什么不能拿全部资产做养老本金？'));
-  examples.ontoggle = async () => {
-    if (!examples.open || examples.childElementCount > 1) return;
-    const body = el('p', '正在核对…');
-    examples.append(body);
+  const exampleHeading = el('summary', '为什么不能拿全部资产做养老本金？');
+  const body = el('p');
+  body.setAttribute('role', 'status');
+  let reading = false;
+  let verified = false;
+  const retryExample = action('重新核对示例', () => void readExample());
+  retryExample.hidden = true;
+  examples.append(exampleHeading, body, retryExample);
+  async function readExample() {
+    if (!examples.open || !panel.isConnected || reading || verified) return;
+    reading = true;
+    retryExample.setAttribute('aria-disabled', 'true');
+    body.textContent = '正在核对…';
     try {
       const v = await call<ReturnType<typeof planningExamples>>({ example: true });
+      if (!panel.isConnected) return;
       body.textContent =
         '合成例子一，10 万元扣除 3 万备用金和 2 万学费，剩 ' +
         v.availableYuan +
@@ -247,10 +256,19 @@ export function planningPanel(call: <T>(body: unknown) => Promise<T>) {
         ' 月另付 2 万，未来 12 个月最多每月多存 ' +
         v.additionalYuan +
         ' 元。例子三，50 万元扣除 12 万备用金和 20 万学费，剩 18 万元。';
+      verified = true;
+      if (document.activeElement === retryExample) exampleHeading.focus();
+      retryExample.hidden = true;
     } catch {
-      body.textContent = '暂时无法核对。';
+      if (!panel.isConnected) return;
+      body.textContent = '暂时无法核对示例。可以重新核对，已填方案不会改变。';
+      retryExample.hidden = false;
+    } finally {
+      reading = false;
+      retryExample.removeAttribute('aria-disabled');
     }
-  };
+  }
+  examples.ontoggle = () => void readExample();
   const custom = action('比较少存后的缺口', () => {
     if (!loss.value) return invalid(loss, '请填写每月少存的金额，或直接选择停存一年。');
     void calculate();

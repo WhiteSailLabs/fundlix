@@ -2545,8 +2545,33 @@ test(
       await click('恢复原方案');
       await dialog.getByText('退休时还差 240,000 元').waitFor();
       assert.equal(await dialog.getByText(/一年后恢复，退休缺口/).count(), 0);
-      await dialog.getByText('为什么不能拿全部资产做养老本金？').click();
+      // A transient connection failure must not require closing the dialog
+      // (which would discard every input). Only the first example read fails;
+      // the retry goes through the real authenticated server and database.
+      const exampleReads = [];
+      const failFirstExample = async (route) => {
+        const request = route.request().postDataJSON();
+        if (request?.example === true) {
+          exampleReads.push(request);
+          if (exampleReads.length === 1) return route.abort('failed');
+        }
+        // Continue into ownerBrowser’s in-process account host, never the network.
+        return route.fallback();
+      };
+      await page.route('**/api/owner/planning', failFirstExample);
+      const exampleHeading = dialog.getByText('为什么不能拿全部资产做养老本金？');
+      await exampleHeading.click();
+      await dialog.getByText(/暂时无法核对示例/).waitFor();
+      assert.equal(await dialog.getByLabel('已存的养老钱（元）').inputValue(), '180000');
+      assert.equal(await dialog.locator('textarea').inputValue(), 'synthetic-private-note');
+      await click('重新核对示例');
       await dialog.getByText(/1500.00 元/).waitFor();
+      assert.equal(await exampleHeading.evaluate((node) => node === document.activeElement), true);
+      await exampleHeading.click();
+      await exampleHeading.click();
+      await dialog.getByText(/1500.00 元/).waitFor();
+      assert.deepEqual(exampleReads, [{ example: true }, { example: true }]);
+      await page.unroute('**/api/owner/planning', failFirstExample);
       await click('关闭并清空');
       await open();
       assert.equal(await dialog.locator('textarea').inputValue(), '');
