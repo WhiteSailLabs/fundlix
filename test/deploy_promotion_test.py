@@ -294,5 +294,29 @@ class PromotionTests(unittest.TestCase):
         self.assertNotIn("do-not-log-me", process.stdout + process.stderr)
 
 
+class TransportTests(unittest.TestCase):
+    def test_rate_limit_and_token_scope(self):
+        from io import BytesIO
+        with patch.dict(os.environ, GITHUB_TOKEN="synthetic"), patch.object(cli.urllib.request, "build_opener") as factory:
+            send = factory.return_value.open
+            for code, headers, reason in [(429, {}, "RATE_LIMITED"), (403, {"X-RateLimit-Remaining":"0"}, "RATE_LIMITED"),
+                                          (403, {}, "ACCESS_DENIED")]:
+                send.side_effect = cli.urllib.error.HTTPError("url", code, "", headers, BytesIO())
+                with self.assertRaisesRegex(cli.Stop, reason):
+                    cli.api_json("releases/latest")
+                self.assertEqual(send.call_args.args[0].get_header("Authorization"), "Bearer synthetic")
+            send.side_effect = None
+            cli.public_stream("https://github.com/" + cli.REPO + "/releases/download/v1/example")
+            self.assertFalse(send.call_args.args[0].has_header("Authorization"))
+
+    def test_stderr_never_includes_adapter_text(self):
+        from io import StringIO
+        with tempfile.TemporaryDirectory() as tmp, patch.object(sys, "stderr", new_callable=StringIO) as output:
+            rc, _ = cli.call([sys.executable, "-c", "import sys;sys.stderr.write('Permission denied secret');sys.exit(2)"], cwd=tmp)
+            self.assertEqual(rc, 2)
+            self.assertIn("stderr=permission", output.getvalue())
+            self.assertNotIn("secret", output.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

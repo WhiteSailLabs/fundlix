@@ -1,7 +1,7 @@
 name: Verify and publish Fundlix CLI
 on:
   push:
-    branches: ['codex/cli-trusted-publishing', 'codex/cli-candidate-*']
+    branches: ['codex/cli-candidate-*']
     tags: ['npm-cli-v*.*.*']
   workflow_dispatch:
 
