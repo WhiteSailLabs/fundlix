@@ -18,8 +18,9 @@ const reference = JSON.parse(
 );
 const household = reference.households.find((h) => h.id === 'pension-bridge');
 export function checkedRetirement(input, normal, paused) {
+  const inputSha256 = hash(JSON.stringify(input));
   assert.equal(
-    hash(JSON.stringify(input)),
+    inputSha256,
     '8e21bec612e4811e7a5e085b3f4bcd112639589d6716b6d1b16f3d0df766bba9',
     'Review the pension-bridge inputs'
   );
@@ -36,7 +37,7 @@ export function checkedRetirement(input, normal, paused) {
   );
   const a = JSON.parse(normal),
     b = JSON.parse(paused);
-  return { a, b, difference: Number(b.gapCents) - Number(a.gapCents) };
+  return { a, b, inputSha256, difference: Number(b.gapCents) - Number(a.gapCents) };
 }
 let example;
 export function savingsComparison() {
@@ -49,7 +50,7 @@ export function savingsComparison() {
 }
 
 export function retirementExample(lang, peer) {
-  const { a, b, difference } = savingsComparison();
+  const { a, b, difference, inputSha256 } = savingsComparison();
   const zh = lang === 'zh';
   const label = (cn, en) => (zh ? cn : en);
   const money = (cents) =>
@@ -177,6 +178,10 @@ export function retirementExample(lang, peer) {
     cli +
     ' --example\nnode ' +
     cli +
-    ' --example --pause-first-year</code></pre></details></div></section>'
+    ' --example --pause-first-year</code></pre><p>' +
+    label('合成家庭输入摘要（SHA-256）：', 'Synthetic household input (SHA-256): ') +
+    '<code>' +
+    inputSha256 +
+    '</code></p></details></div></section>'
   );
 }

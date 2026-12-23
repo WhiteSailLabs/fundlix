@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { checkedRetirement } from '../docs-site/retirement.mjs';
@@ -27,8 +28,13 @@ test('retirement trial pins the selected inputs, both targets and the complete c
   assert.throws(() => checkedRetirement(input, normal, paused));
 });
 test('both public pages link to the peer month detail and display twelve monthly contributions', () => {
+  const ref = JSON.parse(readFileSync('fixtures/wealth-life/reference-cases.v1.json', 'utf8'));
+  const input = [ref.assumptions, ref.households.find((h) => h.id === 'pension-bridge')];
+  const fingerprint = createHash('sha256').update(JSON.stringify(input)).digest('hex');
   for (const prefix of ['', 'zh-CN/']) {
     const html = readFileSync('docs-site/public/' + prefix + 'try/index.html', 'utf8');
+    const savings = html.split('id="retirement"')[1].split('</section>')[0];
+    assert.ok(savings.includes('<code>' + fingerprint + '</code>'));
     const details = html.split('id="saving-months"')[1].split('</table>')[0];
     assert.equal(details.match(/scope="row"/g)?.length, 12);
     assert.ok(details.includes('36,000'));
