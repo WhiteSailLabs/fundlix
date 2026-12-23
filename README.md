@@ -85,9 +85,9 @@ These six layers map the public implementation, not a completion percentage.
 
 **Three recent GitHub releases**
 
+- **[v2.1.2](https://github.com/hpoenixf/fundlix/releases/tag/v2.1.2) · Freeze risk-based 10/20/30-question evaluation plans and preserve exact release evidence.** [Scope and verification](docs/handoffs/v2.1.2-release-preflight.md)
 - **[v2.1.1](https://github.com/hpoenixf/fundlix/releases/tag/v2.1.1) · Compare account and investor returns, replay cash dividends and check which QDII valuations were available on a given date.** [Scope and verification](docs/handoffs/v2.1.1-release-preflight.md)
 - **[v2.1.0](https://github.com/hpoenixf/fundlix/releases/tag/v2.1.0) · Trace sample report figures to their PDFs, distinguish offline checks from model evaluations and reproduce the bundled CLI version.** [Scope and verification](docs/handoffs/v2.1.0-release-preflight.md)
-- **[v2.0.8](https://github.com/hpoenixf/fundlix/releases/tag/v2.0.8) · Bounded Worker logs distinguish unclaimed sweeps, skips and failure stages, with 15-minute deduplication.** [Scope and verification](docs/handoffs/v2.0.8-release-preflight.md)
 
 GitHub releases cover the open-source project; hosted environments roll out separately.
 
