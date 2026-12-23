@@ -48,6 +48,36 @@ jobs:
         run: npm run typecheck
       - name: Build native ESM artifacts
         run: npm run build
+      # The normal shards can skip optional browser fixtures when no driver is
+      # configured. This focused step runs the actual UI in the existing shard
+      # on Chrome bundled with the public runner, and fails on any skip.
+      - name: Qualify synthetic owner workspace in real Chrome
+        if: matrix.index == 1
+        shell: bash
+        run: |
+          support="$RUNNER_TEMP/owner-ui-browser"
+          npm install --prefix "$support" --no-save --no-package-lock --ignore-scripts --no-audit --no-fund puppeteer-core@25.19.0
+          export GUI_MEMORY_PUPPETEER="$support/node_modules/puppeteer-core/lib/puppeteer/puppeteer-core.js"
+          export GUI_MEMORY_CHROMIUM="$(command -v google-chrome)"
+          test -f "$GUI_MEMORY_PUPPETEER"
+          test -x "$GUI_MEMORY_CHROMIUM"
+          "$GUI_MEMORY_CHROMIUM" --version
+          export GUI_OWNER_PREVIEW_PUPPETEER="$GUI_MEMORY_PUPPETEER"
+          export GUI_OWNER_PREVIEW_CHROMIUM="$GUI_MEMORY_CHROMIUM"
+          export GUI_OWNER_PREVIEW_SHOTS=1
+          node --test --test-reporter=tap --test-concurrency=1 test/owner-workspace-browser.test.mjs test/owner-memory-gui.test.mjs test/schedule-browser.test.mjs | tee "$RUNNER_TEMP/owner-ui-browser.tap"
+          grep -Eq '^# tests [1-9][0-9]*$' "$RUNNER_TEMP/owner-ui-browser.tap"
+          grep -Fx '# skipped 0' "$RUNNER_TEMP/owner-ui-browser.tap"
+      - name: Preserve synthetic owner viewport evidence
+        if: always() && matrix.index == 1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: owner-ui-browser-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            test-output/owner-workspace-a-*.png
+            ${{ runner.temp }}/owner-ui-browser.tap
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Run one isolated runtime shard
         env:
           SHARD_INDEX: ${{ matrix.index }}

@@ -219,6 +219,7 @@ type DailyWatch = {
 };
 type Controls = Record<
   | 'history-toggle'
+  | 'history-search-clear'
   | 'evidence-toggle'
   | 'new'
   | 'owner-memory-link'
@@ -1758,11 +1759,22 @@ function refreshHistory() {
     [c.title, c.id, fallbackTitle(c.id)].join(' ').normalize('NFKC').toLowerCase().includes(query)
   );
   const empty = byId('history-empty');
-  empty.hidden = shown.length > 0;
-  empty.textContent = query ? '没找到匹配的会话' : '还没有会话';
+  byId('history-search-clear').hidden = !byId('history-search').value;
+  empty.hidden = shown.length > 0 && !query;
+  const selectedHidden =
+    Boolean(query && state.conversation) && !shown.some((c) => c.id === state.conversation);
+  const feedback = query
+    ? (shown.length
+        ? '找到 ' + shown.length + ' / ' + activeWorkspace().conversations.length + ' 条会话。'
+        : '没找到匹配的会话。') + (selectedHidden ? ' 当前打开的会话不在筛选结果中。' : '')
+    : '还没有会话，点击“新会话”开始。';
+  if (empty.textContent !== feedback) empty.textContent = feedback;
   for (const c of shown) {
     const li = make('li'),
-      b = make('button', c.title || fallbackTitle(c.id), 'secondary');
+      title = c.title || fallbackTitle(c.id),
+      b = make('button', '', 'secondary');
+    b.append(make('span', title, 'history-title'));
+    b.title = title;
     b.type = 'button';
     b.dataset.conversation = c.id;
     b.setAttribute('aria-current', c.id === state.conversation ? 'true' : 'false');
@@ -1772,6 +1784,14 @@ function refreshHistory() {
     if (c.id === focusedId) focusTarget = b;
   }
   if (focusedId) (focusTarget ?? byId('history-search')).focus({ preventScroll: true });
+}
+function clearHistoryFilter(focus = false) {
+  byId('history-search').value = '';
+  if (state.workspace) {
+    refreshHistory();
+    controls();
+  }
+  if (focus) byId('history-search').focus({ preventScroll: true });
 }
 async function refreshHistoryOrder() {
   const current = state.workspace;
@@ -3021,7 +3041,10 @@ async function select(id: string, messageId?: string) {
 }
 async function load() {
   const workspace = await api<Workspace>('/api/workspace');
-  if (workspace.projectId !== state.workspace?.projectId) state.readSources.clear();
+  if (workspace.projectId !== state.workspace?.projectId) {
+    state.readSources.clear();
+    byId('history-search').value = '';
+  }
   state.workspace = workspace;
   byId('saved-research-link').hidden = !workspace.capabilities.includes('owner-saved-research');
   const portfolioScope = workspace.usageScope;
@@ -3124,6 +3147,8 @@ async function load() {
 async function create(initialDraft?: Draft) {
   const c = await api<{ id: string }>('/api/conversations', {});
   await load();
+  // A newly created conversation must not be hidden by the old search.
+  clearHistoryFilter();
   if (initialDraft) {
     saveDraft(initialDraft, c.id);
     saveDraft({ question: '', sourceId: activeWorkspace().sources[0]?.id ?? '' }, null);
@@ -3534,7 +3559,8 @@ byId('history-toggle').addEventListener('click', () =>
 );
 for (const id of ['history-toggle', 'history'])
   byId(id).addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape' || !panelExpanded('history-toggle')) return;
+    if (event.defaultPrevented || event.key !== 'Escape' || !panelExpanded('history-toggle'))
+      return;
     event.preventDefault();
     preserveReadingAnchor(() => setHistoryOpen(false));
     byId('history-toggle').focus();
@@ -3564,6 +3590,13 @@ byId('history-search').addEventListener('input', () => {
   if (state.workspace) {
     refreshHistory();
     controls();
+  }
+});
+byId('history-search-clear').addEventListener('click', () => clearHistoryFilter(true));
+byId('history-search').addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && byId('history-search').value) {
+    event.preventDefault();
+    clearHistoryFilter(true);
   }
 });
 byId('question').addEventListener('input', () => {
