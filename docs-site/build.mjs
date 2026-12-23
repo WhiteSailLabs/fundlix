@@ -467,11 +467,19 @@ function productReadback(lang, inner) {
       [[t('管理费 · Management fee', '管理费'), fee.management], [t('托管费 · Custody fee', '托管费'), fee.custody]]) +
     para(t('Other costs are not listed here. This is a dated disclosure, not a live price or a model run.', '原文件还有其他费用。这里展示带日期的披露，不是实时报价，也不是一次模型运行。')) +
     '<p>' + link(fee.source, t('Read page 3 of the original SSE filing ↗', '打开上交所原始 PDF 第 3 页 ↗')) + '</p>', 'fee-source');
-  const rows = r.rows.map((row,i) => '<li>' + link(guide('fixtures/financial-report/' + row.disclosureId + '.pdf') + '#page=' + row.page,
-    'FY' + (2024+i) + ' · Revenue · ' + t('original PDF, p. 1', '原始 PDF，第 1 页')) + '</li>').join('');
+  const rows = r.rows.map(row => '<li>' + link(guide('fixtures/financial-report/' + row.disclosureId + '.pdf') + '#page=' + row.page,
+    row.period + ' · Revenue · ' + t('original PDF, p. 1', '原始 PDF，第 1 页')) + '</li>').join('');
+  const locale = zh ? 'zh-CN' : 'en-US';
+  const format = new Intl.NumberFormat(locale);
+  const growth = new Intl.NumberFormat(locale, {style: 'percent', maximumFractionDigits: 2}).format(r.ratioIncrease);
+  const sourceUnits = { 'USD million': t('million USD', '百万美元'), 'USD billion': t('billion USD', '十亿美元') };
   const calc = section(t('Can I check the arithmetic of a report?', '想核对一次报告的计算？'),
-    para(t('A separate exercise, using invented financial statements: Orion reports USD 1,000 million in 2024, then USD 1.2 billion in 2025. In the same units, that is 1,000 → 1,200 million, up 20%.',
-      '另一个合成案例：虚构公司 Orion 的营收，2024 年是 10 亿美元，2025 年是 12 亿美元。两份原表分别用百万和十亿美元，统一单位后，(1200 − 1000) ÷ 1000 = 20%。')) +
+    para(t('Orion is fictional. Its revenue rose ' + growth + ' after putting both filings in the same units. The raw numbers alone cannot be compared.',
+      '虚构公司 Orion 的营收增长了 ' + growth + '。两份原表使用不同单位，不能直接拿原数做除法。')) +
+    trialTable(t('Revenue: from the filing to comparable figures', '营收：从原表到可比数字'),
+      [t('Period', '期间'), t('As reported', '原表金额'), t('In USD millions', '统一为百万美元')],
+      r.rows.map(row => [row.period, row.raw + ' ' + (sourceUnits[row.reportedUnit] ?? row.reportedUnit),
+        format.format(row.normalizedValue)])) +
     '<ul>' + rows + '</ul><details id="report-receipt"><summary>' +
     text(t('Open the calculation and file receipt', '展开本次计算与文件清单摘录')) + '</summary>' +
     para(t('One offline run over synthetic PDFs. The receipt pairs the two data rows with this calculation. It is not a model conversation and is unrelated to the ETF filing above.',

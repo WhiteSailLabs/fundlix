@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { financialScale, normalizeFinancialNumber, parseFinancialNumber } from '../src/finance/report/financial-numbers.mts';
 
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const readJSON = path => JSON.parse(readFileSync(path, 'utf8'));
@@ -17,13 +18,17 @@ export function extractReportReceipt(directory) {
   for (const file of ['trace.json', 'dataset.json', 'report.md'])
     assert.equal(digest(raw(file)), manifest.files[file].sha256, file + ' differs from manifest');
   const trace = JSON.parse(raw('trace.json'));
+  const dataset = JSON.parse(raw('dataset.json'));
   assert.equal(trace.datasetSha256, manifest.datasetSha256);
   const calculation = trace.comparisons.find(row => row.id === 'orion-revenue-growth');
   assert.deepEqual(calculation.operands, ids);
   const rows = ids.map(id => {
     const m = trace.metrics.find(row => row.id === id);
+    const metric = dataset.metrics.find(row => row.id === id);
+    assert.equal(metric?.receiptId, m.receiptId, 'Units must come from the same operand as the trace');
     return { id, disclosureId: m.disclosureId, originalSha256: m.originalSha256, receiptId: m.receiptId,
       page: m.selection.page, sourceRef: m.selection.sourceRef, raw: m.selection.raw,
+      period: metric.period.label, reportedUnit: metric.reportedUnit, scale: metric.normalization.factor,
       normalizedValue: m.value, unit: m.unit };
   });
   return { kind: 'verified-synthetic-report-excerpt', manifestSha256: digest(bytes),
@@ -45,6 +50,13 @@ export function validateReceipt(r) {
     assert.ok(row.sourceRef.startsWith(disclosureId + '@') && row.sourceRef.endsWith(':p1'), 'Source page differs');
     assert.equal(row.page, 1);
     assert.equal(row.unit, 'USD million');
+    assert.equal(row.period, 'FY' + (2024 + i));
+    const scale = financialScale(row.reportedUnit, row.unit);
+    assert.notEqual(scale, null, 'The reported unit is not comparable');
+    assert.equal(row.scale, scale, 'Reported scale differs from the unit conversion');
+    const value = parseFinancialNumber(row.raw);
+    assert.notEqual(value, null, 'The source cell is missing');
+    assert.equal(normalizeFinancialNumber(value, scale), row.normalizedValue, 'Source row does not reproduce the normalized value');
   }
   const [a, b] = r.rows.map(row => row.normalizedValue);
   assert.equal((b - a) / a, r.ratioIncrease);

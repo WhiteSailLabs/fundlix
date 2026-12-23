@@ -19,6 +19,9 @@
       "page": 1,
       "sourceRef": "orion-fy2024@39d10239cf465d69a24ff6deaf56a18e67282e83da810dce201a9ba4ea8ddc3f:p1",
       "raw": "1,000",
+      "period": "FY2024",
+      "reportedUnit": "USD million",
+      "scale": 1,
       "normalizedValue": 1000,
       "unit": "USD million"
     },
@@ -30,6 +33,9 @@
       "page": 1,
       "sourceRef": "orion-fy2025@97f4c91756f59f30d925bbebbcdee64ee0e7c35c0dafa9f9b0bc69b2ad13f6d4:p1",
       "raw": "1.2",
+      "period": "FY2025",
+      "reportedUnit": "USD billion",
+      "scale": 1000,
       "normalizedValue": 1200,
       "unit": "USD million"
     }
