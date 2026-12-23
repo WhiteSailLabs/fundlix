@@ -13,7 +13,10 @@ import {
   OPENCODE_GO_OWNER_PROVIDER
 } from '../../src/providers/chat.mts';
 
-export async function launchOwnerWorkspacePreview(port = 0, { memoryOnly = false } = {}) {
+export async function launchOwnerWorkspacePreview(
+  port = 0,
+  { memoryOnly = false, firstUse = false } = {}
+) {
   await mkdir('test-output', { recursive: true });
   const projectDir = await mkdtemp(resolve('test-output/owner-workspace-preview-'));
   const cookie = 'fixture-owner=synthetic',
@@ -28,10 +31,12 @@ export async function launchOwnerWorkspacePreview(port = 0, { memoryOnly = false
     created_at: now,
     updated_at: now
   });
-  let memories = [
-    memoryRow('日报先写最值得关注的变化，再解释它和持仓的关系。'),
-    memoryRow('暂不跟踪日常收盘价，优先查企业公告和政策原文。', false)
-  ];
+  let memories = firstUse
+    ? []
+    : [
+        memoryRow('日报先写最值得关注的变化，再解释它和持仓的关系。'),
+        memoryRow('暂不跟踪日常收盘价，优先查企业公告和政策原文。', false)
+      ];
   const session = () => ({ role: 'owner', workspaceId, temporary: false }),
     authorized = (req) => req.headers.cookie === cookie;
   const bridgeSession = (req) => (req.headers.get('cookie') === cookie ? session() : null);
@@ -65,26 +70,27 @@ export async function launchOwnerWorkspacePreview(port = 0, { memoryOnly = false
   // This loopback-only UI fixture owns disposable schedules, exposes their
   // actual management read model, and never starts a worker or sends mail.
   const timeZone = 'Asia/Shanghai';
-  const schedules = memoryOnly
-    ? []
-    : [
-        {
-          id: 'w' + '1'.repeat(24),
-          question: '每个工作日关注黄金与纳指的增量信息',
-          localTime: '09:00',
-          enabled: true,
-          timeZone,
-          history: []
-        },
-        {
-          id: 'w' + '2'.repeat(24),
-          question: '整理当日值得跟进的基金公告',
-          localTime: '20:00',
-          enabled: false,
-          timeZone,
-          history: [{ date: '2026-12-09', status: 'completed' }]
-        }
-      ];
+  const schedules =
+    memoryOnly || firstUse
+      ? []
+      : [
+          {
+            id: 'w' + '1'.repeat(24),
+            question: '每个工作日关注黄金与纳指的增量信息',
+            localTime: '09:00',
+            enabled: true,
+            timeZone,
+            history: []
+          },
+          {
+            id: 'w' + '2'.repeat(24),
+            question: '整理当日值得跟进的基金公告',
+            localTime: '20:00',
+            enabled: false,
+            timeZone,
+            history: [{ date: '2026-12-09', status: 'completed' }]
+          }
+        ];
   const watch = () => ({
     items: schedules,
     timeZone,

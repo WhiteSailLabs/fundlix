@@ -324,3 +324,128 @@ test(
     assert.deepEqual(faults, []);
   }
 );
+
+test('first-use fixtures return authoritative empty lists only after service recovery', async (t) => {
+  const app = await launchOwnerWorkspacePreview(0, { firstUse: true });
+  t.after(() => app.close());
+  const signedIn = await fetch(app.origin + '/preview/sign-in', { redirect: 'manual' });
+  const cookie = signedIn.headers.get('set-cookie').split(';')[0];
+  const options = { headers: { cookie } };
+  const ws = await (await fetch(app.origin + '/api/workspace', options)).json();
+  const scoped = { headers: { cookie, 'x-owner-timeline-workspace': ws.usageScope } };
+  const memory = () => fetch(app.origin + '/api/owner/memories', scoped);
+  const schedules = () => fetch(app.origin + '/api/schedule-management', options);
+  app.setMemoryUnavailable(true);
+  app.setScheduleUnavailable(true);
+  assert.equal((await memory()).status, 503);
+  assert.equal((await schedules()).status, 503);
+  app.setMemoryUnavailable(false);
+  app.setScheduleUnavailable(false);
+  assert.deepEqual((await (await memory()).json()).memories, []);
+  assert.deepEqual((await (await schedules()).json()).items, []);
+  assert.deepEqual(app.dataRequests, []);
+});
+
+test(
+  'first-use owner workspace never presents a failed initial read as an empty list',
+  { skip: !process.env.GUI_OWNER_PREVIEW_PUPPETEER },
+  async (t) => {
+    const { launch } = await import(process.env.GUI_OWNER_PREVIEW_PUPPETEER);
+    const app = await launchOwnerWorkspacePreview(0, { firstUse: true });
+    t.after(() => app.close());
+    const browser = await launch({
+      executablePath: process.env.GUI_OWNER_PREVIEW_CHROMIUM,
+      headless: true,
+      args: ['--no-sandbox', '--disable-dev-shm-usage']
+    });
+    t.after(() => browser.close());
+    const page = await browser.newPage();
+    const faults = [];
+    page.on('pageerror', (error) => faults.push(error.message));
+    page.setDefaultTimeout(5000);
+    const waitText = async (selector, text) => {
+      await page.waitForFunction(
+        (target, needle) => document.querySelector(target)?.textContent.includes(needle),
+        {},
+        selector,
+        text
+      );
+    };
+    const check = async (root, control, label) => {
+      assert.ok(
+        await page.$eval(
+          root,
+          (node) =>
+            node.getClientRects().length > 0 &&
+            node.scrollWidth <= node.clientWidth + 1 &&
+            document.documentElement.scrollWidth <= innerWidth + 1
+        ),
+        label + ' must fit without horizontal overflow'
+      );
+      assert.ok(
+        await page.$eval(control, (node) => {
+          const bounds = node.getBoundingClientRect();
+          return (
+            !node.disabled &&
+            bounds.height >= 44 &&
+            bounds.width > 0 &&
+            bounds.left >= 0 &&
+            bounds.right <= innerWidth + 1 &&
+            bounds.top >= 0 &&
+            bounds.bottom <= innerHeight + 1
+          );
+        }),
+        label + ' retry or primary action must be visible and usable'
+      );
+    };
+    const shot = async (width, state) => {
+      if (process.env.GUI_OWNER_PREVIEW_SHOTS === '1')
+        await page.screenshot({
+          path: `test-output/owner-workspace-a-${width}-first-use-${state}.png`
+        });
+    };
+    for (const width of [390, 1440, 320]) {
+      app.setMemoryUnavailable(true);
+      app.setScheduleUnavailable(true);
+      await page.setViewport({ width, height: width < 600 ? 844 : 990, isMobile: width < 600 });
+      await page.goto(app.origin + '/preview/sign-in');
+      await page.waitForSelector('#owner-memory-link:not([hidden])', { visible: true });
+      await page.click('#owner-memory-link');
+      const memoryStatus = '#owner-memory-page [data-memory="status"]';
+      await waitText(memoryStatus, '暂时读不到记忆列表');
+      assert.equal(await page.$eval('[data-memory="empty"]', (node) => node.hidden), true);
+      assert.equal((await page.$$('[data-memory="list"] li')).length, 0);
+      await check('#owner-memory-page', '[data-memory="refresh"]', 'memory error at ' + width);
+      await shot(width, 'memory-error');
+      app.setMemoryUnavailable(false);
+      await page.click('[data-memory="refresh"]');
+      await waitText(memoryStatus, '还没有保存的记忆');
+      assert.equal(await page.$eval('[data-memory="empty"]', (node) => node.hidden), false);
+      assert.equal((await page.$$('[data-memory="list"] li')).length, 0);
+      await check('#owner-memory-page', '[data-memory="add"]', 'empty memory at ' + width);
+      await shot(width, 'memory-empty');
+      await page.click('#schedule-management-link');
+      const schedulePane = '#schedule-management-pane';
+      const scheduleStatus = schedulePane + ' [role="status"]';
+      const retry = schedulePane + ' > button:not(.workspace-page-back):not([hidden])';
+      await waitText(scheduleStatus, '暂时读不到定时任务');
+      assert.doesNotMatch(
+        await page.$eval(scheduleStatus, (node) => node.textContent),
+        /还没有定时任务/
+      );
+      assert.equal((await page.$$('.schedule-management-row')).length, 0);
+      await check(schedulePane, retry, 'schedule error at ' + width);
+      assert.equal(await page.$eval(retry, (node) => node.textContent), '重新加载');
+      await shot(width, 'schedule-error');
+      app.setScheduleUnavailable(false);
+      await page.click(retry);
+      await waitText(scheduleStatus, '还没有定时任务');
+      assert.equal(await page.$(retry), null);
+      assert.equal((await page.$$('.schedule-management-row')).length, 0);
+      await check(schedulePane, '.workspace-page-primary', 'empty schedule at ' + width);
+      await shot(width, 'schedule-empty');
+    }
+    assert.deepEqual(app.dataRequests, []);
+    assert.deepEqual(faults, []);
+  }
+);
