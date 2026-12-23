@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// @ts-check
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { runScheduledDeliveryCli } from './cli.mts';
