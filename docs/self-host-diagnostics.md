@@ -8,6 +8,13 @@ node src/deploy-doctor-cli.mjs --json --project ./local-project --port 8787 --ex
 node src/deploy-doctor-cli.mjs --mode live --project ./local-project --live-config ./live-launch.json
 ```
 
+Use `node src/deploy-doctor-cli.mjs --target cli --json` for the offline CLI or
+`--target workspace` for the Workspace runtime. Node 24.12.0 supports the offline
+CLI. Workspace requires the supported Node 26 range. A compatible runtime alone
+does not verify a running service. An unrecognized runtime is reported as
+`RUNTIME_UNKNOWN` and skipped. Omit `--target` for the original report.
+The offline CLI target cannot be combined with `--mode live`.
+
 For a Linux archive installation, use the shipped entry instead. It selects its own installation; pass `--root` only to check a different directory.
 
 ```sh

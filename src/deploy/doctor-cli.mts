@@ -2,7 +2,7 @@ import { parseArgs } from 'node:util';
 import { diagnoseDeployment, versionPattern, type DoctorReport } from './doctor.mts';
 
 const usage =
-  'Usage: node src/deploy-doctor-cli.mjs [--json] [--root DIR] [--project DIR] [--mode offline|live] [--live-config FILE] [--port N] [--expect-version X.Y.Z] [--expect-node X.Y.Z]\n';
+  'Usage: node src/deploy-doctor-cli.mjs [--json] [--target cli|workspace] [--root DIR] [--project DIR] [--mode offline|live] [--live-config FILE] [--port N] [--expect-version X.Y.Z] [--expect-node X.Y.Z]\n';
 const labels: Record<keyof DoctorReport['checks'], string> = {
   installation: 'Installation',
   runtime: 'Runtime',
@@ -16,6 +16,7 @@ else
     const stringOption = { type: 'string' } as const;
     const strings = {
       root: stringOption,
+      target: stringOption,
       project: stringOption,
       mode: stringOption,
       'live-config': stringOption,
@@ -31,6 +32,8 @@ else
       new Set(tokens.map((token) => (token.kind === 'option' ? token.name : undefined))).size !==
         tokens.length ||
       Object.entries(values).some(([name, value]) => Object.hasOwn(strings, name) && !value) ||
+      (values.target !== undefined && values.target !== 'cli' && values.target !== 'workspace') ||
+      (values.target === 'cli' && values.mode === 'live') ||
       (values.mode !== undefined && values.mode !== 'offline' && values.mode !== 'live') ||
       (values['live-config'] && values.mode !== 'live') ||
       [values['expect-node'], values['expect-version']].some(
@@ -42,6 +45,7 @@ else
       throw new Error('INVALID_OPTIONS');
     const report = await diagnoseDeployment({
       root: values.root,
+      target: values.target,
       mode: values.mode,
       projectDir: values.project,
       liveConfig: values['live-config'],
@@ -55,6 +59,7 @@ else
         const item = report.checks[key];
         return labels[key] + ' [' + item.status + '/' + item.code + '] ' + item.next;
       });
+      if (report.target) lines.unshift('Target: ' + report.target);
       const { node, app, supportedRange } = report.checks.runtime;
       lines.push(
         'Node ' +

@@ -305,3 +305,37 @@ test('a staged manifest does not allow mixed, missing, tampered or linked archiv
     });
   }
 });
+
+test('doctor scopes runtime support to the requested target without claiming Workspace readiness', async (t) => {
+  const { diagnoseDeployment } = await import('../src/deploy/doctor.mts');
+  const projectDir = await fixture(t);
+  for (const [target, nodeVersion, code] of [
+    ['cli', '24.12.0', 'SUPPORTED'],
+    ['cli', '24.11.9', 'NODE_UNSUPPORTED'],
+    ['cli', '22.23.2', 'SUPPORTED'],
+    ['workspace', '24.12.0', 'NODE_UNSUPPORTED'],
+    ['workspace', '26.15.0', 'NODE_UNSUPPORTED'],
+    ['workspace', '26.15.1', 'SUPPORTED'],
+    ['cli', 'unknown', 'RUNTIME_UNKNOWN'],
+    ['workspace', '', 'RUNTIME_UNKNOWN']
+  ]) {
+    const report = await diagnoseDeployment({ projectDir, target, nodeVersion });
+    assert.equal(report.target, target);
+    assert.equal(report.checks.runtime.code, code, target + ':' + nodeVersion);
+    assert.equal(report.checks.health.status, 'skipped');
+    if (code === 'RUNTIME_UNKNOWN') assert.equal(report.checks.runtime.status, 'skipped');
+  }
+});
+
+test('doctor target is opt-in, visible in text and JSON, and validated', async (t) => {
+  const directory = await fixture(t);
+  const run = (...args) => cli('--project', directory, ...args);
+  const original = await run('--json');
+  assert.equal(Object.hasOwn(JSON.parse(original.stdout), 'target'), false);
+  const scoped = await run('--json', '--target', 'cli');
+  assert.equal(scoped.code, 0, scoped.stderr);
+  assert.equal(JSON.parse(scoped.stdout).target, 'cli');
+  assert.match((await run('--target', 'workspace')).stdout, /Target: workspace/);
+  assert.equal((await run('--target', 'server')).code, 2);
+  assert.equal((await run('--target', 'cli', '--mode', 'live')).code, 2);
+});

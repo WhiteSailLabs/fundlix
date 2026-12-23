@@ -13,6 +13,9 @@ export interface DoctorOptions {
   port?: number;
   expectedVersion?: string;
   expectedNode?: string;
+  target?: 'cli' | 'workspace';
+  /** Observed runtime, injectable for offline diagnostics. */
+  nodeVersion?: string;
 }
 type Status = 'ok' | 'info' | 'error' | 'skipped';
 type Check<S extends Status, C extends string> = { status: S; code: C; next: string };
@@ -202,9 +205,9 @@ async function installation(root: string) {
 
 function runtime(
   pkg: PackageMetadata | undefined,
-  { expectedVersion, expectedNode }: Pick<DoctorOptions, 'expectedVersion' | 'expectedNode'>
+  { expectedVersion, expectedNode, target, nodeVersion }: DoctorOptions
 ) {
-  const node = process.versions.node;
+  const node = nodeVersion ?? process.versions.node;
   const app = pkg?.version ?? null;
   const engine = isRecord(pkg?.engines) ? pkg.engines.node : undefined;
   const clauses = typeof engine === 'string' && engine.length <= 128 ? engine.split(' || ') : [];
@@ -214,7 +217,14 @@ function runtime(
       (range): range is RegExpExecArray =>
         range !== null && Number(range[1].split('.')[0]) < Number(range[2])
     );
-  const supportedRange = ranges.length > 0 && ranges.length === clauses.length ? engine : null;
+  // Only the Node 26 lane of the published engine range supports Workspace.
+  const validManifest = ranges.length > 0 && ranges.length === clauses.length;
+  const eligible =
+    target === 'workspace'
+      ? ranges.filter((range) => range[1].startsWith('26.') && range[2] === '27')
+      : ranges;
+  const supportedRange =
+    validManifest && eligible.length ? eligible.map((range) => range[0]).join(' || ') : null;
   const details = {
     node,
     app,
@@ -222,6 +232,13 @@ function runtime(
     expectedVersion: expectedVersion ?? null,
     supportedRange
   };
+  if (target && !versionPattern.test(node))
+    return check(
+      'skipped',
+      'RUNTIME_UNKNOWN',
+      'Check the Node version used by the launcher.',
+      details
+    );
   if (
     (expectedVersion && app && expectedVersion !== app) ||
     (expectedNode && expectedNode !== node)
@@ -244,7 +261,7 @@ function runtime(
     version.split('.').reduce((value, part) => value * 10000 + Number(part), 0);
   if (
     !versionPattern.test(node) ||
-    !ranges.some(
+    !eligible.some(
       (range) => numeric(node) >= numeric(range[1]) && Number(node.split('.')[0]) < Number(range[2])
     )
   ) {
@@ -258,7 +275,11 @@ function runtime(
   return check(
     'ok',
     'SUPPORTED',
-    'The current Node and selected release match these checks.',
+    target === 'cli'
+      ? 'The runtime supports the offline CLI. Workspace readiness was not checked.'
+      : target === 'workspace'
+        ? 'The runtime meets the Workspace Node requirement. Check deployment and service health separately.'
+        : 'The current Node and selected release match these checks.',
     details
   );
 }
@@ -448,7 +469,9 @@ export async function diagnoseDeployment({
   liveConfig,
   port,
   expectedVersion,
-  expectedNode
+  expectedNode,
+  target,
+  nodeVersion
 }: DoctorOptions = {}) {
   const { pkg, result } = await installation(
     root === undefined ? await defaultInstallRoot() : resolve(root)
@@ -460,13 +483,14 @@ export async function diagnoseDeployment({
   ]);
   const checks = {
     installation: result,
-    runtime: runtime(pkg, { expectedVersion, expectedNode }),
+    runtime: runtime(pkg, { expectedVersion, expectedNode, target, nodeVersion }),
     configuration: config,
     permissions: dirs,
     health: service
   };
   return {
     schemaVersion: 'deploy-doctor@1' as const,
+    ...(target && { target }),
     mode,
     ok: Object.values(checks).every((item) => item.status !== 'error'),
     checks
