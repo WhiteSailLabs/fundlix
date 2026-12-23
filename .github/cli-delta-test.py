@@ -6,6 +6,7 @@ from pathlib import Path
 import runpy
 import tarfile
 import unittest
+import tempfile
 
 m = runpy.run_path(str(Path(__file__).with_name('cli-delta.py')))
 
@@ -28,6 +29,20 @@ def pack(v, body=b'content'):
 
 
 class Delta(unittest.TestCase):
+    def test_outputs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'GITHUB_OUTPUT'
+            version, commit = '1.0.1', 'b' * 40
+            m['write_outputs'](path, version, commit)
+            rows = path.read_text().splitlines()
+            self.assertEqual(len(rows), 2)
+            self.assertEqual(dict(row.split('=', 1) for row in rows),
+                             {'version': version, 'source': commit})
+            for v, sha in [(version + chr(10) + 'source=bad', commit), (version, '')]:
+                with self.assertRaises(ValueError):
+                    m['write_outputs'](path, v, sha)
+            self.assertEqual(rows, path.read_text().splitlines())
+
     def test_content(self):
         old = pack('1.0.0')
         dist = dict(tarball=m['REGISTRY'] + '@fundlix/cli/-/cli-1.0.0.tgz',

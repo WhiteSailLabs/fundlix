@@ -98,13 +98,19 @@ def compare(blob, version, registry, download):
     return 'SKIP_UNCHANGED' if equal else 'NEEDS_PROTECTED_PUBLISH'
 
 
+def write_outputs(path, version, commit):
+    require(re.fullmatch(VERSION, version) and re.fullmatch('[0-9a-f]{40}', commit))
+    with open(path, 'a') as out:
+        print('version=' + version, file=out)
+        print('source=' + commit, file=out)
+
+
 if __name__ == '__main__':
     if sys.argv[1] == 'resolve':
         run = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())['workflow_run']
         version, commit = source(run, lambda path: json.loads(fetch(
             'https://api.github.com/repos/' + REPO + '/' + path)))
-        with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
-            print(f'version={version}\\nsource={commit}', file=out)
+        write_outputs(os.environ['GITHUB_OUTPUT'], version, commit)
     else:
         version, commit = sys.argv[2:]
         blob = Path(f'preview/fundlix-cli-{version}.tgz').read_bytes()
