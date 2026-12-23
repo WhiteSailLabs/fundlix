@@ -309,14 +309,18 @@ for (const mode of ['normal', 'unknown', 'timeout'])
     }
   });
 
-test('Schedule composition uses same Admission summary and original Publication', async () => {
-  const due = Date.now() + 300;
-  let clock = due - 100;
-  const f = await setup({ profile: SCHEDULE_PROFILE, clock: () => clock });
+const scheduleCase = 'Schedule composition uses same Admission summary and original Publication';
+test(scheduleCase, { timeout: 15000 }, async (t) => {
+  // This success case measures composition, not runner or filesystem latency.
+  // Session, Admission, Runtime and the summary timer use the same logical clock.
+  const due = Date.UTC(2026, 0, 1);
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: due - 100 });
+  const f = await setup({ profile: SCHEDULE_PROFILE });
   let main = 0,
     summary = 0,
     sourceId;
   const reservations = [];
+  let adoptedAtThird = false;
   try {
     const schedule = {
       scheduleId: 'summary-composition',
@@ -360,7 +364,9 @@ test('Schedule composition uses same Admission summary and original Publication'
         if (main === 3) {
           sourceId = input.messages.filter((m) => m.result?.value?.sourceId).at(-1).result
             .value.sourceId;
-          assert.ok(input.messages.some((m) => m.result?.value?.kind === 'derived-working-note'));
+          adoptedAtThird = input.messages.some(
+            (m) => m.result?.value?.kind === 'derived-working-note'
+          );
           return {
             kind: 'calls',
             calls: [
@@ -400,14 +406,33 @@ test('Schedule composition uses same Admission summary and original Publication'
     assert.equal(reservations.length, 0);
     assert.equal((await materializeScheduledRun(options, confirmed.reference)).state, 'not-due');
     assert.equal(reservations.length, 0);
-    clock = due;
+    t.mock.timers.tick(100);
     const occurrence = await materializeScheduledRun(options, confirmed.reference);
     assert.equal(reservations.length, 0);
     const final = await workRun({
       ...options,
       durable: { ...options.durable, runId: occurrence.runId }
     });
-    assert.equal(final.run.status, 'completed', final.run.snapshot.code);
+    if (final.run.status !== 'completed' || !adoptedAtThird) {
+      const trace = await readFile(join(final.run.directory, 'run.jsonl'), 'utf8').catch(() => '');
+      const notes = trace
+        .trim()
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => JSON.parse(line))
+        .filter((event) => event.type === 'working_note')
+        .map((event) => event.status);
+      assert.fail(
+        JSON.stringify({
+          status: final.run.status,
+          code: final.run.snapshot.code,
+          main,
+          summary,
+          adoptedAtThird,
+          notes
+        })
+      );
+    }
     assert.ok(summary >= 1);
     assert.equal(main, 4);
     assert.ok(final.publication);
