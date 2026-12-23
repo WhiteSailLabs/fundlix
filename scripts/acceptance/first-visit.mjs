@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-export function blank() {
+export function blank(exhibit = 'ivv') {
+  check(['ivv', 'savings'].includes(exhibit));
   return {
-    exhibit: 'ivv',
+    exhibit,
     version: null,
     visits: Array.from({ length: 5 }, (_, i) => ({
       slot: i + 1,
@@ -92,11 +93,10 @@ export function summarize(study) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    check(
-      process.argv.length === 2 || (process.argv.length === 3 && process.argv[2] === '--blank')
-    );
+    const [mode, exhibit, ...extra] = process.argv.slice(2);
+    check(!extra.length && (mode === undefined || mode === '--blank'));
     const data =
-      process.argv[2] === '--blank' ? blank() : summarize(JSON.parse(readFileSync(0, 'utf8')));
+      mode === '--blank' ? blank(exhibit) : summarize(JSON.parse(readFileSync(0, 'utf8')));
     console.log(JSON.stringify(data, null, 2));
   } catch {
     console.error(

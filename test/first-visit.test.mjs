@@ -31,6 +31,23 @@ test('empty template has no assumed observations or result', () => {
   assert.equal(summarize(study).eligible, 4);
   assert.equal(summarize(study).outcome, 'incomplete');
 });
+test('savings starts its own empty cohort without changing the default fee exercise', () => {
+  const cli = (...args) =>
+    spawnSync(process.execPath, ['scripts/acceptance/first-visit.mjs', '--blank', ...args], {
+      encoding: 'utf8'
+    });
+  assert.equal(JSON.parse(cli().stdout).exhibit, 'ivv');
+  const study = JSON.parse(cli('savings').stdout);
+  assert.equal(study.exhibit, 'savings');
+  assert.equal(summarize(study).outcome, 'unobserved');
+  assert.equal(summarize(study).eligible, 0);
+  for (const args of [['unknown'], ['savings', 'extra']]) {
+    const bad = cli(...args);
+    assert.equal(bad.status, 1);
+    assert.equal(bad.stdout, '');
+  }
+});
+
 test('separate opens, evidence, prompts, explanations, timed finds and independent reproduction', () => {
   const study = session();
   study.visits[0].help = 'location';

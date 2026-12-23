@@ -6,6 +6,11 @@
 
 Share just the question and one link. Work independently until you get stuck. No login, portfolio or upload is needed.
 
+- [中文：如果第一年不存养老钱](https://hpoenixf.com/fundlix/zh-CN/try/#retirement)　两种方案为什么不同？请找出受影响的月份，自己算一次，并说明生活费是否算在差额里。
+- [English: a year without saving](https://hpoenixf.com/fundlix/try/#retirement) · Why do the plans differ? Find the affected months and work out the difference. Does it include living costs?
+
+历史费用样例 / Original fee exercise:
+
 - [中文试用](https://hpoenixf.com/fundlix/zh-CN/try/#ivv-disclosure)　IVV 这笔费用在原表哪一行？请指出金额或费率、文件日期和依据，用自己的话解释。关掉页面，再从入口找一次。
 - [English trial](https://hpoenixf.com/fundlix/try/#ivv-disclosure) · Which line supports the IVV fee? Show the amount or rate, document date and evidence. Explain the fee in your own words. Close the page and find the evidence again.
 
@@ -27,11 +32,11 @@ node node_modules/.bin/fundlix-data
 
 With consent, use one slot per first-time reader who did not develop the product. Choose five before observing. Keep failures and interruptions in the cohort. Keep the file private and outside Git. Collect no names, contact details, quotes, keys, recordings or financial data. Browser tests and developer runs cannot fill a slot.
 
-From a Fundlix checkout, use a new private directory for each exhibit and version. 每个样例、版本单独建档。第一条命令只生成空表，编辑后再运行最后一条。
+From a Fundlix checkout, use a new private directory for each exhibit and version. 每个样例、版本单独建档。下面以养老样例为例：第一条 `node` 命令只生成空表，编辑后再汇总。原费用样例仍用 `--blank ivv`（或只写 `--blank`）。
 
 ```sh
 study="$(mktemp -d)"
-node scripts/acceptance/first-visit.mjs --blank > "$study/visits.json"
+node scripts/acceptance/first-visit.mjs --blank savings > "$study/visits.json"
 node scripts/acceptance/first-visit.mjs < "$study/visits.json"
 ```
 
@@ -78,6 +83,6 @@ node examples/sec-ivv-evidence/example.mjs --filing "/path/to/d113852d497k.htm" 
 
 </details>
 
-停存一年样例待 [#504](https://github.com/hpoenixf/fundlix/issues/504) 正式提供入口后再试。另建 `savings` 表，填该版本公开的输入摘要，询问“养老缺口为什么变化？请指出受影响的月份并复算”。不要在问题中给出结果。若无公开版本或摘要，保留待验。
+养老样例单独建 `savings` 表。观察者展开页面的「查看版本与复算命令」，把“合成家庭输入摘要（SHA-256）”原样填入 `version`，不是提交号或网页地址。若线上页还没有该摘要，留作待验，不用本地值代填。试用后再核对：差额只来自少存的 12 笔，生活费另有来源。
 
-Wait for a published savings exhibit with a verifiable input digest. Ask which months explain the change in the retirement gap and have the reader recompute it. Use a separate `savings` file. Its results never count toward the IVV threshold.
+For the savings exercise, use a separate `savings` file. In “Source and reproduction commands”, copy the synthetic household input SHA-256 into `version`. If the live page does not show it, wait; a local digest is not a substitute. After the attempt, check whether the reader distinguished missed deposits from living costs. These observations never count toward the IVV threshold.
