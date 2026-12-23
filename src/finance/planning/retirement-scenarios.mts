@@ -264,19 +264,20 @@ export function compareStopAges(raw: unknown) {
   );
   if (lastEventAge < i.firstAge) throw Error('Expenses must be in the retirement window');
   function check(plan: Plan, work: Partial<Path> = {}) {
-    const lastTestedAge = Math.min(
+    if (work.resume?.fromAge !== undefined && work.resume.fromAge >= work.resume.untilAge)
+      throw Error('Check retirement event dates');
+    const lastEligibleAge = Math.min(
       lastEventAge,
       (work.resume?.fromAge ?? work.partTime?.untilAge ?? i.lastAge + 1) - 1
     );
-    if (lastTestedAge < i.firstAge) throw Error('No eligible age in the requested window');
     const candidates = [];
-    for (let stopAge = i.firstAge; stopAge <= lastTestedAge; stopAge++) {
+    for (let stopAge = i.firstAge; stopAge <= lastEligibleAge; stopAge++) {
       const row = project(plan, { stopAge, pauseMonths: 0, ...work }, false);
       candidates.push(row);
     }
     const index = candidates.findIndex((r) => r.firstShortfallMonth === null);
     return {
-      lastTestedAge,
+      lastTestedAge: candidates.at(-1)?.stopAge ?? null,
       earliestAge: candidates[index]?.stopAge ?? null,
       atLowerBound: index === 0,
       previousFailure: candidates[index - 1] ?? null,
