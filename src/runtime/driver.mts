@@ -117,19 +117,22 @@ const modelReservation = modelReservations.mint;
 export function projectModelReservation(receipt: unknown) {
   return modelReservations.project(receipt);
 }
-type MeteredPolicyLoader = () => Promise<MeteredPolicy>;
+type RuntimeProductPorts = Readonly<{
+  loadMeteredPolicy(): Promise<MeteredPolicy>;
+  loadSuppliedChartGuidance(): Promise<string>;
+}>;
 
 // The composition entry selects the policy; the driver owns admission and effects.
-export function createRuntime(loadMeteredPolicy: MeteredPolicyLoader) {
+export function createRuntime(products: RuntimeProductPorts) {
   function run(options: Input) {
-    return drive(options, false, loadMeteredPolicy);
+    return drive(options, false, products);
   }
   function submitRun(options: Input) {
-    return drive(options, true, loadMeteredPolicy);
+    return drive(options, true, products);
   }
   function confirmScheduledRun(options: Input, schedule: unknown): Promise<PriorSchedule>;
   function confirmScheduledRun(options: Input, schedule: unknown) {
-    return drive(options, true, loadMeteredPolicy, { kind: 'confirm', schedule });
+    return drive(options, true, products, { kind: 'confirm', schedule });
   }
   function materializeScheduledRun(
     options: Input,
@@ -153,7 +156,7 @@ export function createRuntime(loadMeteredPolicy: MeteredPolicyLoader) {
       throw failure('SCHEDULE_PROFILE_REQUIRED');
     const store = options.durable.store;
     const materialize = (prior: PriorSchedule) =>
-      drive(options, true, loadMeteredPolicy, {
+      drive(options, true, products, {
         kind: 'materialize',
         schedule: prior.envelope.schedule,
         reference,
@@ -169,7 +172,7 @@ export function createRuntime(loadMeteredPolicy: MeteredPolicyLoader) {
 async function drive(
   options: Input,
   submitting: boolean,
-  loadMeteredPolicy: MeteredPolicyLoader,
+  products: RuntimeProductPorts,
   scheduleOperation?: ScheduleOperation
 ) {
   const prepared = await prepareRuntime(options, submitting, scheduleOperation);
@@ -214,7 +217,7 @@ async function drive(
   let { gateway, extensions, hooks } = prepared;
   // Product policy is selected by verified host configuration, never by prompt text.
   // Keep the generic execution and accounting path usable without the product modules.
-  const researchPolicy = meteredControl ? await loadMeteredPolicy() : null;
+  const researchPolicy = meteredControl ? await products.loadMeteredPolicy() : null;
   const omitDebit = (active: boolean, proposed: string, effective = proposed) =>
     active && researchPolicy!.omitsToolDebit(true, proposed, effective);
   validateWorker(prepared, submitting);
@@ -1280,7 +1283,7 @@ async function drive(
                         memoryMessages[0],
                         {
                           role: 'system',
-                          content: (await import('../finance/chart/input.mts')).INPUT_CHART_GUIDANCE
+                          content: await products.loadSuppliedChartGuidance()
                         },
                         ...memoryMessages.slice(1)
                       ]

@@ -1,4 +1,6 @@
 import { LEGACY_CLOSE_TOOL } from '../data/tools.mts';
+import { unmeteredResearchToolKind } from '../runtime/tool-debit-contract.mts';
+export { omitsToolDebit } from '../runtime/tool-debit-contract.mts';
 export {
   RESEARCH_CONTROL,
   DAILY_BRIEF_BUDGET,
@@ -25,8 +27,8 @@ const evidence = Object.freeze({ kind: 'evidence', debit: true });
 const metered = Object.freeze({ kind: 'metered', debit: true });
 const local = Object.freeze({ kind: 'bounded-local', debit: false });
 const delivery = Object.freeze({ kind: 'delivery', debit: false });
-type ToolPolicy = typeof evidence | typeof metered | typeof local | typeof delivery;
-const toolPolicies = new Map<string, ToolPolicy>([
+type MeteredPolicy = typeof evidence | typeof metered;
+const toolPolicies = new Map<string, MeteredPolicy>([
   ...[
     'search_pages',
     'read_page',
@@ -47,17 +49,6 @@ const toolPolicies = new Map<string, ToolPolicy>([
     'memory_read'
   ].map((name) => [name, evidence] as const),
   ...[
-    'compute_chart_formula',
-    'calculate_change',
-    'update_research_needs',
-    'select_research_intent',
-    'request_deep_research',
-    'read_research_skill'
-  ].map((name) => [name, local] as const),
-  ...['render_financial_chart', 'save_report', 'send_answer_part'].map(
-    (name) => [name, delivery] as const
-  ),
-  ...[
     'read_result',
     'read_note',
     'read_skill',
@@ -67,10 +58,12 @@ const toolPolicies = new Map<string, ToolPolicy>([
     'create_csv'
   ].map((name) => [name, metered] as const)
 ]);
-export const researchToolPolicy = (name: string) => toolPolicies.get(name) ?? metered;
-export function omitsToolDebit(active: boolean, proposed: string, effective = proposed) {
-  return active === true && proposed === effective && !researchToolPolicy(proposed).debit;
-}
+export const researchToolPolicy = (name: string) => {
+  const kind = unmeteredResearchToolKind(name);
+  if (kind === 'bounded-local') return local;
+  if (kind === 'delivery') return delivery;
+  return toolPolicies.get(name) ?? metered;
+};
 export function evidenceUsage(messages: readonly ResearchFrame[]) {
   const calls = new Map<string, { name: string; group: ResearchFrame }>(),
     counted = new Set<string>(),

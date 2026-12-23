@@ -17,6 +17,26 @@ other inputs are copied unchanged.
   built package, with owner memory last. Research delivery and Jaeger receipts
   remain capability-specific assets. Packaging them does not activate them.
 
+## Reading a released package without the source checkout
+
+Open `dist/scripts/deploy/postgres-assets.json` in the extracted release. In
+`fundlix-postgres-assets@1`, rows are in dependency order. Each row names the
+SQL file **next to this manifest**, its upstream asset IDs, the profiles that
+use it, and SHA-256 of the exact packaged SQL bytes. For owner memory the
+digest covers the rendered SQL, not the generator. An empty `profiles` list
+means the asset is shipped for a capability-specific setup, not selected
+by preview or either qualification profile.
+
+From the release root, list just the preview plan without running SQL:
+
+```sh
+node -e "const p=require('./dist/scripts/deploy/postgres-assets.json'); console.log(p.assets.filter(a=>a.profiles.includes('preview')).map(a=>a.file).join('\n'))"
+```
+
+This lists `postgres-runtime.sql` only. A matching digest identifies file
+bytes; it is not an execution receipt, a check of live tables or grants, or
+proof that a migration is safe on an existing database.
+
 This manifest is an asset inventory, **not an upgrade/replay runner**. Do not
 pipe all emitted paths into psql against an existing database. The runtime
 role remains unprivileged; the migration owner applies SQL separately.

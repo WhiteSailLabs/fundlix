@@ -8,6 +8,8 @@ const sourceRoot = new URL('../src/', import.meta.url);
 const runtimeRoot = new URL('runtime/', sourceRoot);
 const forbidden = new Set(
   [
+    'finance/chart/input.mts',
+    'finance/chart/input-guidance.mts',
     'research-control-policy.mjs',
     'research-project/control-policy.mts',
     'research-project/budget-policy.mts',

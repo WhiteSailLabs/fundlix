@@ -5,7 +5,7 @@ import type { State, Call, ToolResult, ChildFact } from '../session/contracts.mt
 import type { Bindings } from '../session/definition.mts';
 import type { HostSnapshot } from '../tools/host-contract.mts';
 import { validateRuntimeCheckpoint } from '../runtime/checkpoint.mts';
-import { childMethodQuestion } from './runner.mts';
+import { childMethodQuestion } from './method-prompt.mts';
 import { createToolHost } from '../tools/host.mts';
 import { readChildSources } from '../artifacts/child-results.mts';
 import { sha256, documentCatalogBinding } from '../artifacts/source.mts';

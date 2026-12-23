@@ -150,13 +150,10 @@ import { OWNER_OPENAI_PRIMARY_PROFILE } from '../providers/openai-responses.mts'
 import { prepareOwnerLangfuse } from './langfuse.mts';
 import { OWNER_MEMORY_JSON_LIMIT } from '../owner-memory/http.mjs';
 import { configuredProjectPostgresUrl, projectPostgres } from '../research-project/persistence.mts';
-import {
-  freezeMaterialSelection,
-  listMaterialChoices,
-  previewMaterialSelection,
-  readMaterialSelection,
-  resolveMaterialSelectionForSubmit
-} from '../research-project/material-selection.mts';
+import { resolveMaterialSelectionForSubmit } from '../research-project/material-selection.mts';
+import { handleResearchMaterialRequest } from './research-material-request.mts';
+import { exact, inputFor, readBody, reject } from './request-input.mts';
+export { disabledWorkerReason } from './request-input.mts';
 import { ownerClarification, prepareOwnerResponse } from './owner-clarification.mts';
 import {
   eligibleAnswer,
@@ -421,53 +418,6 @@ const assets = new Map([
   ['/financial-chart-view.mjs', ['financial-chart-view.mjs', 'text/javascript']]
 ]);
 
-class RequestError extends Error {
-  readonly status: number;
-  constructor(status: number, code: string) {
-    super(code);
-    this.status = status;
-  }
-}
-// RequestError messages are private to the host except for this startup refusal.
-export function disabledWorkerReason(error: unknown) {
-  return error instanceof RequestError &&
-    error.status === 400 &&
-    error.message === 'SCHEDULED_WORKER_NOT_CONFIGURED'
-    ? 'SCHEDULED_WORKER_NOT_CONFIGURED'
-    : null;
-}
-function reject(status: number, code: string): never {
-  throw new RequestError(status, code);
-}
-function exact(input: unknown, keys: readonly string[]): input is Record<string, unknown> {
-  return (
-    input !== null &&
-    typeof input === 'object' &&
-    !Array.isArray(input) &&
-    Object.keys(input).sort().join() === [...keys].sort().join()
-  );
-}
-async function readBody(req: IncomingMessage, limit: number) {
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for await (const chunk of req) {
-    size += chunk.length;
-    if (size > limit) reject(413, 'INPUT_TOO_LARGE');
-    chunks.push(chunk);
-  }
-  return Buffer.concat(chunks);
-}
-async function inputFor(req: IncomingMessage): Promise<Record<string, unknown> | null> {
-  if (req.headers['content-type']?.split(';', 1)[0].trim() !== 'application/json')
-    reject(415, 'JSON_REQUIRED');
-  const bytes = await readBody(req, 18432);
-  try {
-    const input: unknown = JSON.parse(bytes.toString('utf8'));
-    return input !== null && typeof input === 'object' ? (input as Record<string, unknown>) : null;
-  } catch {
-    reject(400, 'INVALID_JSON');
-  }
-}
 const readableDelivery = (output: ReturnType<typeof projectedOutput> | null) =>
   Boolean(output?.answer || output?.report?.text);
 function projectedOutput(output: Outlook, feedback = false) {
@@ -2294,37 +2244,13 @@ async function openWorkspace(
         pathname === '/api/research-materials' ||
         pathname.startsWith('/api/research-materials/')
       ) {
-        if (!materialPreflight) reject(404, 'NOT_FOUND');
-        if (req.headers['sec-fetch-site'] === 'cross-site') reject(403, 'GUI_ORIGIN_REQUIRED');
-        const scope = { projectDir, signal: hostSignal.signal };
-        if (req.method === 'GET') {
-          if (target === '/api/research-materials')
-            return send(200, await listMaterialChoices(scope));
-          const match = /^\/api\/research-materials\/selections\/([a-f0-9]{64})$/.exec(target);
-          if (match) return send(200, await readMaterialSelection({ ...scope, id: match[1] }));
-        }
-        if (
-          req.method === 'POST' &&
-          (target === '/api/research-materials/preview' ||
-            target === '/api/research-materials/freeze')
-        ) {
-          const frozen = target.endsWith('/freeze');
-          const input = await inputFor(req);
-          if (!exact(input, frozen ? ['projectId', 'items', 'previewId'] : ['projectId', 'items']))
-            reject(400, 'MATERIAL_SELECTION_INPUT');
-          if (input.projectId !== demo.projectId) reject(404, 'MATERIAL_SELECTION_NOT_FOUND');
-          return frozen
-            ? send(
-                201,
-                await freezeMaterialSelection({
-                  ...scope,
-                  items: input.items,
-                  previewId: input.previewId
-                })
-              )
-            : send(200, await previewMaterialSelection({ ...scope, items: input.items }));
-        }
-        reject(404, 'NOT_FOUND');
+        const result = await handleResearchMaterialRequest(req, target, {
+          enabled: materialPreflight,
+          projectDir,
+          projectId: demo.projectId,
+          signal: hostSignal.signal
+        });
+        return send(result.status, result.body);
       }
       if (req.method !== 'POST') {
         const asset = assetsByPath.get(target);

@@ -1,4 +1,4 @@
-import type { ChildMethod } from './runner.mts';
+import type { ChildMethod } from './execution-profile.mts';
 
 type Kind = 'profile' | 'preset';
 type ProfileInput = {
@@ -45,8 +45,7 @@ import { open, constants, readdir, mkdir, lstat } from 'node:fs/promises';
 import { join, dirname, basename, resolve } from 'node:path';
 import { safeDirectory, publishImmutable } from '../storage/files.mts';
 import { sha256 } from '../artifacts/source.mts';
-import { normalizeChildMethod } from './runner.mts';
-import { normalizeChildExecution } from './execution.mts';
+import { normalizeChildExecution, normalizeChildMethod } from './execution-profile.mts';
 function fail(code: string): never {
   throw Object.assign(new Error(code), { code });
 }

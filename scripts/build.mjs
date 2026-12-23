@@ -1,9 +1,8 @@
 import { sync } from './sync-module-map.mjs';
 // Refresh the reviewed module presentation during normal release builds.
 await sync();
-import { postgresAssets } from './postgres-assets.mjs';
-import { migration as memoryMigration } from './deploy/postgres-owner-memory.mjs';
-import { writeFile, mkdir, readdir, copyFile, lstat, readFile } from 'node:fs/promises';
+import { packagePostgresAssets } from './package-postgres-assets.mjs';
+import { mkdir, readdir, copyFile, lstat, readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
@@ -62,13 +61,5 @@ await copyFile(previewSource,previewTarget);
 // Package the explicit PostgreSQL migration without altering the portfolio preview or worker.
 const deployDirectory = join(workerDirectory, 'deploy');
 await mkdir(deployDirectory, {recursive:true}); await safeDirectory(deployDirectory);
-for (const { id, source, output } of postgresAssets) {
-  const migrationSource = join('scripts', 'deploy', source);
-  const migrationTarget = join(deployDirectory, output);
-  if (!(await lstat(migrationSource)).isFile()) throw new Error('Build accepts an ordinary PostgreSQL migration only');
-  try { if ((await lstat(migrationTarget)).isSymbolicLink()) throw new Error('Refuse symlink migration target'); }
-  catch (error) { if (error.code !== 'ENOENT') throw error; }
-  if (id === 'owner-memory') await writeFile(migrationTarget, memoryMigration);
-  else await copyFile(migrationSource, migrationTarget);
-}
+await packagePostgresAssets(deployDirectory);
 process.stdout.write(JSON.stringify({ build: 'syntax-checked native ESM copy', directory: resolve('dist'), typescript: 'native type stripping' }) + '\n');

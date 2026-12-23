@@ -6,11 +6,8 @@ export const inputChartChoice = (
   v: unknown
 ): v is typeof INPUT_CHART_SKILL | typeof INPUT_CHART_AUTO =>
   v === INPUT_CHART_SKILL || v === INPUT_CHART_AUTO;
-export const LEGACY_INPUT_CHART_GUIDANCE =
-  'When a chart materially helps, call read_supplied_chart_data then build_financial_chart with the exact returned kind and receipt IDs. If the reader returns datasets, build each selection separately, at most once. Choose line for trends, grouped columns for comparable values, stacked for additive contributions, pie for one documented percentage denominator. Do not create a chart from estimates, unparsed prose, or URLs. Explain comparisons and limitations in the answer even without a chart. The user-provided chart data is not independently verified.';
 export { INPUT_CHART_PROMPT_REVISION } from '../../runtime/product-contract.mts';
-export const INPUT_CHART_GUIDANCE =
-  'When a chart materially helps, call read_supplied_chart_data then build_financial_chart with the exact returned kind and receipt IDs. If the reader returns datasets, build each selection separately, at most once. Choose line or area for one dated trend, multi-line for comparable dated series, grouped columns for categorical comparison, stacked for additive contributions, pie for one documented percentage denominator, heatmap for a same-unit row by column matrix, or combo for two same-unit series (first bar, second line, one axis); candlesticks require explicitly supplied dated open/high/low/close bars, not closing prices alone. Use only offered selections, not a chart kind inferred from missing data. Do not invent values, missing periods or points, cite this data as verified, or emit renderer markers, raw charts, or protocol blocks in the answer. Do not create a chart from estimates, unparsed prose, or URLs. Explain comparisons and limitations in the answer even without a chart. The user-provided chart data is not independently verified.';
+export { LEGACY_INPUT_CHART_GUIDANCE, INPUT_CHART_GUIDANCE } from './input-guidance.mts';
 const source =
   /^\x60\x60\x60financial-chart-data[ \t]*\r?\n([\s\S]*?)\r?\n\x60\x60\x60[ \t]*(?=\r?$)/gm;
 const isRecord = (x: unknown): x is Record<string, unknown> =>

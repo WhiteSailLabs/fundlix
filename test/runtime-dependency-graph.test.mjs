@@ -76,6 +76,20 @@ test('runtime dependency graph only retires reviewed cycles and Agent boundary p
   );
   t.diagnostic('Unresolved runtime loads: ' + JSON.stringify([...graph.dynamics.values()]));
   assert.deepEqual(issues, [], 'Unexpected or retired dependencies (see relative source paths)');
+  for (const entry of ['src/child/method-prompt.mts', 'src/child/specialist-profiles.mts']) {
+    assert.ok(files.has(entry), entry);
+    const { boundary } = inspectDependencies(graph, {
+      entry,
+      includeDynamic: false,
+      denied: (name) =>
+        ['src/child/runner.mts', 'src/runtime/driver.mts', 'src/tools/host.mts'].includes(name)
+    });
+    assert.deepEqual(
+      [...boundary.edges.values()].map((edge) => formatPath(boundary.witness(edge))),
+      [],
+      'Reading a Child method or profile must not load the executor'
+    );
+  }
   assert.ok(
     !graph.edges.has(
       edgeKey({

@@ -26,6 +26,24 @@ test('mixed group counts one acquisition round and ignores local/output proposal
   assert.equal(omitsToolDebit(true, 'render_financial_chart', 'public_web_read'), false);
   assert.equal(omitsToolDebit(true, 'unregistered_tool'), false);
 });
+test('only the nine persisted same-name research dispatches can omit a tool debit', () => {
+  const local = [
+    'compute_chart_formula',
+    'calculate_change',
+    'update_research_needs',
+    'select_research_intent',
+    'request_deep_research',
+    'read_research_skill'
+  ];
+  const delivery = ['render_financial_chart', 'save_report', 'send_answer_part'];
+  for (const name of [...local, ...delivery]) {
+    assert.equal(omitsToolDebit(true, name), true, name);
+    assert.equal(omitsToolDebit(false, name), false, name);
+    assert.equal(omitsToolDebit(true, name, 'public_web_read'), false, name);
+  }
+  for (const name of ['read_page', 'wind_fund_daily_close', 'read_result', 'new_unknown_tool'])
+    assert.equal(omitsToolDebit(true, name), false, name);
+});
 test('highest crossed acquisition watermark is selected without implying completion', () => {
   const calls = proposal(...Array(8).fill('public_web_read'));
   const messages = [{ role: 'assistant', calls }, ...calls.map(result)];

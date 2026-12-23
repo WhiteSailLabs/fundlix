@@ -1,8 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readdir, readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import { packagePostgresAssets } from '../scripts/package-postgres-assets.mjs';
+import { migration as memoryMigration } from '../scripts/deploy/postgres-owner-memory.mjs';
 import { postgresAssets, postgresPlan } from '../scripts/postgres-assets.mjs';
 
 const dir = new URL('../scripts/deploy/', import.meta.url);
@@ -63,4 +67,42 @@ test('shell selectors print only ordered filenames and reject an unknown profile
     assert.notEqual(bad.status, 0);
     assert.equal(bad.stdout, '');
   }
+});
+
+test('the release inventory describes the exact shipped SQL, including rendered owner memory', async (t) => {
+  await mkdir('test-output', { recursive: true });
+  const out = await mkdtemp('test-output/pg-assets-');
+  t.after(() => rm(out, { recursive: true, force: true }));
+  await packagePostgresAssets(out);
+  const inventory = join(out, 'postgres-assets.json');
+  const first = await readFile(inventory, 'utf8');
+  const { schemaVersion, assets } = JSON.parse(first);
+  assert.equal(schemaVersion, 'fundlix-postgres-assets@1');
+  assert.deepEqual(
+    assets.map(({ file }) => file),
+    output(postgresAssets)
+  );
+  for (const [index, { id, file, requires, profiles, sha256 }] of assets.entries()) {
+    const row = postgresAssets[index];
+    assert.deepEqual(
+      { id, requires, profiles },
+      { id: row.id, requires: row.requires, profiles: row.profiles }
+    );
+    const expected =
+      id === 'owner-memory'
+        ? Buffer.from(memoryMigration)
+        : await readFile(new URL(row.source, dir));
+    assert.deepEqual(await readFile(join(out, file)), expected);
+    assert.equal(sha256, createHash('sha256').update(expected).digest('hex'), file);
+  }
+  assert.deepEqual(
+    assets.filter(({ profiles }) => profiles.includes('preview')).map(({ file }) => file),
+    ['postgres-runtime.sql']
+  );
+  await packagePostgresAssets(out);
+  assert.equal(
+    await readFile(inventory, 'utf8'),
+    first,
+    'same build must not add timestamps or machine paths'
+  );
 });

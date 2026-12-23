@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { run } from '../src/composition/runtime.mts';
+import { createRuntime } from '../src/runtime/driver.mts';
 async function options(extra = {}) {
   await mkdir('test-output', { recursive: true });
   return {
@@ -12,6 +13,26 @@ async function options(extra = {}) {
     ...extra
   };
 }
+test('ordinary and incomplete chart tool sets never load a product prompt', async () => {
+  let reads = 0;
+  const isolated = createRuntime({
+    loadMeteredPolicy: async () => assert.fail('ordinary run loaded research policy'),
+    loadSuppliedChartGuidance: async () => {
+      reads++;
+      assert.fail('a prompt cannot be selected by revision alone');
+    }
+  });
+  const ordinary = await options({
+    gateway: { next: async () => ({ kind: 'final', text: 'Hello' }) }
+  });
+  assert.equal((await isolated.run(ordinary)).status, 'completed');
+  // Supplying a revision does not grant the tool pair or bypass admission.
+  await assert.rejects(
+    isolated.run({ ...ordinary, chartPromptRevision: 'supplied-chart-system@1' }),
+    { code: 'INVALID_CHART_PROMPT_REVISION' }
+  );
+  assert.equal(reads, 0);
+});
 test('1.3 direct response retains exact user input and unique run', async () => {
   let captured;
   const o = await options({

@@ -289,6 +289,48 @@ test(
   }
 );
 
+test('material route keeps the read and write paths distinct before admitting any work', async (t) => {
+  const workspace = await dailyHttpWorkspace(t, {
+    liveConfig,
+    env,
+    prefix: 'material-route-contract'
+  });
+  const host = await workspace.launch();
+  const tasksBefore = await originalTaskList(workspace);
+  const { projectId } = await host.get('/api/workspace').then((res) => res.json());
+  const wrongId = projectId === 'other' ? 'another' : 'other';
+  for (const [request, status, error] of [
+    [() => host.get(root + '/preview'), 404, 'NOT_FOUND'],
+    [() => host.post(root, { projectId, items: [] }), 404, 'NOT_FOUND'],
+    [
+      () => host.post(root + '/preview', { projectId, items: [], unexpected: 1 }),
+      400,
+      'MATERIAL_SELECTION_INPUT'
+    ],
+    [() => host.post(root + '/freeze', { projectId, items: [] }), 400, 'MATERIAL_SELECTION_INPUT'],
+    [
+      () => host.post(root + '/preview', { projectId: wrongId, items: [] }),
+      404,
+      'MATERIAL_SELECTION_NOT_FOUND'
+    ],
+    [
+      () =>
+        host.get(root + '/preview', {
+          method: 'POST',
+          headers: { origin: host.origin, 'content-type': 'text/plain' },
+          body: '{}'
+        }),
+      415,
+      'JSON_REQUIRED'
+    ]
+  ]) {
+    const res = await request();
+    assert.equal(res.status, status);
+    assert.deepEqual(await res.json(), { error });
+  }
+  assert.deepEqual(await originalTaskList(workspace), tasksBefore);
+});
+
 test('default Workspace does not expose the preflight or accept an arbitrary source manifest', async (t) => {
   const workspace = await dailyHttpWorkspace(t, {
     liveConfig: undefined,

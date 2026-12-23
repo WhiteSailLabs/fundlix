@@ -100,7 +100,7 @@ import {
 } from './research-delivery-rows.mts';
 import { hasResearchDelivery } from '../runtime/ordered-delivery-contract.mts';
 import { RESEARCH_CONTROL, DAILY_BRIEF_BUDGET } from '../runtime/product-contract.mts';
-import { createRequire } from 'node:module';
+import { omitsToolDebit } from '../runtime/tool-debit-contract.mts';
 import {
   initializeKnowledgeQueryEffects,
   knowledgeQuerySchemas,
@@ -279,9 +279,6 @@ export function fenceExpiredAdmissionOwner<T>(
 }
 
 const SCHEMA_VERSION = 2;
-// This synchronous ledger validator runs for both products. Load the accounting
-// table only for a persisted metered research contract, never for generic CLI work.
-const requirePolicy = createRequire(import.meta.url);
 
 const schemas = [
   `CREATE TABLE roots (root_id TEXT PRIMARY KEY, grant_id TEXT NOT NULL, model_limit INTEGER NOT NULL, tool_limit INTEGER NOT NULL, model_used INTEGER NOT NULL DEFAULT 0, tool_used INTEGER NOT NULL DEFAULT 0, deadline_at INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'active') STRICT`,
@@ -3443,11 +3440,7 @@ async function openSessionOwner(
           row.parent_run_id !== null ||
           (definition.config.researchControl !== RESEARCH_CONTROL &&
             definition.config.dailyBriefBudget !== DAILY_BRIEF_BUDGET) ||
-          !requirePolicy('../research-project/budget-policy.mts').omitsToolDebit(
-            true,
-            call?.name,
-            effect?.name
-          ) ||
+          !omitsToolDebit(true, call?.name, effect?.name) ||
           !definition.config.allowedTools!.includes(call.name) ||
           !['proposal-sealed', 'result-consumed'].includes(prior.phase) ||
           snapshot.phase !== 'tool-dispatched' ||

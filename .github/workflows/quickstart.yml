@@ -13,6 +13,8 @@ on:
       - scripts/deploy/stage-cli-download.sh
       - test/official-bundle-contract.test.mjs
       - scripts/build.mjs
+      - scripts/package-postgres-assets.mjs
+      - scripts/postgres-assets.mjs
       - scripts/browser-assets.mjs
       - package*.json
       - src/**/*.mts
