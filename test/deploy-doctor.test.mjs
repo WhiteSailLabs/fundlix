@@ -339,3 +339,24 @@ test('doctor target is opt-in, visible in text and JSON, and validated', async (
   assert.equal((await run('--target', 'server')).code, 2);
   assert.equal((await run('--target', 'cli', '--mode', 'live')).code, 2);
 });
+
+for (const [name, expectation] of [
+  ['Node', { expectedNode: '26.15.1' }],
+  ['release', { expectedVersion: '9999.0.0' }]
+]) {
+  test('explicit ' + name + ' mismatch takes precedence over unknown runtime', async (t) => {
+    const { diagnoseDeployment } = await import('../src/deploy/doctor.mts');
+    const projectDir = await fixture(t);
+    for (const nodeVersion of ['26.15.1-rc.1', 'unknown']) {
+      for (const target of ['workspace', 'cli', undefined]) {
+        const options = { projectDir, target, nodeVersion };
+        const report = await diagnoseDeployment({ ...options, ...expectation });
+        assert.equal(report.checks.runtime.code, 'VERSION_MISMATCH');
+        assert.equal(report.checks.runtime.status, 'error');
+        assert.equal(report.ok, false);
+        const original = await diagnoseDeployment(options);
+        assert.equal(original.checks.runtime.code, target ? 'RUNTIME_UNKNOWN' : 'NODE_UNSUPPORTED');
+      }
+    }
+  });
+}

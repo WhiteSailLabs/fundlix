@@ -232,13 +232,6 @@ function runtime(
     expectedVersion: expectedVersion ?? null,
     supportedRange
   };
-  if (target && !versionPattern.test(node))
-    return check(
-      'skipped',
-      'RUNTIME_UNKNOWN',
-      'Check the Node version used by the launcher.',
-      details
-    );
   if (
     (expectedVersion && app && expectedVersion !== app) ||
     (expectedNode && expectedNode !== node)
@@ -250,6 +243,13 @@ function runtime(
       details
     );
   }
+  if (target && !versionPattern.test(node))
+    return check(
+      'skipped',
+      'RUNTIME_UNKNOWN',
+      'Check the Node version used by the launcher.',
+      details
+    );
   if (!supportedRange)
     return check(
       'skipped',
