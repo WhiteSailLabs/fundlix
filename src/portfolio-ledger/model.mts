@@ -495,6 +495,7 @@ export function portfolioLookThrough(
   if (!['asset', 'industry'].includes(dimension) || !list(compositions))
     fail('INVALID_PORTFOLIO_COMPOSITION');
   const eligible = new Map<string, Disclosure>();
+  const ambiguous = new Set<string>();
   for (const c of compositions) {
     if (
       !keys(c, ['fundCode', 'asOf', 'disclosedOn', 'sourceId', 'exposures']) ||
@@ -530,12 +531,13 @@ export function portfolioLookThrough(
     if (c.asOf > input.asOf || c.disclosedOn > input.asOf) continue;
     const previous = eligible.get(c.fundCode);
     if (previous && previous.asOf === c.asOf && previous.disclosedOn === c.disclosedOn)
-      fail('AMBIGUOUS_PORTFOLIO_COMPOSITION');
+      ambiguous.add(c.fundCode);
     if (
       !previous ||
       c.asOf > previous.asOf ||
       (c.asOf === previous.asOf && c.disclosedOn > previous.disclosedOn)
-    )
+    ) {
+      ambiguous.delete(c.fundCode);
       eligible.set(c.fundCode, {
         fundCode: c.fundCode,
         asOf: c.asOf,
@@ -543,7 +545,10 @@ export function portfolioLookThrough(
         sourceId: c.sourceId,
         exposures
       });
+    }
   }
+  // A conflict only matters if it is still the latest eligible disclosure for that fund.
+  if (ambiguous.size) fail('AMBIGUOUS_PORTFOLIO_COMPOSITION');
   const selected = [...eligible.values()],
     statement = statementForKnownValues(input),
     reconciliation = reconcile(input);
