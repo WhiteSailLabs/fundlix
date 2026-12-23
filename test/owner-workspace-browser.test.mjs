@@ -234,9 +234,26 @@ test(
         rows.map((row) => row.innerText)
       );
       assert.match(scheduleRows[0], /已启用/);
+      assert.match(scheduleRows[0], /09:00 · 北京时间/);
       assert.match(scheduleRows[0], /还没有执行记录/);
       assert.match(scheduleRows[1], /已暂停/);
       assert.match(scheduleRows[1], /2026-12-09.*已完成/);
+      assert.match(scheduleRows[2], /邮件摘要/);
+      assert.match(scheduleRows[2], /已暂停/);
+      assert.match(scheduleRows[2], /2026-12-09 · 邮件服务已接收，尚未核实送达/);
+      assert.doesNotMatch(scheduleRows[2], /已送达|等待更新/);
+      // Scroll the actual receipt into view for the narrow-screen screenshot.
+      if (process.env.GUI_OWNER_PREVIEW_SHOTS === '1') {
+        const receipt = await page.$(
+          '.schedule-management-row:last-child .schedule-management-execution'
+        );
+        await receipt.scrollIntoView();
+        assert.ok(await receipt.isIntersectingViewport({ threshold: 1 }));
+        await page.screenshot({
+          path: `test-output/owner-workspace-a-${width}-digest-receipt.png`
+        });
+        await page.$eval('#reading-pane', (pane) => pane.scrollTo(0, 0));
+      }
       const badges = await page.$$eval('.schedule-management-state', (nodes) =>
         nodes.slice(0, 2).map((node) => ({
           tone: node.dataset.tone,

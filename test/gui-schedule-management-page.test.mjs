@@ -27,7 +27,7 @@ test('management has readable status, schedule and last execution for different 
   assert.equal(rows[0].stateLabel, '已启用');
   assert.equal(rows[0].stateTone, 'positive');
   assert.equal(rows[0].lastRunTone, 'positive');
-  assert.equal(rows[0].when, '08:00 · Asia/Shanghai');
+  assert.equal(rows[0].when, '08:00 · 北京时间');
   assert.equal(rows[0].lastRun, '2026-12-10 · 已完成');
   assert.equal(rows[0].capabilities.edit, true);
   assert.equal(rows[1].title, '邮件摘要');
@@ -82,6 +82,64 @@ test('one-time tasks show a dated execution only when the account read model sup
   });
   assert.equal(finished.lastRun, '2027-03-04 · 已完成');
   assert.equal(waiting.lastRun, '还没有执行记录');
+});
+
+test('digest history tells transport acceptance from inbox delivery and keeps configuration independent', () => {
+  const statuses = {
+    pending: ['邮件待处理', 'progress'],
+    accepted: ['邮件服务已接收，尚未核实送达', 'progress'],
+    'not-dispatched': ['邮件未发出', 'error'],
+    unknown: ['发送结果未知，不会自动重发', 'attention'],
+    unavailable: ['无可发送的正文', 'attention'],
+    empty: ['没有纳入摘要的追踪', 'neutral'],
+    future: ['等待更新', 'neutral']
+  };
+  for (const [state, [label, tone]] of Object.entries(statuses)) {
+    const [digest, watch] = scheduleRows({
+      schemaVersion: 'schedule-management-view@1',
+      items: ['daily-digest', 'daily-watch'].map((kind) => ({
+        id: kind,
+        kind,
+        state: 'paused',
+        latest: { date: '2026-12-09', state }
+      }))
+    });
+    assert.equal(digest.lastRun, '2026-12-09 · ' + label);
+    assert.equal(digest.lastRunTone, tone);
+    assert.equal(digest.stateLabel, '已暂停');
+    assert.equal(digest.stateTone, 'neutral');
+    assert.doesNotMatch(watch.lastRun, /邮件|收件箱/);
+    assert.doesNotMatch(digest.lastRun, /已送达/);
+  }
+});
+
+test('scheduled instants use the task timezone; wall times and unspecified zones are not converted', () => {
+  const when = (fields) =>
+    scheduleRows({
+      schemaVersion: 'schedule-management-view@1',
+      items: [{ kind: 'once', id: 'fixture', state: 'confirmed', ...fields }]
+    })[0].when;
+  const instant = '2026-12-31T17:20:30.000Z';
+  assert.equal(
+    when({ scheduledAt: instant, timeZone: 'Asia/Shanghai' }),
+    '2027-01-01 01:20:30 · 北京时间'
+  );
+  assert.equal(when({ scheduledAt: instant, timeZone: 'UTC' }), '2026-12-31 17:20:30 · UTC');
+  assert.equal(
+    when({ scheduledAt: '2026-07-01T12:00:00Z', timeZone: 'America/New_York' }),
+    '2026-07-01 08:00:00 · America/New_York'
+  );
+  assert.equal(
+    when({ scheduledAt: '2026-12-01T12:00:00Z', timeZone: 'America/New_York' }),
+    '2026-12-01 07:00:00 · America/New_York'
+  );
+  assert.equal(
+    when({ scheduledAt: '2026-12-22 08:00', timeZone: 'Asia/Shanghai' }),
+    '2026-12-22 08:00 · 北京时间'
+  );
+  assert.equal(when({ scheduledAt: instant }), instant);
+  assert.equal(when({ scheduledAt: instant, timeZone: 'invalid/zone' }), instant);
+  assert.equal(when({ scheduledAt: 'bad', timeZone: 'UTC' }), 'bad · UTC');
 });
 
 test('unavailable data cannot look like an authoritative empty list', () => {
