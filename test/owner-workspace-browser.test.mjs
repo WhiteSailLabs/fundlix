@@ -169,6 +169,32 @@ test(
       await page.click('#session a');
       await page.waitForSelector('#owner-memory-link:not([hidden])');
       await viewportFits('workspace at ' + width);
+      const nav = await page.evaluate(() => {
+        const rect = (selector) => document.querySelector(selector).getBoundingClientRect();
+        const brand = rect('.workbench-brand');
+        const first = rect('#owner-memory-link');
+        const last = rect('#schedule-management-link');
+        const history = rect('#history-toggle');
+        const evidence = rect('#evidence-toggle');
+        return {
+          brandWidth: brand.width,
+          controlsSeparated:
+            history.right <= brand.left + 1 &&
+            brand.right <= first.left + 1 &&
+            first.right <= last.left + 1 &&
+            last.right <= evidence.left + 1,
+          minTarget: Math.min(
+            ...[history, first, last, evidence].map((r) => Math.min(r.width, r.height))
+          )
+        };
+      });
+      assert.ok(
+        nav.brandWidth >= 24 && nav.controlsSeparated,
+        'identifiable, non-overlapping header at ' + width
+      );
+      assert.ok(nav.minTarget >= 44, 'header touch target at ' + width);
+      if (process.env.GUI_OWNER_PREVIEW_SHOTS === '1')
+        await page.screenshot({ path: `test-output/owner-workspace-a-${width}-home.png` });
       assert.equal(await page.$('#home-recommendations'), null);
       await page.waitForSelector('#owner-memory-link:not([hidden])');
       await pick('#owner-memory-link');
