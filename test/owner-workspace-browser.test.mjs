@@ -211,6 +211,15 @@ test(
       assert.match(scheduleRows[0], /还没有执行记录/);
       assert.match(scheduleRows[1], /已暂停/);
       assert.match(scheduleRows[1], /2026-12-09.*已完成/);
+      const badges = await page.$$eval('.schedule-management-state', (nodes) =>
+        nodes.slice(0, 2).map((node) => ({
+          tone: node.dataset.tone,
+          color: getComputedStyle(node).backgroundColor
+        }))
+      );
+      assert.equal(badges[0].tone, 'positive');
+      assert.equal(badges[1].tone, 'neutral');
+      assert.notEqual(badges[0].color, badges[1].color, 'pause must not look like enabled');
       if (process.env.GUI_OWNER_PREVIEW_SHOTS === '1')
         await page.screenshot({ path: `test-output/owner-workspace-a-${width}-schedule.png` });
       // A data-only catalog must stay visible without a chat skill, and a

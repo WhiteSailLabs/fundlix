@@ -60,7 +60,13 @@
 .schedule-management-row h2{font-size:1.025rem;line-height:1.4;font-weight:650}
 .schedule-management-row p{font-size:.875rem;line-height:1.6}
 .schedule-management-row-actions{flex-wrap:wrap;justify-content:flex-end;gap:.4rem}
-.schedule-management-state{font-weight:650;white-space:normal;line-height:1.5}
+.schedule-management-state{font-weight:650;white-space:normal;line-height:1.5;background:var(--panel);color:var(--muted)}
+.schedule-management-state[data-tone="positive"]{background:var(--accent);color:var(--primary)}
+.schedule-management-state[data-tone="progress"]{background:#e7eef8;color:#234a78}
+.schedule-management-state[data-tone="attention"]{background:#fff3d6;color:#775000}
+.schedule-management-state[data-tone="error"]{background:#fbe9e6;color:#902d23}
+.schedule-management-execution[data-tone="attention"]{color:#775000;font-weight:600}
+.schedule-management-execution[data-tone="error"]{color:#902d23;font-weight:600}
 #schedule-management-pane > [role="status"]:not(:empty){margin:.8rem 0;line-height:1.6}
 #schedule-management-pane > button:not([hidden]){margin-block-end:.55rem}
 @media(max-width:580px){

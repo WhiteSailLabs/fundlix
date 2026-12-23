@@ -25,11 +25,50 @@ test('management has readable status, schedule and last execution for different 
   });
   assert.equal(rows[0].title, '复核基金日报');
   assert.equal(rows[0].stateLabel, '已启用');
+  assert.equal(rows[0].stateTone, 'positive');
+  assert.equal(rows[0].lastRunTone, 'positive');
   assert.equal(rows[0].when, '08:00 · Asia/Shanghai');
   assert.equal(rows[0].lastRun, '2026-12-10 · 已完成');
   assert.equal(rows[0].capabilities.edit, true);
   assert.equal(rows[1].title, '邮件摘要');
   assert.equal(rows[1].lastRun, '还没有执行记录');
+  assert.equal(rows[1].stateTone, 'attention');
+  assert.equal(rows[1].lastRunTone, 'neutral');
+});
+
+test('configuration and latest execution use independent status tones; unknown never looks positive', () => {
+  const states = [
+    ['enabled', 'positive'],
+    ['completed', 'positive'],
+    ['confirmed', 'progress'],
+    ['running', 'progress'],
+    ['submitted', 'progress'],
+    ['paused', 'neutral'],
+    ['cancelled', 'neutral'],
+    ['needs-review', 'attention'],
+    ['autorun-off', 'attention'],
+    ['delivery-unavailable', 'attention'],
+    ['missed', 'error'],
+    ['failed', 'error'],
+    ['new-state', 'neutral']
+  ];
+  const rows = scheduleRows({
+    schemaVersion: 'schedule-management-view@1',
+    items: states.map(([state], i) => ({
+      kind: 'daily-watch',
+      id: String(i),
+      state,
+      latest: { date: '2026-12-10', state: 'failed' }
+    }))
+  });
+  assert.deepEqual(
+    rows.map((row) => row.stateTone),
+    states.map(([, tone]) => tone)
+  );
+  assert.equal(rows[0].stateLabel, '已启用');
+  assert.equal(rows[0].lastRun, '2026-12-10 · 未完成');
+  assert.equal(rows[0].lastRunTone, 'error');
+  assert.equal(rows.at(-1).stateLabel, '等待更新');
 });
 
 test('unavailable data cannot look like an authoritative empty list', () => {
