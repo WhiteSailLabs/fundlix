@@ -45,9 +45,10 @@ CREATE DATABASE :"db";
 REVOKE ALL ON DATABASE :"db" FROM PUBLIC;
 GRANT CONNECT ON DATABASE :"db" TO :"role";
 SQL
-for schema in runtime daily-watch research-follow-ups request-usage answer-feedback household owner-memory; do
-  admin -d "$account_db" -v runtime_role="$role" < "dist/scripts/deploy/postgres-$schema.sql"
-done
+plan=$(node scripts/postgres-assets.mjs account-memory-qualification)
+while IFS= read -r migration; do
+  admin -d "$account_db" -v runtime_role="$role" < "dist/scripts/deploy/$migration"
+done <<< "$plan"
 env -i PATH="$PATH" LANG=C OPEN_ETF_TEST_ACCOUNT_MEMORY=1 \
   OPEN_ETF_TEST_POSTGRES_URL="postgresql://$role:$password@127.0.0.1:$port/$account_db" \
   node --test --test-name-pattern='account memory uses the pinned workspace' test/postgres-runtime-owner-timeline.test.mjs

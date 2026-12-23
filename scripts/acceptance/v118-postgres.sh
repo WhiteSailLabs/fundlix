@@ -18,9 +18,15 @@ if [[ "$mode" == --workspace-artifact ]]; then
 fi
 test_files=(test/postgres-default-cancellation.test.mjs test/v118-driver-commit-ack.test.mjs test/v118-role-immutability.test.mjs test/postgres-runtime*.test.mjs test/postgres-publication-restart.test.mjs test/postgres-http-restart.test.mjs test/project-postgres-composition.test.mjs test/local-gui-scheduled-worker-role.test.mjs test/local-gui-daily-watch.test.mjs test/local-gui-daily-digest.test.mjs test/local-gui-daily-continuity.test.mjs test/daily-brief-web-recovery.test.mjs test/research-follow-ups-postgres.test.mjs test/daily-brief-budget.test.mjs test/daily-web-url-refusal.test.mjs test/exa-http-discovery.test.mjs test/local-gui-linked-pdf.test.mjs test/local-gui-material-preflight.test.mjs test/owner-recent-context-http.test.mjs test/scheduled-smtp-daily.test.mjs test/research-intent-persistence.test.mjs)
 test_files+=(test/pdf-visual-page.test.mjs)
-required=("$schema" scripts/deploy/postgres-request-usage.sql scripts/deploy/postgres-answer-feedback.sql scripts/deploy/postgres-household.sql scripts/deploy/postgres-research-follow-ups.sql "${test_files[@]}")
+required=("$schema" "${test_files[@]}")
+addons=()
 if [[ "$mode" == --restore-project ]]; then
   required=("$schema" scripts/acceptance/v118-project-restore.sh scripts/acceptance/v118-project-restore.mjs)
+elif [[ "$mode" != --workspace-artifact ]]; then
+  # Only the full qualification installs these addons; artifact and restore use the base.
+  plan=$(node scripts/postgres-assets.mjs runtime-qualification --addons)
+  while IFS= read -r migration; do addons+=("$migration"); done <<< "$plan"
+  for migration in "${addons[@]}"; do required+=("scripts/deploy/$migration"); done
 fi
 for file in "${required[@]}"; do
   if [[ ! -f "$file" ]]; then
@@ -147,12 +153,9 @@ check_workspace_startup() {
   ' "$fixture_dir/workspace-startup.tap"
 }
 if [[ "$mode" == qualify ]]; then check_workspace_startup missing-daily-schema; fi
-admin_psql -d "$database" -v runtime_role="$role" -f - < scripts/deploy/postgres-daily-watch.sql
-admin_psql -d "$database" -v runtime_role="$role" -f - < scripts/deploy/postgres-daily-scheduled-grant.sql
-admin_psql -d "$database" -v runtime_role="$role" -f - < scripts/deploy/postgres-research-follow-ups.sql
-admin_psql -d "$database" -v runtime_role="$role" -f - < scripts/deploy/postgres-request-usage.sql
-admin_psql -d "$database" -v runtime_role="$role" -f - < scripts/deploy/postgres-answer-feedback.sql
-admin_psql -d "$database" -v runtime_role="$role" -f - < scripts/deploy/postgres-household.sql
+for migration in "${addons[@]}"; do
+  admin_psql -d "$database" -v runtime_role="$role" -f - < "scripts/deploy/$migration"
+done
 if [[ "$mode" == qualify ]]; then check_workspace_startup ready; fi
 if [[ "$mode" == qualify ]]; then run_workspace_quickstart; fi
 if [[ "$mode" == --async-http-gate || "$mode" == --async-running-http-gate || "$mode" == --async-owner-http-gate || "$mode" == --async-openai-http-gate ]]; then
