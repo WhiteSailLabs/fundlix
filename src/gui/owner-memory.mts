@@ -549,6 +549,7 @@ export function mountOwnerMemory({
           button.type = 'button';
           button.disabled = busy || Boolean(editor);
         }
+        edit.dataset.memoryAction = 'edit';
         edit.addEventListener('click', () => void editEntry(row.id));
         remove.addEventListener('click', () => void deleteEntry(row));
         actions.append(edit, remove);
@@ -580,6 +581,18 @@ export function mountOwnerMemory({
     body.value = '';
     enabled.checked = false;
     render();
+  }
+  // The list is rebuilt after a write; its original Edit button is detached.
+  // Resolve the logical row in the new tree (or Add if it no longer exists).
+  function focusEditorTrigger(id: string | null) {
+    const index = id === null ? -1 : rows.findIndex((row) => row.id === id);
+    const edit =
+      index < 0
+        ? null
+        : node('list')
+            .children.item(index)
+            ?.querySelector<HTMLButtonElement>('[data-memory-action="edit"]');
+    (edit ?? node('add')).focus();
   }
   function acceptMemoryList(data: unknown) {
     if (
@@ -660,6 +673,8 @@ export function mountOwnerMemory({
       status('没有需要保存的更改。');
       return;
     }
+    const revision = epoch;
+    let returnFocus = false;
     void perform(async (active) => {
       try {
         const row = await request(id ? 'PATCH' : 'POST', id ? address(id) : PATH, {
@@ -670,9 +685,10 @@ export function mountOwnerMemory({
         if (!active()) return;
         if (!valid(row, id || undefined)) throw Error('INVALID_MEMORY');
         update(row);
+        const focused = root.ownerDocument.activeElement;
+        returnFocus = focused === root.ownerDocument.body || node('editor').contains(focused);
         clearEditor();
         status(id ? '已更新记忆。' : '已新增记忆。');
-        node('add').focus();
       } catch (error) {
         if (!active()) return;
         if (id && errorStatus(error) === 409) {
@@ -681,6 +697,10 @@ export function mountOwnerMemory({
           status('未保存：版本已变化。');
         } else failure(error, '未确认保存。草稿已保留，请先刷新列表核对。');
       }
+    }).then(() => {
+      // perform() reenables controls only after processing the receipt. Never
+      // focus a hidden page or a different owner after a late response.
+      if (returnFocus && visible && revision === epoch) focusEditorTrigger(id);
     });
   });
   node('load-current').addEventListener('click', () => {
@@ -736,10 +756,11 @@ export function mountOwnerMemory({
     status('草稿已替换为最新版本。');
   });
   node('cancel').addEventListener('click', () => {
-    if (!busy) {
+    if (!busy && editor) {
+      const { id } = editor;
       clearEditor();
       status('已取消编辑。');
-      node('add').focus();
+      focusEditorTrigger(id);
     }
   });
   node('add').addEventListener('click', () => {
@@ -751,7 +772,7 @@ export function mountOwnerMemory({
   node('refresh').addEventListener('click', () => void refresh());
   node('back').addEventListener('click', () => {
     hide();
-    document.getElementById('history-toggle')?.focus();
+    document.getElementById('owner-memory-link')?.focus();
   });
   function hide() {
     if (!visible) return;

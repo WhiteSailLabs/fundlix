@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { once } from 'node:events';
 import { memoryListPresentation, requestOwnerMemory } from '../dist/browser/owner-memory.mjs';
 const path = '/api/owner/memories';
@@ -165,6 +165,7 @@ test(
     const entry = '[data-memory="list"] li',
       status = '[data-memory="status"]';
     const click = (key) => page.click('[data-memory="' + key + '"]');
+    const focused = (selector) => page.$eval(selector, (node) => node === document.activeElement);
     const waitText = (sel, text) =>
       page.waitForFunction(
         (s, v) => document.querySelector(s)?.textContent.includes(v),
@@ -194,12 +195,15 @@ test(
     const text = '合成偏好 <img src=x onerror=alert(1)>';
     await page.type('#owner-memory-body', text);
     await click('back');
+    assert.ok(await focused('#owner-memory-link'));
     assert.equal(calls.filter((c) => c.method !== 'GET').length, 0);
     await page.waitForSelector('#owner-memory-link', { visible: true });
     await page.click('#owner-memory-link');
     assert.equal(await page.$eval('#owner-memory-body', (x) => x.value), text);
-    await click('save');
+    await page.focus('[data-memory="save"]');
+    await page.keyboard.press('Enter');
     await waitText(entry, text);
+    assert.ok(await focused('[data-memory="add"]'));
     assert.equal(await page.$$eval(entry + ' img', (x) => x.length), 0);
     await page.click(entry + ' button');
     await page.waitForSelector('#owner-memory-body', { visible: true });
@@ -207,6 +211,20 @@ test(
     await click('save');
     await waitText(entry, '已停用');
     await waitText('[data-memory=overview]', '已停用 1 条');
+    assert.ok(await focused(entry + ' button'));
+    const writesBeforeCancel = calls.filter((call) => call.method !== 'GET').length;
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('#owner-memory-body', { visible: true });
+    await page.focus('[data-memory="cancel"]');
+    await page.keyboard.press('Enter');
+    assert.ok(await focused(entry + ' button'));
+    assert.equal(calls.filter((call) => call.method !== 'GET').length, writesBeforeCancel);
+    if (process.env.GUI_OWNER_PREVIEW_SHOTS === '1') {
+      await mkdir('test-output', { recursive: true });
+      await page.screenshot({
+        path: 'test-output/owner-workspace-a-390-memory-keyboard-return.png'
+      });
+    }
     await page.click(entry + ' button');
     await page.waitForSelector('#owner-memory-body', { visible: true });
     const first = stores.get('owner-a').get('first');
