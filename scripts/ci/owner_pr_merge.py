@@ -147,7 +147,7 @@ def check_ci(files, flows, runs, n, sha, repoid, branch):
     return len(required)
 
 
-def scope(p, n, sha, repoid, owner):
+def scope(p, n, sha, repoid, owner, *, event=None):
     require(
         p["number"] == n
         and not p["draft"]
@@ -159,7 +159,6 @@ def scope(p, n, sha, repoid, owner):
         and not p["head"]["ref"].startswith("release/"),
         "not internal ordinary PR",
     )
-    require(p["head"]["sha"] == sha, "reviewed head changed")
     require(
         not (
             {v["name"].lower() for v in p.get("labels", [])}
@@ -167,6 +166,13 @@ def scope(p, n, sha, repoid, owner):
         ),
         "hold label",
     )
+    if p["head"]["sha"] != sha and event == "workflow_run":
+        # A completed CI event can arrive after an update. Never adopt the new
+        # head: it must collect its own review receipt and complete its own CI.
+        print("superseded workflow_run:", n, sha, "is no longer the PR head; no merge")
+        return False
+    require(p["head"]["sha"] == sha, "reviewed head changed")
+    return True
 
 
 def ordinary(path, status):
@@ -391,7 +397,8 @@ if __name__ == "__main__":
         ):
             main_verify(p["merge_commit_sha"], False)
         sys.exit()
-    scope(p, n, sha, R, OWNER)
+    if not scope(p, n, sha, R, OWNER, event=name):
+        sys.exit()
     if not ready():
         print("no current owner review receipt; no write")
         sys.exit()
@@ -450,7 +457,8 @@ if __name__ == "__main__":
             sys.exit()
         raise
     latest = readpr()
-    scope(latest, n, sha, R, OWNER)
+    if not scope(latest, n, sha, R, OWNER, event=name):
+        sys.exit()
     require(api("/branches/main")["commit"]["sha"] == base, "base changed; recheck")
     require(
         latest.get("mergeable") is True and latest.get("mergeable_state") == "clean",
