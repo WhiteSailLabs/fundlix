@@ -1,9 +1,37 @@
-<!doctype html><html lang="zh-CN"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Open ETF Agent · 工作台登录</title><script type="module" src="/account/login.mjs"></script></head>
-<body><main><h1>Open ETF Agent</h1><p>使用已经开通的账号登录。此工作台不开放自行注册。</p>
-<form id="login"><p><label>账号邮箱 <input id="email" type="email" required autocomplete="username"></label></p>
-<p><label>密码 <input id="password" type="password" required autocomplete="current-password"></label></p>
-<button type="submit">登录</button></form>
-<section id="session" hidden><p><a href="/">进入工作台</a></p><button type="button" id="logout">退出登录</button></section>
-<p id="status" role="status"></p></main></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fundlix · 工作台登录</title>
+<link rel="stylesheet" href="/account/login.css">
+<script type="module" src="/account/login.mjs"></script>
+</head>
+<body>
+<main class="login-layout">
+  <header class="login-brand">
+    <div class="brand-mark" aria-hidden="true">F</div>
+    <span>Fundlix</span>
+  </header>
+  <section class="login-card" aria-labelledby="login-heading">
+    <p class="eyebrow">私人财富工作台</p>
+    <h1 id="login-heading">欢迎回来</h1>
+    <p id="login-help" class="muted">使用已经开通的账号登录，继续你的研究与财富规划。</p>
+    <form id="login" aria-describedby="login-help status">
+      <label for="email">账号邮箱</label>
+      <input id="email" type="email" required autocomplete="username" placeholder="name@example.com">
+      <label for="password">密码</label>
+      <input id="password" type="password" required autocomplete="current-password">
+      <button type="submit">登录工作台</button>
+    </form>
+    <section id="session" hidden aria-label="已认证的会话">
+      <p>你已经登录。</p>
+      <a href="/" class="primary-link">进入工作台</a>
+      <button type="button" id="logout">退出登录</button>
+    </section>
+    <p id="status" role="status" aria-live="polite"></p>
+    <p class="login-note">工作台不开放自行注册。如需开通或恢复账号，请联系管理员。</p>
+  </section>
+</main>
+</body>
+</html>

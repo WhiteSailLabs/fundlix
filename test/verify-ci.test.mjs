@@ -86,6 +86,8 @@ test('Verify requires real synthetic owner browser coverage on one existing shar
   assert.match(step, /shell: bash/u);
   assert.match(step, /puppeteer-core@\d+\.\d+\.\d+/u);
   assert.match(step, /command -v google-chrome/u);
+  assert.match(step, /fonts-noto-cjk/u);
+  assert.match(step, /fc-match/u);
   assert.match(step, /export GUI_MEMORY_PUPPETEER=/u);
   assert.match(step, /export GUI_OWNER_PREVIEW_PUPPETEER=/u);
   for (const file of ['owner-workspace-browser', 'owner-memory-gui', 'schedule-browser'])
