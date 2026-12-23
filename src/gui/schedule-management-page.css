@@ -55,6 +55,9 @@
 .schedule-management-header > div{min-width:0}
 .schedule-management-header p{line-height:1.6;max-width:56ch}
 .schedule-management-list{gap:.55rem}
+.schedule-management-empty{padding:1.15rem 1rem;margin-block:1rem;border:1px dashed var(--line);border-radius:.65rem;background:var(--paper)}
+.schedule-management-empty h2{font-size:1.05rem;margin:0}
+.schedule-management-empty p{color:var(--muted);line-height:1.65;font-size:.9rem;margin:.4rem 0 0;max-width:55ch}
 .schedule-management-row{align-items:flex-start;border-radius:.65rem;gap:.8rem}
 .schedule-management-row > div:first-child{flex:1 1 18rem;min-width:0}
 .schedule-management-row h2{font-size:1.025rem;line-height:1.4;font-weight:650}
