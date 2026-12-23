@@ -310,6 +310,37 @@ test('schedule management serializes current reads and ignores a stale optional 
   assert.deepEqual(calls, [list, details, list, details]);
 });
 
+test('schedule first-use guidance requires an authoritative empty list and creation capability', async () => {
+  const { get, run } = boot();
+  const flush = () => new Promise((done) => setImmediate(done));
+  run(`state.workspace.capabilities=['daily-watch'];api=async()=>{throw Error('unavailable')};`);
+  const open = get('schedule-management-link').listeners.click;
+  open();
+  await flush();
+  const [, header, status, retry, rows, empty] = get('schedule-management-pane').children;
+  assert.equal(rows.children.length, 0);
+  assert.match(status.textContent, /暂时读不到定时任务/);
+  assert.equal(empty.hidden, true);
+  assert.equal(retry.hidden, false);
+  run(`api=async(path)=>path==='/api/schedule-management'
+    ? {schemaVersion:'schedule-management-view@1',items:[]}
+    : {items:[]};`);
+  retry.listeners.click();
+  await flush();
+  assert.equal(empty.hidden, false);
+  assert.match(empty.children[1].textContent, /09:00.*18:00/);
+  assert.match(empty.children[2].textContent, /新建不代表已经执行/);
+  assert.equal(header.children[1].hidden, false);
+  run('leaveSchedule()');
+  assert.equal(empty.hidden, true);
+  run("state.workspace.capabilities=['schedule-management']");
+  open();
+  await flush();
+  assert.match(status.textContent, /还没有定时任务/);
+  assert.equal(header.children[1].hidden, true);
+  assert.equal(empty.hidden, true);
+});
+
 test('a stale list timeout releases the next management read without fetching stale details', async () => {
   const { get, run, calls } = boot();
   run(`state.workspace.capabilities=['daily-watch'];
