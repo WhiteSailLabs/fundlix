@@ -26,7 +26,7 @@ const first = (target, tag) => target.children.find((el) => el.tag === tag);
 test('technical steps preserve explicit expansion and collapse across poll, missing data and transcript rebuild', () => {
   const context = { make: node, state: { conversation: 'c1', progress: new Map() } };
   runInNewContext(
-    gui.slice(gui.indexOf('function progressContent('), gui.indexOf('function originalWebLink(')),
+    gui.slice(gui.indexOf('function progressContent('), gui.indexOf('let chartFramePending')),
     context
   );
   const m = { id: 'a' };
@@ -95,7 +95,7 @@ test('a disconnected disclosure keeps its cursor, applies one delta, replaces on
     }
   };
   runInNewContext(
-    gui.slice(gui.indexOf('function progressContent('), gui.indexOf('function originalWebLink(')),
+    gui.slice(gui.indexOf('function progressContent('), gui.indexOf('let chartFramePending')),
     context
   );
   const turn = { id: 'turn', status: 'active', working: true };
