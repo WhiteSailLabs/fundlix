@@ -302,12 +302,47 @@ test(
         [...node.querySelectorAll('button')].find((x) => x.textContent === '重新加载').click()
       );
       await waitText('#schedule-management-pane', '每个工作日关注黄金与纳指');
-      await page.click('.workspace-page-primary');
-      await page.waitForFunction(() => !document.getElementById('daily-save').disabled);
-      await page.type('#daily-question', '合成新任务：用原文核查公告');
-      await page.$eval('#daily-time', (item) => {
-        item.value = '13:30';
-      });
+      // A flaky settings read must not send the prompt to a model, save a task
+      // or force a user to discard the schedule they just drafted in chat.
+      await page.click('#schedule-management-pane > button');
+      const question = '合成新任务：用原文核查公告';
+      const draft = '设置定时任务：每天13:30 ' + question;
+      let settingsReads = 0;
+      const writes = [];
+      const intercept = (request) => {
+        const path = new URL(request.url()).pathname;
+        if (request.method() === 'POST') writes.push(path);
+        if (path === '/api/daily-watch' && request.method() === 'GET' && ++settingsReads === 1)
+          return request.respond({
+            status: 503,
+            contentType: 'application/json',
+            body: JSON.stringify({ error: 'SYNTHETIC_SETTINGS_FAILURE' })
+          });
+        return request.continue();
+      };
+      await page.setRequestInterception(true);
+      page.on('request', intercept);
+      try {
+        await page.type('#question', draft);
+        await page.click('#send');
+        await waitText('#schedule-status', '未保存任何改动');
+        assert.equal(await page.$eval('#schedule-form-slot', (node) => node.hidden), true);
+        assert.equal(await page.$eval('#daily-save', (node) => node.disabled), true);
+        assert.equal(await page.$eval('#question', (node) => node.value), draft);
+        assert.ok(await visiblePrimary('#schedule-editor-retry'));
+        assert.deepEqual(writes, []);
+        await page.click('#schedule-editor-retry');
+        await page.waitForFunction(() => !document.getElementById('daily-save').disabled);
+        assert.equal(await page.$eval('#daily-question', (node) => node.value), question);
+        assert.equal(await page.$eval('#daily-time', (node) => node.value), '13:30');
+        assert.equal(await page.$eval('#schedule-editor-retry', (node) => node.hidden), true);
+        assert.equal(await page.evaluate(() => document.activeElement?.id), 'daily-question');
+        assert.equal(settingsReads, 2);
+        assert.deepEqual(writes, []);
+      } finally {
+        await page.setRequestInterception(false);
+        page.off('request', intercept);
+      }
       await page.click('#daily-save');
       await waitText('#schedule-action-notice', '定时任务已保存');
       await waitText('#schedule-management-pane', '合成新任务');
