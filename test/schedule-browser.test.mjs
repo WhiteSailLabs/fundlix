@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 
 test(
   'browser lists all nine schedules when the host can serve only one read at a time',
@@ -14,9 +14,11 @@ test(
     const requests = [];
     const unexpected = [];
     const rows = Array.from({ length: 9 }, (_, i) => ({
-      kind: 'daily-watch',
+      kind: i === 1 ? 'daily-digest' : 'daily-watch',
       id: 'fixture-' + i,
-      state: 'enabled',
+      state: i === 0 ? 'paused' : i === 7 ? 'needs-review' : 'enabled',
+      latest:
+        i === 8 || i === 1 ? { date: '2026-12-10', state: i === 8 ? 'failed' : 'accepted' } : null,
       localTime: '08:30',
       timeZone: 'Asia/Shanghai',
       capabilities: { edit: true }
@@ -117,6 +119,31 @@ test(
     );
     assert.deepEqual(requests, expected);
     assert.equal(peak, 1);
+    const filter = '.schedule-alert-filter';
+    const shown = () =>
+      page.$eval('.schedule-management-row', (cards) =>
+        cards
+          .filter((card) => card.getClientRects().length)
+          .map((card) => card.querySelector('h2').textContent)
+      );
+    await page.setViewport({ width: 390, height: 844 });
+    await page.focus(filter);
+    await page.keyboard.press('Enter');
+    assert.deepEqual(await shown(), ['合成任务 8', '合成任务 9']);
+    assert.equal(await page.$eval(filter, (el) => el.getAttribute('aria-pressed')), 'true');
+    assert.equal(
+      await page.$eval('#schedule-management-pane [role=status]', (el) =>
+        el.textContent.includes('2 项有提醒')
+      ),
+      true
+    );
+    if (process.env.GUI_OWNER_PREVIEW_SHOTS === '1') {
+      await mkdir('test-output', { recursive: true });
+      await page.screenshot({ path: 'test-output/owner-workspace-a-390-schedule-alerts.png' });
+    }
+    await page.keyboard.press('Enter');
+    assert.equal((await shown()).length, 9);
+    assert.deepEqual(requests, expected, 'filtering must not read, run or cancel tasks');
     detailsUnavailable = true;
     await page.reload();
     await readPage();

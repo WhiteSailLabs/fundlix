@@ -32,6 +32,8 @@
   padding: 1rem;
   overflow-wrap: anywhere;
 }
+.schedule-management-row[hidden], .schedule-alert-filter[hidden] { display: none; }
+.schedule-alert-filter[aria-pressed="true"] { background: var(--accent); border-color: var(--primary); color: var(--primary); }
 .schedule-management-row p { margin-block: .3rem 0; }
 .schedule-management-state {
   border-radius: 99rem;

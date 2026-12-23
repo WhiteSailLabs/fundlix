@@ -325,7 +325,9 @@ test('schedule management serializes current reads and ignores a stale optional 
   assert.deepEqual(calls, [list, details, list, details]);
   assert.equal(run('peak'), 1);
   assert.equal(run('active'), 0);
-  const [, , status, , rows] = get('schedule-management-pane').children;
+  const controls = get('schedule-management-pane').children;
+  const status = controls.find((el) => el.getAttribute('role') === 'status');
+  const rows = controls.find((el) => el.className === 'schedule-management-list');
   assert.equal(rows.children.length, 9);
   assert.match(status.textContent, /共 9 项任务.*暂时无法读取追踪详情/);
   assert.equal(get('schedule-digest-link').hidden, true);
@@ -341,7 +343,11 @@ test('schedule first-use guidance requires an authoritative empty list and creat
   const open = get('schedule-management-link').listeners.click;
   open();
   await flush();
-  const [, header, status, retry, rows, empty] = get('schedule-management-pane').children;
+  const controls = get('schedule-management-pane').children;
+  const [, header, status, retry] = controls;
+  const rows = controls.find((el) => el.className === 'schedule-management-list');
+  const empty = controls.find((el) => el.className === 'schedule-management-empty');
+  assert.ok(controls.find((el) => el.className?.includes('schedule-alert-filter')).hidden);
   assert.equal(rows.children.length, 0);
   assert.match(status.textContent, /暂时读不到定时任务/);
   assert.equal(empty.hidden, true);

@@ -179,6 +179,18 @@ export function mountScheduleManagementPage({
   retry.hidden = true;
   const rows = make('div', '', 'schedule-management-list');
   rows.setAttribute('aria-label', '任务列表');
+  let alertsOnly = false;
+  const attention = button('只看有提醒的任务', () => {
+    alertsOnly = !alertsOnly;
+    showAlerts();
+  });
+  attention.className += ' schedule-alert-filter';
+  attention.hidden = true;
+  function showAlerts() {
+    attention.setAttribute('aria-pressed', String(alertsOnly));
+    for (const row of rows.querySelectorAll<HTMLElement>('.schedule-management-row'))
+      row.hidden = alertsOnly && row.dataset.alert !== 'true';
+  }
   const empty = make('section', '', 'schedule-management-empty');
   empty.hidden = true;
   empty.append(
@@ -192,7 +204,7 @@ export function mountScheduleManagementPage({
   root.classList.add('schedule-management-page');
   const returnButton = button('返回工作台', back);
   returnButton.className += ' workspace-page-back';
-  root.replaceChildren(returnButton, header, status, retry, rows, empty);
+  root.replaceChildren(returnButton, header, status, retry, attention, rows, empty);
   let revision = 0;
   async function refresh() {
     const latest = ++revision;
@@ -209,8 +221,19 @@ export function mountScheduleManagementPage({
       status.textContent = list.length ? `共 ${list.length} 项任务` : '还没有定时任务。';
       empty.hidden = list.length !== 0 || !mayCreate();
       if (view?.detailsUnavailable) status.textContent += ' 暂时无法读取追踪详情。';
+      let count = 0;
       for (const item of list) {
         const row = make('article', '', 'schedule-management-row');
+        // Filter only already-displayed warning states. A pending delivery or
+        // an intentional pause is not a failure, and this never retries a task.
+        if (
+          [item.stateTone, item.lastRunTone].some(
+            (tone) => tone === 'error' || tone === 'attention'
+          )
+        ) {
+          row.dataset.alert = 'true';
+          count++;
+        }
         const detail = make('div');
         const lastRun = make(
           'p',
@@ -254,6 +277,10 @@ export function mountScheduleManagementPage({
         row.append(detail, actions);
         rows.append(row);
       }
+      if (count) status.textContent += ` · ${count} 项有提醒`;
+      attention.hidden = count === 0 || count === list.length;
+      if (attention.hidden) alertsOnly = false;
+      showAlerts();
     } catch {
       if (latest !== revision) return;
       status.textContent = rows.childElementCount
@@ -270,6 +297,8 @@ export function mountScheduleManagementPage({
     close: () => {
       revision++;
       rows.replaceChildren();
+      attention.hidden = true;
+      alertsOnly = false;
       status.textContent = '';
       retry.hidden = true;
       empty.hidden = true;
