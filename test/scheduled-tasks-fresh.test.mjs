@@ -13,8 +13,9 @@ import {
   inspectScheduledTask,
   runDueScheduledTasks
 } from '../src/schedule/tasks.mts';
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function fixture(ids = ['once']) {
+async function fixture(t, ids = ['once']) {
+  // Confirm in the future, then wake exactly when due, independent of CI startup time.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   await mkdir('test-output', { recursive: true });
   const projectDir = await mkdtemp(resolve('test-output/fresh-wake-'));
   await createResearchProject({
@@ -44,11 +45,11 @@ async function fixture(ids = ['once']) {
         maxLatenessMs: 10000
       }
     });
-  await sleep(Math.max(0, due - Date.now() + 5));
+  t.mock.timers.setTime(due);
   return { projectDir, close: () => rm(projectDir, { recursive: true, force: true }) };
 }
-test('fresh-only Worker entry cannot resume a Run materialized by a competing wake', async () => {
-  const f = await fixture();
+test('fresh-only Worker entry cannot resume a Run materialized by a competing wake', async (t) => {
+  const f = await fixture(t);
   let calls = 0;
   try {
     const original = await materializeResearchScheduledTask({
@@ -77,8 +78,8 @@ test('fresh-only Worker entry cannot resume a Run materialized by a competing wa
     await f.close();
   }
 });
-test('interrupted model reservation stays unknown across cold wake without redispatch', async () => {
-  const f = await fixture();
+test('interrupted model reservation stays unknown across cold wake without redispatch', async (t) => {
+  const f = await fixture(t);
   const stop = new AbortController();
   let calls = 0;
   try {
@@ -135,8 +136,8 @@ test('interrupted model reservation stays unknown across cold wake without redis
     await f.close();
   }
 });
-test('serial sweep limit leaves another confirmed task unmaterialized', async () => {
-  const f = await fixture(['a', 'b']);
+test('serial sweep limit leaves another confirmed task unmaterialized', async (t) => {
+  const f = await fixture(t, ['a', 'b']);
   let calls = 0;
   try {
     const result = await runDueScheduledTasks({
