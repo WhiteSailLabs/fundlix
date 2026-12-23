@@ -53,6 +53,16 @@ test(
         [s, '--composition']
       ])
         assert.equal(run(...args).status, 2);
+      // Both CLI modes describe a real holdings snapshot, never a future one.
+      const future = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+      const futureFile = join(root, 'future.json');
+      await writeFile(futureFile, JSON.stringify({ ...statement, asOf: future }), { mode: 0o600 });
+      for (const args of [[futureFile], [futureFile, '--composition', c]]) {
+        const refused = run(...args);
+        assert.equal(refused.status, 1);
+        assert.deepEqual(JSON.parse(refused.stdout), { status: 'unavailable' });
+        assert.equal(refused.stderr, '');
+      }
       await symlink(c, sym);
       const bad = run(s, '--composition', sym);
       assert.equal(bad.status, 1);

@@ -71,6 +71,19 @@ test('configuration and latest execution use independent status tones; unknown n
   assert.equal(rows.at(-1).stateLabel, '等待更新');
 });
 
+test('one-time tasks show a dated execution only when the account read model supplies one', () => {
+  const once = { kind: 'once', id: 'synthetic-once', state: 'completed' };
+  const [finished, waiting] = scheduleRows({
+    schemaVersion: 'schedule-management-view@1',
+    items: [
+      { ...once, latest: { date: '2027-03-04', state: 'completed' } },
+      { ...once, id: 'synthetic-next', state: 'confirmed' }
+    ]
+  });
+  assert.equal(finished.lastRun, '2027-03-04 · 已完成');
+  assert.equal(waiting.lastRun, '还没有执行记录');
+});
+
 test('unavailable data cannot look like an authoritative empty list', () => {
   assert.throws(() => scheduleRows({ error: 'SCHEDULE_MANAGEMENT_UNAVAILABLE' }));
   assert.throws(() => scheduleRows({ schemaVersion: 'schedule-management-view@1' }));
