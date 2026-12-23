@@ -225,19 +225,55 @@ test(
         node.value = '2026-12-09';
         node.dispatchEvent(new Event('input', { bubbles: true }));
       });
+      const resultVisible = async (selector) =>
+        page.$eval(selector, (node) => {
+          const panel = node.closest('.tool-catalog');
+          const box = node.getBoundingClientRect();
+          const visible = panel.getBoundingClientRect();
+          const top = visible.top + panel.clientTop;
+          const bottom = top + panel.clientHeight;
+          return (
+            box.top >= Math.max(top, 0) - 1 &&
+            box.bottom <= Math.min(bottom, innerHeight) + 1 &&
+            box.left >= 0 &&
+            box.right <= innerWidth + 1 &&
+            box.height > 0
+          );
+        });
       await page.click('#owner-direct-data button');
       await waitText('.direct-data-result', '1.234 %');
+      assert.ok(
+        await resultVisible('.direct-data-status'),
+        'status is actually visible at ' + width
+      );
+      assert.ok(await resultVisible('.direct-data-value'), 'value is actually visible at ' + width);
       assert.deepEqual(app.dataRequests.slice(requestCount), [
         { handle: 'sofr', on: '2026-12-09' }
       ]);
       await viewportFits('data tools at ' + width);
       if (process.env.GUI_OWNER_PREVIEW_SHOTS === '1')
         await page.screenshot({ path: `test-output/owner-workspace-a-${width}-data.png` });
+      await page.$eval('#owner-direct-data input[data-field=on]', (node) => {
+        node.value = '2026-12-08';
+        node.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await page.click('#owner-direct-data button');
+      await waitText('.direct-data-result', '请检查日期');
+      assert.ok(
+        await resultVisible('.direct-data-result'),
+        'error is actually visible at ' + width
+      );
+      assert.deepEqual(app.dataRequests.slice(requestCount), [
+        { handle: 'sofr', on: '2026-12-09' },
+        { handle: 'sofr', on: '2026-12-08' }
+      ]);
+      if (process.env.GUI_OWNER_PREVIEW_SHOTS === '1')
+        await page.screenshot({ path: `test-output/owner-workspace-a-${width}-data-error.png` });
       app.setDataAvailable(false);
       await page.reload();
       await page.waitForFunction(() => !document.getElementById('owner-memory-link').hidden);
       assert.equal(await page.$eval('#chart-skill-picker', (node) => node.hidden), true);
-      assert.equal(app.dataRequests.length, requestCount + 1);
+      assert.equal(app.dataRequests.length, requestCount + 2);
       app.setDataAvailable(true);
       await page.reload();
       await page.waitForSelector('#owner-memory-link:not([hidden])');
