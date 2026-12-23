@@ -409,6 +409,7 @@ const assets = new Map([
   ['/markdown-citations.mjs', ['markdown-citations.mjs', 'text/javascript']],
   ['/planning-panel.mjs', ['planning-panel.mjs', 'text/javascript']],
   ['/portfolio-intent.mjs', ['portfolio-intent.mjs', 'text/javascript']],
+  ['/answer-sources.mjs', ['answer-sources.mjs', 'text/javascript']],
   ['/public-pdf-navigation.mjs', ['public-pdf-navigation.mjs', 'text/javascript']],
   ['/clarification.mjs', ['clarification.mjs', 'text/javascript']],
   ['/answer-feedback.mjs', ['answer-feedback.mjs', 'text/javascript']],

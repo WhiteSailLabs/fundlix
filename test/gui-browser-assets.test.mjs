@@ -29,6 +29,7 @@ test('only browser-only authors are excluded; compiled output matches every name
   assert.deepEqual([...browserOnlyTypeSources].map((path) => path.split(/[\\/]/).at(-1)).sort(), [
     'answer-feedback.mts',
     'answer-image.mts',
+    'answer-sources.mts',
     'brand-mark.mts',
     'clarification.mts',
     'financial-chart-view.mts',
@@ -47,6 +48,7 @@ test('only browser-only authors are excluded; compiled output matches every name
   for (const name of [
     'answer-feedback',
     'answer-image',
+    'answer-sources',
     'brand-mark',
     'clarification',
     'financial-chart-view',
@@ -131,6 +133,7 @@ test('Workspace serves exact built GUI and financial chart bytes over their norm
     assert.equal((await fetch(workspace.origin + path)).status, 404, path);
   for (const file of [
     'gui.mjs',
+    'answer-sources.mjs',
     'financial-chart-view.mjs',
     'markdown-citations.mjs',
     'vendor/marked-16.4.2.mjs'
