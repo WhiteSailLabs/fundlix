@@ -71,7 +71,8 @@ test(
         ])
       ]
     ]);
-    let temporarilyUnavailable = true;
+    let temporarilyUnavailable = true,
+      collectionDenied = false;
     const server = createServer(async (req, res) => {
       const url = new URL(req.url, 'http://127.0.0.1');
       try {
@@ -115,11 +116,12 @@ test(
         const entries = stores.get(owner);
         const id = url.pathname.slice(path.length + 1);
         if (req.method === 'GET' && !id) {
+          if (collectionDenied) return json(403, { error: 'NOT_AUTHORIZED' });
           if (temporarilyUnavailable) {
             temporarilyUnavailable = false;
             return json(503, { error: 'UNAVAILABLE' });
           }
-          return json(200, { memories: [...entries.values()] });
+          return json(200, { memories: [...entries.values()], memoryImport: true });
         }
         const row = entries.get(id);
         if (req.method === 'GET') return json(row ? 200 : 404, row ?? { error: 'NOT_FOUND' });
@@ -232,6 +234,46 @@ test(
     await page.click(remove);
     await waitText(status, '已删除');
     assert.equal(stores.get('owner-a').size, 0);
+    stores.get('owner-a').set('removed-elsewhere', {
+      id: 'removed-elsewhere',
+      body: '另一标签即将删除的合成记忆',
+      enabled: true,
+      version: 1
+    });
+    await click('refresh');
+    await waitText(entry, '另一标签即将删除');
+    await page.click(entry + ' button');
+    await page.waitForSelector('#owner-memory-body', { visible: true });
+    await page.type('#owner-memory-body', ' 保留这段未保存的草稿');
+    const missingDraft = await page.$eval('#owner-memory-body', (x) => x.value);
+    stores.get('owner-a').delete('removed-elsewhere');
+    await click('save');
+    await waitText(status, '版本已变化');
+    const beforeMissingRead = calls.length;
+    await click('load-current');
+    await waitText(status, '当前列表已找不到原记忆');
+    assert.equal(await page.$eval('#owner-memory-body', (x) => x.value), missingDraft);
+    assert.equal(await page.$eval('[data-memory="editor"]', (x) => x.hidden), false);
+    assert.equal(await page.$eval('[data-memory="save"]', (x) => x.disabled), true);
+    assert.equal(await page.$eval('#owner-memory-body', (x) => document.activeElement === x), true);
+    assert.deepEqual(
+      calls.slice(beforeMissingRead).map((c) => [c.method, c.url]),
+      [
+        ['GET', path + '/removed-elsewhere'],
+        ['GET', path]
+      ]
+    );
+    temporarilyUnavailable = true;
+    await click('load-current');
+    await waitText(status, '暂时无法确认原记忆是否已删除');
+    assert.equal(await page.$eval('#owner-memory-body', (x) => x.value), missingDraft);
+    collectionDenied = true;
+    await click('load-current');
+    await waitText(status, '暂时无法访问记忆管理');
+    assert.equal(await page.$eval('#owner-memory-body', (x) => x.value), '');
+    assert.equal(await page.$eval('[data-memory="editor"]', (x) => x.hidden), true);
+    assert.equal(await page.$eval('[data-memory="list"]', (x) => x.children.length), 0);
+    collectionDenied = false;
     await page.setCookie({ name: 'testIdentity', value: 'owner-b', url: origin });
     await page.goto(origin);
     await page.waitForSelector('#owner-memory-link', { visible: true });
