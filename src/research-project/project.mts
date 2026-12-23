@@ -6,6 +6,18 @@ import { isOpenAITextOnly, supportsOwnerFreeform, validateResearchConfig } from 
 export { isOpenAITextOnly, supportsOwnerFreeform, validateResearchConfig };
 export { readProjectJson };
 import {
+  capacityBinding,
+  inspectResearchProject,
+  postgresBinding,
+  PROJECT_V1,
+  PROJECT_V2,
+  projectValueHash as hash,
+  readProjectRecord,
+  requireCapacityRegistration,
+  type ProjectBinding as Binding
+} from './project-reader.mts';
+export { inspectResearchProject };
+import {
   prepareResearchMethod,
   validateFrozenResearchMethod
 } from '../research-suite/template-store.mts';
@@ -177,7 +189,7 @@ import {
   openSession
 } from '../session/owner.mts';
 import { withPostgresDispatchSessionTurn } from '../postgres/async-transaction.mts';
-import { newProjectPersistence, projectPostgres as projectPostgresImpl } from './persistence.mts';
+import { newProjectPersistence, projectPostgres } from './persistence.mts';
 import {
   submitRun,
   confirmScheduledRun,
@@ -194,8 +206,7 @@ import {
 import {
   createSharedAdmission,
   openPostgresAdmissionReader,
-  openPostgresAdmissionWriter,
-  readPostgresAdmissionGroup
+  openPostgresAdmissionWriter
 } from '../admission/owner.mts';
 import { terraRouteUnavailable as terraRouteUnavailableImpl } from '../providers/terra-route-health.mts';
 import {
@@ -274,10 +285,6 @@ const openArtifactStore = openArtifactStoreImpl as (input: {
   directory: string;
   readOnly: true;
 }) => ReturnType<typeof openArtifactStoreImpl>;
-type Binding = { connectionString: string; workspace: string } | null;
-const projectPostgres = projectPostgresImpl as (
-  project: ProjectRecord
-) => NonNullable<Binding> | undefined;
 type Owner = Extract<Awaited<ReturnType<typeof createSharedAdmission>>, { wrap: unknown }>;
 type Writer = Omit<Owner, 'wrap'> & {
   wrap(gateway: Gateway, scope: AdmissionOptions): BoundGateway;
@@ -344,16 +351,6 @@ function validateChatFirstHop(d: FrozenTask) {
   )
     fail('PROJECT_CHAT_FIRST_HOP_SCOPE');
 }
-async function postgresBinding(projectDir: string) {
-  // projectPostgres rejects absent connection strings before returning a binding.
-  const db = projectPostgres(
-    await readProjectJson<ProjectRecord>(join(projectDir, 'project.json'))
-  );
-  if (!db) return undefined;
-  if (!db.connectionString) fail('PROJECT_POSTGRES_URL_REQUIRED');
-  return { workspace: db.workspace, connectionString: db.connectionString };
-}
-
 function openProjectAdmission(
   projectDir: string,
   routeId: string,
@@ -475,7 +472,6 @@ const frozenGeminiRoute = (d: FrozenTask) =>
   d.geminiPublicSha256 && d.config.ownerGeminiFree
     ? geminiGroup(d.config.ownerGeminiFree.model)
     : null;
-const hash = (v: unknown) => sha256(canonical(v));
 // Compute the original configuration fingerprint for scheduled authorization,
 // excluding the sole owner option that cannot be admitted by a schedule.
 export function dailyWatchConfigVersion(project: ProjectRecord) {
@@ -498,8 +494,6 @@ const id = (v: unknown) => {
     fail('PROJECT_INVALID_ID');
   return v;
 };
-const PROJECT_V1 = 'research-project-record@1',
-  PROJECT_V2 = 'research-project-record@2';
 const TEMPORARY_MEMORY_MODE = 'temporary',
   SELECTED_MEMORY_MODE = 'selected',
   EXPLICIT_MEMORY_TASK = 'research-task@3';
@@ -507,22 +501,6 @@ function projectTaskSchema(version: string, memoryMode?: string) {
   if ([TEMPORARY_MEMORY_MODE, SELECTED_MEMORY_MODE].includes(memoryMode!))
     return EXPLICIT_MEMORY_TASK;
   return version === PROJECT_V2 ? 'research-task@2' : 'research-task@1';
-}
-// Project locates the existing Admission owner. It never settles its tickets.
-function capacityBinding(config: ProjectConfig, projectVersion: string) {
-  if (projectVersion === PROJECT_V1)
-    return { policy: 'gateway-config@1', groupId: hash(config.gateway) };
-  if (projectVersion !== PROJECT_V2) fail('PROJECT_CONFIG_VERSION');
-  // URL.hash/search are empty for bare delimiters, but href retains them. A
-  // fragment never reaches HTTP; it must not mint another capacity identity.
-  if (config.gateway.mode === 'live' && /[?#]/.test(config.gateway.endpoint))
-    fail('PROJECT_GATEWAY_CONFIG');
-  const g = config.gateway,
-    domain =
-      g.mode === 'live'
-        ? { mode: 'live', endpoint: new URL(g.endpoint).href }
-        : { mode: 'fixture' };
-  return { policy: 'project-endpoint-capacity@1', groupId: 'endpoint-' + hash(domain) };
 }
 function taskCapacity(definition: FrozenTask, project: ProjectRecord) {
   const binding = capacityBinding(definition.config, project.schemaVersion);
@@ -535,39 +513,6 @@ function taskCapacity(definition: FrozenTask, project: ProjectRecord) {
       fail('PROJECT_CAPACITY_BINDING_CHANGED');
   } else if (Object.hasOwn(definition, 'admission')) fail('PROJECT_CAPACITY_BINDING_CHANGED');
   return binding;
-}
-async function requireCapacityRegistration(projectDir: string, group: Group, binding?: Binding) {
-  if (group.policy === 'gateway-config@1') return;
-  let record;
-  try {
-    record = await readProjectJson(
-      join(projectDir, 'admission-owners', group.groupId + '.json'),
-      2048
-    );
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') fail('PROJECT_CAPACITY_OWNER_MISSING');
-    throw error;
-  }
-  if (canonical(record) !== canonical(group)) fail('PROJECT_CAPACITY_BINDING_CHANGED');
-  const postgres = binding === undefined ? await postgresBinding(projectDir) : binding;
-  if (postgres) {
-    try {
-      await readPostgresAdmissionGroup({ ...postgres, namespace: group.groupId }, group.groupId);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ADMISSION_OWNER_MISSING')
-        fail('PROJECT_CAPACITY_OWNER_MISSING');
-      throw error;
-    }
-    return;
-  }
-  try {
-    const directory = await safeDirectory(join(projectDir, 'admission', group.groupId)),
-      stat = await lstat(join(directory, 'admission.sqlite'));
-    if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1) fail('UNSAFE_ADMISSION_FILE');
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') fail('PROJECT_CAPACITY_OWNER_MISSING');
-    throw error;
-  }
 }
 async function historicalCapacityGroup(projectDir: string, group: Group) {
   const project = await inspectResearchProject({ projectDir });
@@ -802,66 +747,6 @@ export async function createResearchProject({
   await immutableJson(directory, 'project.json', project);
   return inspectResearchProject({ projectDir: directory });
 }
-async function readProjectRecord(projectDir: string): Promise<ProjectRecord> {
-  projectDir = await safeDirectory(projectDir);
-  const record = await readProjectJson<ProjectRecord>(join(projectDir, 'project.json'));
-  keys(record, ['schemaVersion', 'projectId', 'config', 'configSha256', 'persistence']);
-  if (
-    ![PROJECT_V1, PROJECT_V2].includes(record.schemaVersion) ||
-    hash(record.config) !== record.configSha256
-  )
-    fail('PROJECT_CONFIG_CHANGED');
-  validateResearchConfig(record.config);
-  projectPostgres(record);
-  if (
-    record.config.openAIResponsesProfile === OWNER_OPENAI_PRIMARY_PROFILE &&
-    record.persistence !== 'postgres@1'
-  )
-    fail('PROJECT_OWNER_OPENAI_POSTGRES_REQUIRED');
-  let current;
-  try {
-    current = await readProjectJson<ProjectRecord>(join(projectDir, 'config-current.json'));
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-  }
-  if (current !== undefined) {
-    keys(current, ['schemaVersion', 'projectId', 'config', 'configSha256', 'persistence']);
-    if (
-      current.persistence !== record.persistence ||
-      current.schemaVersion !== record.schemaVersion ||
-      current.projectId !== record.projectId ||
-      hash(current.config) !== current.configSha256
-    )
-      fail('PROJECT_CONFIG_CHANGED');
-    validateResearchConfig(current.config);
-    if (
-      current.config.openAIResponsesProfile === OWNER_OPENAI_PRIMARY_PROFILE &&
-      current.persistence !== 'postgres@1'
-    )
-      fail('PROJECT_OWNER_OPENAI_POSTGRES_REQUIRED');
-    return current;
-  }
-  return record;
-}
-export async function inspectResearchProject({
-  projectDir,
-  expectedPostgresProjectId
-}: ProjectRef & { expectedPostgresProjectId?: string }) {
-  const project = await readProjectRecord(projectDir);
-  const postgres = projectPostgres(project);
-  if (expectedPostgresProjectId !== undefined) {
-    if (!postgres) fail('PROJECT_POSTGRES_FRESH_WORKSPACE_REQUIRED');
-    if (project.projectId !== expectedPostgresProjectId) fail('PROJECT_POSTGRES_BINDING_MISMATCH');
-  }
-  if (postgres)
-    await requireCapacityRegistration(
-      projectDir,
-      capacityBinding(project.config, project.schemaVersion),
-      postgres
-    );
-  return project;
-}
-
 // Call before looking up any secret from a frozen Run. When this workspace
 // selected its independent OpenAI owner, old Go definitions are read-only.
 export async function liveCredentialBinding(projectDir: string, frozen: ProjectConfig) {
