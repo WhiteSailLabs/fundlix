@@ -30,12 +30,23 @@ test('loopback preview fixture can start without PostgreSQL or external credenti
   const watch = await (await send('/api/daily-watch', options)).json();
   assert.equal(watch.emailAvailable, false);
   assert.equal(watch.digest.available, false);
+  const scoped = {
+    headers: { cookie, 'x-owner-timeline-workspace': workspace.usageScope }
+  };
+  assert.equal((await send('/api/owner/memories', options)).status, 412);
   assert.equal(
-    await (await send('/api/owner/memories', options)).json().then((x) => x.memories.length),
-    2
+    (
+      await send('/api/owner/memories', {
+        headers: { cookie, 'x-owner-timeline-workspace': 'foreign-fixture-scope' }
+      })
+    ).status,
+    412
   );
+  const memoryResponse = await send('/api/owner/memories', scoped);
+  assert.equal(memoryResponse.status, 200);
+  assert.equal((await memoryResponse.json()).memories.length, 2);
   app.setMemoryUnavailable(true);
-  assert.equal((await send('/api/owner/memories', options)).status, 503);
+  assert.equal((await send('/api/owner/memories', scoped)).status, 503);
   app.setScheduleUnavailable(true);
   assert.equal((await send('/api/schedule-management', options)).status, 503);
   app.setDataAvailable(false);
@@ -54,6 +65,9 @@ test('loopback preview fixture can start without PostgreSQL or external credenti
     403
   );
   assert.deepEqual(app.dataRequests, []);
+  app.setMemoryUnavailable(false);
+  assert.equal((await send('/api/owner/memories', scoped)).status, 412);
+  assert.equal((await send('/api/owner/memories', options)).status, 200);
 });
 
 test(
@@ -89,13 +103,22 @@ test(
       assert.ok(await visiblePrimary(key));
       await page.click(key);
     };
-    const waitText = (selector, text) =>
-      page.waitForFunction(
-        (target, needle) => document.querySelector(target)?.textContent.includes(needle),
-        {},
-        selector,
-        text
-      );
+    const waitText = async (selector, text) => {
+      try {
+        await page.waitForFunction(
+          (target, needle) => document.querySelector(target)?.textContent.includes(needle),
+          {},
+          selector,
+          text
+        );
+      } catch (error) {
+        const actual = await page.$eval(selector, (node) => node.textContent).catch(() => null);
+        throw new Error(
+          `Expected ${selector} to include ${JSON.stringify(text)}; got ${JSON.stringify(actual)}`,
+          { cause: error }
+        );
+      }
+    };
     assert.equal((await fetch(app.origin + '/api/workspace')).status, 403);
     const viewportFits = async (label) => {
       assert.ok(

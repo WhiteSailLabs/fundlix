@@ -213,6 +213,17 @@ export async function launchOwnerWorkspacePreview(port = 0, { memoryOnly = false
             })
           : sendJson(res, 400, { error: 'OWNER_DATA_INVALID_QUERY' });
       }
+      // The browser's memory client carries the workspace precondition when
+      // direct data is advertised. Our local host has no authenticated
+      // timeline mount, so validate that fixture precondition here, then
+      // forward to the real memory handler using its local host contract.
+      // Never pass a foreign/stale scope through to the synthetic store.
+      if (!memoryOnly && /^\/api\/owner\/memories(?:\/|$)/.test(req.url ?? '')) {
+        const supplied = req.headers['x-owner-timeline-workspace'];
+        if (supplied !== (dataAvailable ? scope : undefined))
+          return sendJson(res, 412, { error: 'OWNER_TIMELINE_WORKSPACE_CHANGED' });
+        delete req.headers['x-owner-timeline-workspace'];
+      }
       void workspace.handle(req, res);
     } catch {
       if (!res.headersSent) sendJson(res, 500, { error: 'FIXTURE_FAILURE' });
