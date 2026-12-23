@@ -18,7 +18,7 @@ export default [
     rules: commonRules
   },
   {
-    files: ['src/data/**/*.mjs'],
+    files: ['src/*/**/*.{mjs,cjs,js}'],
     rules: { ...controlFlowRules, 'no-unused-vars': ['error', {args: 'after-used', caughtErrors: 'all'}] }
   },
   {
