@@ -447,6 +447,8 @@ button.secondary.workspace-page-back[hidden]{display:none}
 #owner-direct-data .direct-data-result:not(:empty){margin-top:.55rem;padding:.65rem;border:1px solid var(--line);border-radius:.45rem;background:var(--base)}
 #owner-direct-data .direct-data-result[data-state="error"]{border-inline-start:3px solid #9a5800}
 #owner-direct-data .direct-data-result:is([data-state="available"],[data-state="match"]){border-inline-start:3px solid var(--primary)}
+#owner-direct-data .direct-data-name{font-size:.95rem;font-weight:650;line-height:1.4;color:var(--ink);overflow-wrap:anywhere}
+#owner-direct-data .direct-data-dates{font-size:.8rem;font-variant-numeric:tabular-nums}
 #owner-direct-data .direct-data-status{color:var(--ink);font-weight:650}
 #owner-direct-data .direct-data-value{font-size:1.3rem;line-height:1.4;font-weight:650;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 #owner-direct-data details > summary{justify-content:flex-start;min-height:44px;white-space:normal;padding:0;color:var(--primary)}

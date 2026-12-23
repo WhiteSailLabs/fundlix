@@ -555,11 +555,38 @@ function configureDataPanel() {
       };
       const status = String(value.status);
       result.dataset.state = status;
-      result.replaceChildren(make('strong', labels[status] ?? status, 'direct-data-status'));
+      // The source selector can be above the visible part of the tool popover.
+      // Identify the result from the submitted catalog entry, not provider text.
+      const sourceName =
+        dataSources.find((item) => item.handle === args.handle)?.title ?? args.handle;
+      const identifier = [sourceName, args.symbol, args.shareClass ? args.shareClass + ' 类' : '']
+        .filter(Boolean)
+        .join(' · ');
+      result.replaceChildren(
+        make('p', identifier, 'direct-data-name'),
+        make('strong', labels[status] ?? status, 'direct-data-status')
+      );
       if (value.value != null)
         result.append(
           make('p', String(value.value) + ' ' + String(value.unit), 'direct-data-value')
         );
+      const period = args.handle === 'bls-cpi-u' ? args.on?.slice(0, 7) : args.on;
+      const from = args.from && args.from !== period ? args.from : undefined;
+      const requested = !period
+        ? ''
+        : from
+          ? '查询区间：' + from + ' 至 ' + period
+          : (args.handle === 'bls-cpi-u' ? '查询月份：' : '查询日期：') + period;
+      // A query date or knowledge cutoff is not proof of an observation.
+      const observed =
+        typeof value.observedOn === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value.observedOn)
+          ? value.observedOn
+          : undefined;
+      const dates = [
+        from || !observed || observed !== period ? requested : '',
+        observed ? '观测日：' + observed : ''
+      ].filter(Boolean);
+      if (dates.length) result.append(make('p', dates.join(' · '), 'muted direct-data-dates'));
       if (
         Array.isArray(value.rows) ||
         Array.isArray(value.observations) ||
