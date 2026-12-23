@@ -146,6 +146,8 @@ test(
         await page.click('#logout');
       }
       await page.waitForSelector('#login button', { visible: true });
+      if (width !== 390)
+        assert.equal(await page.evaluate(() => document.activeElement.id), 'email');
       await viewportFits('login at ' + width);
       assert.equal(await page.title(), 'Fundlix · 工作台登录');
       assert.equal(
@@ -158,14 +160,33 @@ test(
       await page.type('#email', app.signIn.email);
       await page.type('#password', 'incorrect fixture password');
       await page.click('#login button');
-      await waitText('#status', '操作未完成');
+      await waitText('#status', '请核对账号邮箱和密码');
+      assert.equal(await page.evaluate(() => document.activeElement.id), 'password');
+      assert.equal(await page.$eval('#email', (node) => node.value), app.signIn.email);
       await page.waitForFunction(() => document.querySelector('#password').value === '');
       assert.equal(await page.$eval('#session', (node) => node.hidden), true);
       if (process.env.GUI_OWNER_PREVIEW_SHOTS === '1')
         await page.screenshot({ path: `test-output/owner-workspace-a-${width}-login-error.png` });
+      if (width === 390) {
+        // A broken connection is not a credential rejection; no automatic retry.
+        await page.setOfflineMode(true);
+        try {
+          await page.type('#password', 'synthetic-offline-attempt');
+          await page.click('#login button');
+          await waitText('#status', '请检查网络后刷新页面');
+          assert.equal(await page.$eval('#session', (node) => node.hidden), true);
+          assert.doesNotMatch(
+            await page.$eval('#status', (node) => node.textContent),
+            /密码|TypeError|fetch/i
+          );
+        } finally {
+          await page.setOfflineMode(false);
+        }
+      }
       await page.type('#password', app.signIn.password);
       await page.click('#login button');
       await page.waitForSelector('#session a', { visible: true });
+      assert.ok(await page.$eval('#session a', (node) => node === document.activeElement));
       await page.click('#session a');
       await page.waitForSelector('#owner-memory-link:not([hidden])');
       await viewportFits('workspace at ' + width);
@@ -196,6 +217,47 @@ test(
       if (process.env.GUI_OWNER_PREVIEW_SHOTS === '1')
         await page.screenshot({ path: `test-output/owner-workspace-a-${width}-home.png` });
       assert.equal(await page.$('#home-recommendations'), null);
+      const firstExample = '#question-examples button:first-child';
+      await page.waitForSelector(firstExample, { visible: true });
+      assert.ok(
+        await visiblePrimary(firstExample),
+        'phone and desktop can reach a concrete example'
+      );
+      const exampleWrites = [];
+      const watchExample = (request) => {
+        if (request.method() === 'POST') exampleWrites.push(request.url());
+      };
+      page.on('request', watchExample);
+      try {
+        const example = await page.$eval(firstExample + ' span', (node) => node.textContent);
+        await page.focus(firstExample);
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(
+          (expected) => {
+            const field = document.querySelector('#question');
+            return document.activeElement === field && field.value === expected;
+          },
+          {},
+          example
+        );
+        assert.equal(await page.$eval('#question-examples', (node) => node.hidden), true);
+        await page.type('#question', '我想调整数字');
+        // A stale activation must not overwrite the user's now-edited draft.
+        await page.$eval('#question-examples button:last-child', (node) => node.click());
+        assert.equal(await page.$eval('#question', (node) => node.value), example + '我想调整数字');
+        await page.$eval('#question', (node) => {
+          node.value = '';
+          node.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        await page.waitForSelector(firstExample, { visible: true });
+        assert.deepEqual(
+          exampleWrites,
+          [],
+          'prefilling an example must not send a model turn or create a conversation'
+        );
+      } finally {
+        page.off('request', watchExample);
+      }
       await page.waitForSelector('#owner-memory-link:not([hidden])');
       await pick('#owner-memory-link');
       await waitText('#owner-memory-page [role="status"]', '共 2 条');

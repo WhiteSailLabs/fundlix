@@ -1663,7 +1663,32 @@ function startHome(card: Card, ref: RecommendationRef) {
   homeChat = { prompt: card.prompt, ref };
   byId('composer').requestSubmit();
 }
+// These are editable examples, not feed recommendations. Selecting one only
+// updates the ordinary draft; sending remains the owner's separate action.
+function canFillQuestionExample() {
+  return Boolean(
+    ownerMode() &&
+    !homeEnabled() &&
+    !homeBlocked() &&
+    byId('question').value === '' &&
+    !chosenMaterials &&
+    !materialsEditing &&
+    !scheduleMode() &&
+    byId('main').dataset.ownerMemory !== 'true'
+  );
+}
+for (const button of document.querySelectorAll<HTMLButtonElement>('#question-examples button')) {
+  button.addEventListener('click', () => {
+    const example = button.querySelector('span')?.textContent;
+    if (!example || !canFillQuestionExample()) return;
+    const field = byId('question');
+    field.value = example;
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    field.focus();
+  });
+}
 function syncHome() {
+  byId('question-examples').hidden = !canFillQuestionExample();
   const scope = homeEnabled() ? activeWorkspace().projectId : undefined;
   if (homeScope !== scope) {
     home?.dispose();
