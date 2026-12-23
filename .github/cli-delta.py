@@ -117,6 +117,8 @@ if __name__ == '__main__':
         status = compare(blob, version, json.loads(fetch(REGISTRY + '@fundlix%2fcli')), fetch)
         receipt = dict(status=status, version=version, source=commit,
                        sha256=hashlib.sha256(blob).hexdigest(), publishedByThisRun=False)
+        with open('cli-decision.json', 'x') as fp:
+            json.dump(receipt, fp, sort_keys=True)
         print(json.dumps(receipt))
         with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as out:
             print(json.dumps(receipt), file=out)

@@ -13,9 +13,12 @@ ALREADY_PUBLISHED and SKIP_UNCHANGED require no publication. A conflicting
 same-version package fails closed. NEEDS_PROTECTED_PUBLISH requires the existing
 owner-controlled publication path after the official release has been verified.
 
-This read-only workflow cannot mint a protected tag or attest a private
-publication receipt. Its preview is diagnostic only. A workflow_run record
-belongs to the default branch, so it cannot stand in for a cli-package.yml
-run on the exact candidate. Retain the protected publisher and its original
-candidate manifest, source, artifact and OIDC checks. Do not use a moving branch
-if its head no longer matches the candidate. Never retry a published version.
+The public comparison job has no tag or OIDC permissions. The private receipt
+reader must first confirm PUBLISHED_VERIFIED and the unique decision artifact.
+Only NEEDS_PROTECTED_PUBLISH may produce a candidate manifest, containing the
+original fields plus publicationRun and merge. A workflow_run's own head is
+the default branch. The publisher binds the immutable upstream run ID and merge
+via the trusted run title, verifies its first parent and official tag, and
+pins both comparison files. Review and update both pins whenever either changes.
+The original preview route still requires an exact source head. The release
+check remains independently deployable and cannot publish from a PR run.

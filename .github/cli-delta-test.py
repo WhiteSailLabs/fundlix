@@ -43,6 +43,12 @@ class Delta(unittest.TestCase):
                     m['write_outputs'](path, v, sha)
             self.assertEqual(rows, path.read_text().splitlines())
 
+    def test_publisher_pins_match_checked_in_sources(self):
+        root = Path(__file__).resolve().parent
+        verifier = (root / 'verify-cli.mjs').read_text()
+        for path in (root / 'cli-delta.py', root / 'workflows/cli-release-delta.yml'):
+            self.assertIn(hashlib.sha256(path.read_bytes()).hexdigest(), verifier)
+
     def test_content(self):
         old = pack('1.0.0')
         dist = dict(tarball=m['REGISTRY'] + '@fundlix/cli/-/cli-1.0.0.tgz',
