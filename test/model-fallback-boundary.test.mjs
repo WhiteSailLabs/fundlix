@@ -268,12 +268,13 @@ test('closed CLI diagnostics distinguish exact group throttling from incomplete 
 
 test('timeout after dispatch and a stream with unsealed output stay unknown without replay', async (t) => {
   const timeout = await setup(t, {
-    timeoutMs: 1000,
+    // This fixture covers transport timeout *after* dispatch, not expiration in the work queue.
+    timeoutMs: 30000,
     send: ({ request }) =>
-      new Promise((resolve, reject) => {
-        request.signal.addEventListener('abort', () => reject(request.signal.reason), {
-          once: true
-        });
+      new Promise((_, reject) => {
+        const signal = AbortSignal.any([request.signal, AbortSignal.timeout(25)]);
+        if (signal.aborted) reject(signal.reason);
+        else signal.addEventListener('abort', () => reject(signal.reason), { once: true });
       })
   });
   const truncated = await setup(t, {
@@ -289,7 +290,8 @@ test('timeout after dispatch and a stream with unsealed output stay unknown with
     [truncated, 'provider-output-unsealed']
   ]) {
     const { result, tickets, getEvents, work, identity } = await f.run();
-    assert.equal(result.snapshot.gatewayOutcome, 'unknown');
+    assert.equal(f.requests.length, 1, reason + ': expected the fixture to reach transport');
+    assert.equal(result.snapshot.gatewayOutcome, 'unknown', reason);
     assert.equal(result.snapshot.answer, '');
     assert.deepEqual(
       tickets.map((r) => r.state),
