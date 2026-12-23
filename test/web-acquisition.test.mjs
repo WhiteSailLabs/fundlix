@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile, readFile, stat } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { acquireProjectWebSources, inspectWebAcquisition } from '../src/web/acquisition.mts';
 import {
@@ -48,6 +48,24 @@ const acquire = (projectDir, acquisitionId, extra = {}) =>
     approvePublicFetch: true,
     ...extra
   });
+test('acquisition and receipt inspection refuse a conflicting current project before any request', async (t) => {
+  const network = mockWebNetwork(t, { routes }),
+    projectDir = await fixture(t);
+  const existing = await acquire(projectDir, 'existing');
+  assert.equal(existing.acquisition.status, 'succeeded');
+  const wireCount = network.calls.length;
+  const original = JSON.parse(await readFile(join(projectDir, 'project.json'), 'utf8'));
+  await writeFile(
+    join(projectDir, 'config-current.json'),
+    JSON.stringify({ ...original, projectId: original.projectId + '-other' })
+  );
+  await assert.rejects(acquire(projectDir, 'conflict'), { code: 'PROJECT_CONFIG_CHANGED' });
+  await assert.rejects(inspectWebAcquisition({ projectDir, acquisitionId: 'existing' }), {
+    code: 'PROJECT_CONFIG_CHANGED'
+  });
+  await assert.rejects(stat(join(projectDir, 'web-acquisitions', 'conflict')), { code: 'ENOENT' });
+  assert.equal(network.calls.length, wireCount);
+});
 test('Web explicit acquisition creates immutable source, ordinary report and cold inspection without network', async (t) => {
   const network = mockWebNetwork(t, { routes }),
     projectDir = await fixture(t),

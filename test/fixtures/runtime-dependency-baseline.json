@@ -11,17 +11,12 @@
     ["src/child/specialist.mts","static","src/child/runner.mts"],
     ["src/child/specialist.mts","static","src/tools/host.mts"],
     ["src/composition/runtime.mts","static","src/runtime/driver.mts"],
-    ["src/conversation/owner-read-sources.mts","static","src/gui-host/owner-web.mts"],
-    ["src/gui-host/owner-web.mts","static","src/web/acquisition.mts"],
-    ["src/research-project/project.mts","static","src/conversation/owner-read-sources.mts"],
-    ["src/research-project/project.mts","static","src/gui-host/owner-web.mts"],
     ["src/runtime/driver.mts","static","src/admission/owner.mts"],
     ["src/runtime/driver.mts","static","src/child/execution.mts"],
     ["src/runtime/driver.mts","static","src/tools/host.mts"],
     ["src/tools/child-refusals.mts","static","src/child/execution.mts"],
     ["src/tools/child-refusals.mts","static","src/child/specialist.mts"],
-    ["src/tools/host.mts","static","src/tools/child-refusals.mts"],
-    ["src/web/acquisition.mts","static","src/research-project/project.mts"]
+    ["src/tools/host.mts","static","src/tools/child-refusals.mts"]
   ],
   "lazyOnlyCycleEdges": [],
   "staticBoundaryEdges": [],
