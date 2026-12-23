@@ -199,6 +199,24 @@ test(
         const evidence = rect('#evidence-toggle');
         return {
           brandWidth: brand.width,
+          sideLabels: ['#history-toggle', '#evidence-toggle'].map((id) => {
+            const label = document.querySelector(id + ' span');
+            const text = label.getBoundingClientRect();
+            const icon = rect(id + ' svg');
+            const button = rect(id);
+            return {
+              text: label.textContent,
+              fits:
+                text.width > 0 &&
+                text.height > 0 &&
+                text.left >= button.left &&
+                text.right <= button.right &&
+                text.top >= button.top &&
+                text.bottom <= button.bottom,
+              belowIcon: text.top >= icon.bottom - 1,
+              besideIcon: text.left >= icon.right - 1
+            };
+          }),
           controlsSeparated:
             history.right <= brand.left + 1 &&
             brand.right <= first.left + 1 &&
@@ -213,6 +231,15 @@ test(
         nav.brandWidth >= 24 && nav.controlsSeparated,
         'identifiable, non-overlapping header at ' + width
       );
+      assert.deepEqual(
+        nav.sideLabels.map((label) => label.text),
+        ['会话', '来源']
+      );
+      for (const label of nav.sideLabels)
+        assert.ok(
+          label.fits && (width <= 700 ? label.belowIcon : label.besideIcon),
+          'legible in-place ' + label.text + ' label at ' + width
+        );
       assert.ok(nav.minTarget >= 44, 'header touch target at ' + width);
       if (process.env.GUI_OWNER_PREVIEW_SHOTS === '1')
         await page.screenshot({ path: `test-output/owner-workspace-a-${width}-home.png` });
