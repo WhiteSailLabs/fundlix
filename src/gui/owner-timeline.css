@@ -45,7 +45,10 @@ body.owner-timeline {
   background: var(--panel);
   color: var(--ink);
 }
+.timeline-question:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+#timeline-more[aria-disabled="true"] { opacity: .65; cursor: wait; }
 .timeline-question {
+  font-size: 1rem;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   margin: .5rem 0;

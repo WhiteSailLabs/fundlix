@@ -665,6 +665,7 @@ test(
         const external = [];
         const errors = [];
         let switchAfterDocument = false;
+        let pauseOlder;
         page.on('pageerror', (error) => errors.push(error.message));
         await page.route('**/*', async (route) => {
           const req = route.request();
@@ -681,6 +682,8 @@ test(
           if (forwarded.cookie) headers.Cookie = forwarded.cookie;
           if (forwarded.origin) headers.Origin = forwarded.origin;
           if (forwarded[scopeHeader]) headers[scopeHeader] = forwarded[scopeHeader];
+          if (pauseOlder && url.pathname === timelinePath && url.searchParams.has('cursor'))
+            await pauseOlder;
           const real = await f.request(path, { method: req.method(), headers });
           recorded.status = real.status;
           if (real.status === 412 && real.body?.error) recorded.error = real.body.error;
@@ -719,7 +722,9 @@ test(
         assert.deepEqual(bodyCalls(), [bodyPath(second, sameMessage)]);
         await active.locator('summary').click();
 
-        await page.getByRole('button', { name: '加载更早的对话' }).click();
+        const moreButton = page.getByRole('button', { name: '加载更早的对话' });
+        await moreButton.focus();
+        await page.keyboard.press('Enter');
         const original = page
           .locator('#timeline-items > li')
           .filter({ hasText: 'Browser original fixture:' });
@@ -728,6 +733,13 @@ test(
         assert.equal(calls().length, 2);
         assert.equal(calls()[1].binding, ownerBinding);
         assert.match(calls()[1].path, /^\/api\/owner-timeline\?limit=20&cursor=/);
+        const newQuestion = original.getByRole('heading', { name: question, exact: true });
+        await newQuestion.waitFor();
+        assert.ok(await newQuestion.evaluate((heading) => heading === document.activeElement));
+        await page.keyboard.press('Tab');
+        assert.ok(
+          await original.locator('summary').evaluate((el) => el === document.activeElement)
+        );
         assert.equal(await original.locator('.timeline-question').textContent(), question);
         assert.equal(await original.locator('img').count(), 0);
         assert.equal(
@@ -791,8 +803,24 @@ test(
           const older = page.getByRole('button', { name: '加载更早的对话' });
 
           await page.goto(origin + '/timeline');
-          await older.click();
+          const hold = Promise.withResolvers();
+          pauseOlder = hold.promise;
+          const back = page.getByRole('link', { name: '返回工作台' });
+          try {
+            const pending = page.waitForRequest((request) => {
+              const url = new URL(request.url());
+              return url.pathname === timelinePath && url.searchParams.has('cursor');
+            });
+            await older.focus();
+            await page.keyboard.press('Enter');
+            await pending;
+            await back.focus();
+          } finally {
+            pauseOlder = undefined;
+            hold.resolve();
+          }
           await pinned.waitFor();
+          assert.ok(await back.evaluate((link) => link === document.activeElement));
           await switchAccount(sibling);
           const staleStart = requests.length;
           await pinned.click();

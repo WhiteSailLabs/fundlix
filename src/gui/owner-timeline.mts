@@ -51,7 +51,7 @@ function forget() {
   pairs.clear();
   list.replaceChildren();
   more.hidden = retry.hidden = reset.hidden = true;
-  more.disabled = false;
+  more.removeAttribute('aria-disabled');
   next = retryCursor = null;
   workspaceScope = undefined;
 }
@@ -159,7 +159,8 @@ function turnCard(turn: Turn, scope: string) {
   status.className = 'timeline-state';
   if (turn.status === 'active' && turn.working) status.textContent = '正在处理';
   meta.append(time, status);
-  const question = node('p', turn.question);
+  const question = node('h2', turn.question);
+  question.tabIndex = -1;
   question.className = 'timeline-question';
   const original = node('a', '打开原会话');
   original.className = 'timeline-original';
@@ -200,7 +201,9 @@ async function load(cursor: string | null = null) {
   const params = new URLSearchParams({ limit: String(pageSize) });
   if (cursor) params.set('cursor', cursor);
   retry.hidden = true;
-  more.disabled = true;
+  // Keep the paging control focused while the existing request guard prevents duplicates.
+  // Native disabled would drop the keyboard's reading position before the receipt.
+  more.setAttribute('aria-disabled', 'true');
   notice.textContent = '正在读取对话…';
   try {
     const response = await get('/api/owner-timeline?' + params, controller.signal, scope);
@@ -245,10 +248,16 @@ async function load(cursor: string | null = null) {
       pairs.add(key);
       fresh.append(turnCard(turn, confirmedScope));
     }
+    const moveFocus = Boolean(cursor) && document.activeElement === more;
+    const firstNew = fresh.querySelector<HTMLElement>('.timeline-question');
     list.append(fresh);
     next = page.nextCursor;
     more.hidden = !next;
     reset.hidden = !list.children.length;
+    if (moveFocus) {
+      if (firstNew) firstNew.focus();
+      else if (more.hidden && !reset.hidden) reset.focus();
+    }
     notice.textContent = list.children.length
       ? next
         ? ''
@@ -264,7 +273,7 @@ async function load(cursor: string | null = null) {
   } finally {
     if (listRequest === controller) {
       listRequest = undefined;
-      more.disabled = false;
+      more.removeAttribute('aria-disabled');
     }
   }
 }
