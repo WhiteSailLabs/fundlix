@@ -99,6 +99,12 @@ export function accountReturns(input: unknown) {
         throw Error('INCONSISTENT_CLOSING_MARK');
       if (end < 0 || end + cash < 0) return stop('negative-balance', d);
       if (base === 0) {
+        // A verified empty account has no return before its first invested interval.
+        if (!segments.length && end === 0 && cash > 0 && d !== closing.date) {
+          base = cash;
+          from = d;
+          continue;
+        }
         // No contribution, holdings or closing value after full liquidation: no invested interval.
         if (d === closing.date && cash === 0 && end === 0 && segments.length) break;
         return stop('zero-base', from);
