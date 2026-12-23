@@ -24,7 +24,12 @@ import { createResultStore } from '../src/artifacts/result-store.mts';
 import { initialize, options, bindings } from './protected-runtime-fixture.mjs';
 import { csvGateway, rows } from './protected-csv-fixture.mjs';
 const csvLeaseMs = 1000;
-async function fixture(t, clock = Date.now) {
+// Attachment/readback cases control lease time; expiry and cold recovery advance it explicitly.
+const fixedLeaseClock =
+  (instant = Date.now()) =>
+  () =>
+    instant;
+async function fixture(t, clock = fixedLeaseClock()) {
   await mkdir('test-output', { recursive: true });
   const directory = await mkdtemp(resolve('test-output/protected-csv-')),
     store = await openSession({ directory, profile, clock, leaseMs: csvLeaseMs });
@@ -104,7 +109,7 @@ test('16.5 actual CSV uses original encoder, exact attachment registration and i
   const f = await fixture(t),
     model = csvGateway(),
     outcome = await run(options(f.store, f.outputRoot, model));
-  assert.equal(outcome.status, 'completed');
+  assert.equal(outcome.status, 'completed', outcome.code);
   assert.equal(model.calls, 4);
   const { output, proof } = await proofFor(f, outcome);
   assert.equal(output.schemaVersion, 'protected-output@2');
@@ -193,10 +198,7 @@ test('16.5 revoked source or late hint denies every CSV/report route without cha
   await server.close();
 });
 test('16.5 standalone CSV is not readable and CSV without acquired Source spends no tool claim', async (t) => {
-  // This case tests standalone visibility and claim accounting, not elapsed lease time.
-  const instant = Date.now(),
-    clock = () => instant,
-    f = await fixture(t, clock);
+  const f = await fixture(t);
   let step = 0,
     orphan;
   const model = csvGateway({
@@ -218,7 +220,7 @@ test('16.5 standalone CSV is not readable and CSV without acquired Source spends
     for (const method of ['GET', 'HEAD'])
       assert.equal((await fetch(server.origin + path, { method })).status, 404);
   await server.close();
-  const empty = await fixture(t, clock);
+  const empty = await fixture(t);
   const noSource = {
     mode: 'fixture',
     async next() {
