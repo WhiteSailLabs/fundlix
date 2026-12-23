@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
+import { postChromeDriver } from './fixtures/system-chrome.mjs';
 import { waitForDriverPort, withDriverStartupRetry } from './fixtures/chrome-driver-start.mjs';
 
 // Stream and lifecycle events only: no system browser, real socket or credentials.
@@ -108,7 +109,9 @@ test('stdout from an exited child is not accepted even if a descendant holds the
 test('ambiguous session creation timeout and subsequent assertions are never retried', async () => {
   for (const err of [
     new DOMException('session creation timed out', 'TimeoutError'),
-    new assert.AssertionError({ message: 'PDF consent must have been revoked' })
+    new assert.AssertionError({
+      message: 'PDF consent must have been revoked'
+    })
   ]) {
     let count = 0;
     await assert.rejects(
@@ -153,4 +156,94 @@ test('temporary process spawn exhaustion is retried once, not permission or miss
   );
   assert.equal(port, 41123);
   assert.equal(count, 2);
+});
+
+// Exercise the real WebDriver request wrapper with a virtual clock and no sockets.
+// The original PDF test still owns its 30s deadline and all its assertions.
+function delayedDriver(t) {
+  let elapsed = 0;
+  const deadlines = new Map(),
+    pending = [];
+  t.mock.method(AbortSignal, 'timeout', (ms) => {
+    const ac = new AbortController();
+    deadlines.set(ac, elapsed + ms);
+    return ac.signal;
+  });
+  t.mock.method(
+    globalThis,
+    'fetch',
+    (url, init) =>
+      new Promise((resolve, reject) => {
+        pending.push({ url, init, resolve });
+        init.signal.addEventListener('abort', () => reject(init.signal.reason), { once: true });
+      })
+  );
+  return {
+    pending,
+    advance(ms) {
+      elapsed += ms;
+      for (const [ac, at] of deadlines) {
+        if (elapsed >= at && !ac.signal.aborted)
+          ac.abort(new DOMException('virtual deadline', 'TimeoutError'));
+      }
+    }
+  };
+}
+
+test('one cold session response after 12 seconds is accepted; no redirects or second POST', async (t) => {
+  const d = delayedDriver(t);
+  const request = postChromeDriver('http://localhost', '/session', {}, t.signal);
+  d.advance(12_000);
+  assert.equal(d.pending.length, 1);
+  const only = d.pending[0];
+  assert.equal(only.init.signal.aborted, false);
+  assert.equal(only.init.redirect, 'error');
+  assert.equal(only.init.method, 'POST');
+  assert.equal(only.url, 'http://localhost/session');
+  only.resolve(Response.json({ value: { sessionId: 'synthetic' } }));
+  assert.deepEqual(await request, { sessionId: 'synthetic' });
+});
+
+for (const [path, budget] of [
+  ['/session', 18_000],
+  ['/session/private-session/execute/sync', 10_000]
+]) {
+  test(
+    'stuck ' +
+      (path === '/session' ? 'new session' : 'existing command') +
+      ' fails exactly once at its own deadline',
+    async (t) => {
+      const d = delayedDriver(t);
+      const request = withDriverStartupRetry(() =>
+        postChromeDriver('http://localhost', path, {}, t.signal)
+      );
+      d.advance(budget - 1);
+      assert.equal(d.pending[0].init.signal.aborted, false);
+      d.advance(1);
+      await assert.rejects(
+        request,
+        (e) =>
+          e.cause.name === 'TimeoutError' &&
+          e.message.includes('deadline ' + budget + 'ms') &&
+          !e.message.includes('private-session')
+      );
+      assert.equal(d.pending.length, 1);
+    }
+  );
+}
+
+test('outer test cancellation aborts a pending session read without replay or a deadline diagnosis', async (t) => {
+  const ac = new AbortController(),
+    d = delayedDriver(t);
+  const request = withDriverStartupRetry(() =>
+    postChromeDriver('http://localhost', '/session', {}, ac.signal)
+  );
+  ac.abort();
+  await assert.rejects(
+    request,
+    (e) => e.cause.name === 'AbortError' && !e.message.includes('deadline')
+  );
+  assert.equal(d.pending.length, 1);
+  await assert.rejects(postChromeDriver('http://localhost', '/session', {}, ac.signal));
+  assert.equal(d.pending.length, 1);
 });

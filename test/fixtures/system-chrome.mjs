@@ -8,6 +8,34 @@ export const hasBrowser =
   spawnSync(driver, ['--version'], { stdio: 'ignore' }).status === 0 &&
   spawnSync('google-chrome', ['--version'], { stdio: 'ignore' }).status === 0;
 
+// Creating the first browser process is different from commanding an existing
+// session. Leave headroom under the real PDF test's unchanged 30s outer budget.
+export async function postChromeDriver(base, path, body, testSignal) {
+  const opening = path === '/session';
+  const phase = opening ? 'session creation' : path.replace(/^\/session\/[^/]+/, '');
+  const budget = opening ? 18_000 : 10_000;
+  const deadline = AbortSignal.timeout(budget);
+  const signal = AbortSignal.any([testSignal, deadline]);
+  try {
+    signal.throwIfAborted();
+    const res = await fetch(base + path, {
+      method: 'POST',
+      redirect: 'error',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal
+    });
+    assert.ok(res.ok, 'ChromeDriver returned HTTP ' + res.status);
+    return (await res.json()).value;
+  } catch (error) {
+    const timedOut = signal.reason === deadline.reason && deadline.aborted;
+    const detail = timedOut ? ' (deadline ' + budget + 'ms)' : '';
+    throw Error('ChromeDriver failed during ' + phase + detail, {
+      cause: error
+    });
+  }
+}
+
 export function openSystemChrome(t) {
   return withDriverStartupRetry(
     () => openSystemChromeOnce(t),
@@ -64,28 +92,15 @@ async function openSystemChromeOnce(t) {
   try {
     const port = await waitForDriverPort(child);
     base = 'http://127.0.0.1:' + port;
-    async function post(path, body) {
-      const phase =
-        path === '/session' ? 'session creation' : path.replace(/^\/session\/[^/]+/, '');
-      try {
-        const res = await fetch(base + path, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
-          signal: AbortSignal.timeout(10_000)
-        });
-        assert.ok(res.ok, 'ChromeDriver returned HTTP ' + res.status);
-        return (await res.json()).value;
-      } catch (error) {
-        throw Error('ChromeDriver failed during ' + phase, { cause: error });
-      }
-    }
+    const post = (path, body) => postChromeDriver(base, path, body, t.signal);
     session = (
       await post('/session', {
         capabilities: {
           alwaysMatch: {
             browserName: 'chrome',
-            'goog:chromeOptions': { args: ['--headless', '--disable-dev-shm-usage'] }
+            'goog:chromeOptions': {
+              args: ['--headless', '--disable-dev-shm-usage']
+            }
           }
         }
       })
