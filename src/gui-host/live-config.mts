@@ -3,7 +3,7 @@ import {
   openAIResponsesCredential,
   OWNER_OPENAI_PRIMARY_PROFILE
 } from '../providers/openai-responses.mts';
-import { validateResearchConfig } from '../research-project/project.mts';
+import { validateResearchConfig } from '../research-project/config.mts';
 import {
   directDeepSeekProfile,
   OPENCODE_GO_CURRENT_ENDPOINT,

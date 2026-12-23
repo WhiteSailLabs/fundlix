@@ -1,5 +1,5 @@
 import type { State, Tool } from './contracts.mts';
-import { RESEARCH_NEEDS_TOOL } from '../research-project/needs.mts';
+import { RESEARCH_NEEDS_TOOL } from '../tools/research-needs-contract.mts';
 import {
   RESEARCH_INTENT_TOOL,
   isDeepResearchNeedsActive,

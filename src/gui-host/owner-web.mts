@@ -14,6 +14,8 @@ import { LINKED_PDF_NATIVE_TABLES, openLinkedWebPdfOwner } from '../pdf/linked.m
 import { loadProjectSources } from '../research-project/sources.mts';
 import { readProjectJson } from '../research-project/project-json.mts';
 import { normalizeWebUrl, ownerDocumentUrl, validateOwnerWebPageInput } from '../web/policy.mts';
+import { OWNER_SEARCH_PROVIDERS, paidSearch } from '../web/search-providers.mts';
+export { OWNER_SEARCH_PROVIDERS };
 import { callYuanbaoSearchMcp } from '../web/yuanbao-search-mcp.mts';
 import { ensureSafeDirectory, publishImmutable } from '../storage/files.mts';
 import {
@@ -198,30 +200,6 @@ export const OWNER_LINKED_PDF_CELLS = 'owner-public-linked-pdf@3';
 export const OWNER_LINKED_PDF_INDEXED_CELLS = 'owner-public-linked-pdf@4';
 export const OWNER_WEB_LINKED_PDF = 'public_web_linked_pdf_page';
 export const OWNER_WEB_SEARCH = 'public_web_search';
-const paidSearch = Object.freeze({
-  'deepseek-search': Object.freeze({
-    endpoint: 'https://api.deepseek.com/v1/tools/search',
-    keyEnv: 'WEB_RESEARCH_DEEPSEEK_API_KEY',
-    missing: 'GUI_DEEPSEEK_SEARCH_API_KEY_REQUIRED',
-    label: 'DeepSeek Search (paid provider, 1–128 characters)'
-  }),
-  'yuanbao-search': Object.freeze({
-    endpoint: 'https://api.wsa.cloud.tencent.com/SearchPro',
-    keyEnv: 'WEB_RESEARCH_YUANBAO_API_KEY',
-    missing: 'GUI_YUANBAO_SEARCH_API_KEY_REQUIRED',
-    label: 'Tencent Yuanbao SearchPro (paid provider)'
-  }),
-  'yuanbao-mcp': Object.freeze({
-    mcp: true,
-    keyEnv: 'WEB_RESEARCH_YUANBAO_API_KEY',
-    missing: 'GUI_YUANBAO_SEARCH_API_KEY_REQUIRED',
-    label: 'Tencent Yuanbao SearchPro MCP (paid provider)'
-  })
-});
-export const OWNER_SEARCH_PROVIDERS = Object.freeze([
-  'exa-public-preview',
-  ...Object.keys(paidSearch)
-]);
 function knownPaid(provider: string): provider is keyof typeof paidSearch {
   return Object.hasOwn(paidSearch, provider);
 }

@@ -1,3 +1,5 @@
+import contextlib
+import io
 import unittest
 from scripts.ci import owner_pr_merge as merge
 
@@ -19,6 +21,33 @@ class ReviewedMerge(unittest.TestCase):
                 [receipt, dict(receipt, id=2, body="/hold-merge abc")], "abc", 1
             )
         )
+
+    def test_stale_ci_is_no_action_but_review_commands_remain_exact(self):
+        old, head = "a" * 40, "b" * 40
+        pr = dict(
+            number=4, state="open", draft=False, user={"id": 1},
+            base={"ref": "main", "repo": {"id": 5}},
+            head={"ref": "topic", "repo": {"id": 5}, "sha": head},
+        )
+        for event in ("workflow_dispatch", "issue_comment", "workflow_run"):
+            with self.subTest(event=event):
+                self.assertTrue(merge.scope(pr, 4, head, 5, 1, event=event))
+                if event != "workflow_run":
+                    with self.assertRaisesRegex(ValueError, "reviewed head changed"):
+                        merge.scope(pr, 4, old, 5, 1, event=event)
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertFalse(merge.scope(pr, 4, old, 5, 1, event="workflow_run"))
+        self.assertIn("no merge", output.getvalue())
+
+        # A stale event cannot turn an external/fork/held PR into a green candidate.
+        for changed, error in [
+            ({"user": {"id": 999}}, "not internal ordinary PR"),
+            ({"head": {**pr["head"], "repo": {"id": 999}}}, "not internal ordinary PR"),
+            ({"labels": [{"name": "do-not-merge"}]}, "hold label"),
+        ]:
+            with self.subTest(changed=changed):
+                with self.assertRaisesRegex(ValueError, error):
+                    merge.scope({**pr, **changed}, 4, old, 5, 1, event="workflow_run")
 
     def test_required_pr_jobs(self):
         paths = ["docs-site/viewport-evidence.py"]
