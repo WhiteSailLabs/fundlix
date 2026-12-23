@@ -61,8 +61,24 @@ jobs:
           # Hosted Chrome lacks Chinese glyphs by default. Install a real
           # CJK font so viewport evidence measures the actual text layout.
           if ! fc-match -f '%{family}\n' ':lang=zh-cn' | grep -F 'Noto Sans CJK'; then
-            sudo apt-get update -qq
-            sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+            # Use the runner's authenticated Ubuntu package record, not one unbounded mirror.
+            sudo timeout 90s apt-get -o Acquire::Retries=0 -o Acquire::http::Timeout=15 update -qq
+            record="$(apt-cache show --no-all-versions fonts-noto-cjk)"
+            path="$(awk '$1 == "Filename:" { print $2; exit }' <<< "$record")"
+            sha="$(awk '$1 == "SHA256:" { print $2; exit }' <<< "$record")"
+            [[ "$path" == pool/* && "$path" != *..* && "$sha" =~ ^[[:xdigit:]]{64}$ ]]
+            deb="$RUNNER_TEMP/fonts-noto-cjk.deb"
+            for mirror in archive.ubuntu.com security.ubuntu.com; do
+              if curl --fail --silent --show-error --location --proto '=https' \
+                  --connect-timeout 8 --max-time 75 --speed-limit 32768 --speed-time 15 \
+                  -o "$deb" "https://$mirror/ubuntu/$path" &&
+                  printf '%s  %s\n' "$sha" "$deb" | sha256sum --check --status; then
+                break
+              fi
+              rm -f -- "$deb"
+            done
+            printf '%s  %s\n' "$sha" "$deb" | sha256sum --check --status
+            sudo dpkg -i "$deb"
           fi
           fc-match -f '%{family}\n' ':lang=zh-cn' | grep -F 'Noto Sans CJK'
           support="$RUNNER_TEMP/owner-ui-browser"
