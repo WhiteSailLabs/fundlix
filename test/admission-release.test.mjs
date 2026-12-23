@@ -20,13 +20,10 @@ const bindings = {
 // Release tests need a dispatched unknown result, not an incidental 100 ms queue expiry.
 async function fixture(t) {
   const directory = await mkdtemp(join(process.env.RELEASE_TEST_ROOT ?? tmpdir(), 'release-'));
-  // Build terminal proof without racing a paused CI worker against the Session lease.
-  // Admission deadlines and the dedicated expiry/lease tests retain their own clocks.
-  const sessionNow = Date.now();
-  const session = await openSession({
-    directory: join(directory, 'session'),
-    clock: () => sessionNow
-  });
+  // Session and Admission must observe the same lease clock until the test advances it.
+  // Transport, queue polling, and the Runtime timeout still use real timers.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const session = await openSession({ directory: join(directory, 'session') });
   const admission = await createSharedAdmission({
     directory: join(directory, 'capacity'),
     routeId: 'test-route',
@@ -326,7 +323,7 @@ test('failed Root with original active Child refuses release until all Runs are 
   );
   assert.equal(f.admission.snapshot().occupied, 1);
   const ticket = f.admission.snapshot().requests[0];
-  t.mock.timers.enable({ apis: ['Date'], now: ticket.createdAt + 7200001 });
+  t.mock.timers.setTime(ticket.createdAt + 7200001);
   const maintenance = f.admission.maintainUnknown({ session: f.session, rootId: runId });
   assert.equal(maintenance.items[0].state, 'blocked');
   assert.equal(maintenance.items[0].code, 'ADMISSION_RUN_NOT_TERMINAL');
@@ -570,7 +567,7 @@ test('two-hour terminal maintenance uses immutable enqueue time and strict great
   await execute(f, 'first');
   const original = f.admission.snapshot().requests[0],
     before = f.session.inspect('first');
-  t.mock.timers.enable({ apis: ['Date'], now: original.createdAt + 7199999 });
+  t.mock.timers.setTime(original.createdAt + 7199999);
   assert.equal(
     f.admission.maintainUnknown({ session: f.session, rootId: 'first' }).items[0].state,
     'not-due'
@@ -599,7 +596,7 @@ test('maintenance preserves manual events and rejects clock rollback', async (t)
   const f = await fixture(t);
   await execute(f, 'first');
   const ticket = f.admission.snapshot().requests[0];
-  t.mock.timers.enable({ apis: ['Date'], now: ticket.createdAt - 1 });
+  t.mock.timers.setTime(ticket.createdAt - 1);
   assert.equal(
     f.admission.maintainUnknown({ session: f.session, rootId: 'first' }).items[0].code,
     'ADMISSION_POLICY_CLOCK_INVALID'
@@ -694,7 +691,7 @@ test('malformed and overflowing expiry facts fail closed; overflow origin is not
   const f = await fixture(t);
   await execute(f, 'first');
   const ticket = f.admission.snapshot().requests[0];
-  t.mock.timers.enable({ apis: ['Date'], now: ticket.createdAt + 7200001 });
+  t.mock.timers.setTime(ticket.createdAt + 7200001);
   f.admission.maintainUnknown({ session: f.session, rootId: 'first' });
   const db = new DatabaseSync(join(f.directory, 'capacity', 'admission.sqlite'));
   t.after(() => db.close());
@@ -1299,7 +1296,7 @@ test('three minutes from terminal unknown frees only local capacity and remains 
   await execute(f, 'first');
   const original = f.admission.snapshot().requests[0],
     before = f.session.inspect('first');
-  t.mock.timers.enable({ apis: ['Date'], now: original.updatedAt + 179999 });
+  t.mock.timers.setTime(original.updatedAt + 179999);
   assert.equal(
     f.admission.maintainUnknown({ session: f.session, rootId: 'first', shortUnknown: true })
       .items[0].state,
