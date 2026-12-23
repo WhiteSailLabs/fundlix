@@ -5,10 +5,10 @@ import { join, resolve } from 'node:path';
 import { openSession } from '../src/session/owner.mts';
 import { run } from '../src/composition/runtime.mts';
 const base = resolve('test-output');
-async function setup() {
+async function setup(clock = Date.now) {
   await mkdir(base, { recursive: true });
   const directory = await mkdtemp(join(base, 'ordinary-'));
-  const store = await openSession({ directory, profile: 'ordinary-response@1' });
+  const store = await openSession({ directory, profile: 'ordinary-response@1', clock });
   return { directory, store };
 }
 const bindings = {
@@ -312,12 +312,16 @@ test('OR-09/10 expiry rejects first receipt, retains previous receipt, and consu
 test('OR-13/21 cancellation and model reservation linearize in SQLite commit order', async () => {
   // Reservation keeps its debit, but a later cancellation observed before dispatch must fence the provider call.
   for (const order of ['cancel-first', 'reserve-first']) {
-    const { store, directory } = await setup();
-    const other = await openSession({ directory });
+    // This tests two transaction orders, not wall-clock lease expiry under CI load.
+    const at = Date.now();
+    const clock = () => at;
+    const { store, directory } = await setup(clock);
+    const other = await openSession({ directory, clock });
     try {
       const out = await run(options(store, directory));
       store.receiveResponse(reply(out));
-      let called = 0;
+      let called = 0,
+        reservations = 0;
       const proxy = {
         ...store,
         claim(runId, owner) {
@@ -326,6 +330,7 @@ test('OR-13/21 cancellation and model reservation linearize in SQLite commit ord
             ...claim,
             reserve(kind, state) {
               if (kind === 'model') {
+                reservations++;
                 if (order === 'cancel-first') other.cancel(runId);
                 const result = claim.reserve(kind, state);
                 if (order === 'reserve-first') other.cancel(runId);
@@ -347,7 +352,8 @@ test('OR-13/21 cancellation and model reservation linearize in SQLite commit ord
           }
         })
       );
-      assert.equal(done.status, 'cancelled');
+      assert.equal(reservations, 1, order);
+      assert.equal(done.status, 'cancelled', order);
       assert.equal(store.inspect(out.runId).status, 'cancelled');
       assert.equal(store.responseStatus(out.runId).status, 'adopted');
       assert.equal(store.inspect(out.runId).rootUsage.model, order === 'cancel-first' ? 1 : 2);
