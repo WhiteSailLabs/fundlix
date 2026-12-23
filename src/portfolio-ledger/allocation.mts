@@ -27,6 +27,9 @@ const bps = (x: unknown): x is number =>
 const bucketId = (s: unknown): s is string =>
   typeof s === 'string' && /^[a-z][a-z0-9-]{0,47}$/.test(s);
 const dayMs = 86400000;
+// Statement dates are validated ISO days; retrieval time cannot move holdings forward.
+export const portfolioDayHasArrived = (asOf: string, now: number): boolean =>
+  Number.isFinite(now) && Date.parse(asOf) <= now;
 
 const instantString = (s: unknown): s is string =>
   typeof s === 'string' &&
@@ -126,8 +129,8 @@ export function createOwnerAllocationReader<Context = unknown>({
       return unavailable();
     const instant = now(),
       date = Date.parse(input.asOf);
-    if (!Number.isFinite(instant) || date > instant) return unavailable();
-    if (sourceDates?.valuationAsOf && Date.parse(sourceDates.valuationAsOf) > instant)
+    if (!portfolioDayHasArrived(input.asOf, instant)) return unavailable();
+    if (sourceDates?.valuationAsOf && !portfolioDayHasArrived(sourceDates.valuationAsOf, instant))
       return unavailable();
     const stale =
       Math.floor((instant - date) / dayMs) > maxAgeDays || sourceDates?.freshness === 'stale';
