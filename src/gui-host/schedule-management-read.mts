@@ -1,5 +1,5 @@
 import type { IncomingMessage } from 'node:http';
-import { scheduleManagementView } from '../schedule/management-view.mts';
+import { accountOnceScheduleItem, scheduleManagementView } from '../schedule/management-view.mts';
 import type { openPostgresDailyWatch } from './daily-postgres.mts';
 import { dailySlot, DAILY_TIME_ZONE, type ReadOptions } from './daily-watch.mts';
 
@@ -40,24 +40,7 @@ export async function readScheduleManagement(
     const today = dailySlot(Date.now(), '00:00').date;
     for (const item of items) {
       if (!item.onceOn) continue;
-      const last = item.history[0];
-      view.items.push({
-        kind: 'once',
-        id: item.id,
-        timeZone: item.timeZone,
-        scheduledAt: item.onceOn + ' ' + item.localTime,
-        state:
-          last?.status ??
-          (!item.enabled
-            ? 'cancelled'
-            : item.requiresReview
-              ? 'needs-review'
-              : item.onceOn < today
-                ? 'missed'
-                : 'confirmed'),
-        email: 'not-configured',
-        capabilities: { cancel: item.enabled && !last && item.onceOn >= today }
-      });
+      view.items.push(accountOnceScheduleItem(item, item.onceOn, today));
     }
     return { status: 200, body: view, type: undefined };
   }
