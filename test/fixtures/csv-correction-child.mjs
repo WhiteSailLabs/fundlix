@@ -1,3 +1,5 @@
+import { DatabaseSync } from 'node:sqlite';
+import { join } from 'node:path';
 import { run } from '../../src/composition/runtime.mts';
 import { openSession } from '../../src/session/owner.mts';
 const [directory, stop = '', runId = '', mode = 'correct', tick = ''] = process.argv.slice(2);
@@ -17,7 +19,8 @@ const bindings = {
   plugins: [],
   adapters: []
 };
-let calls = 0;
+let calls = 0,
+  interruptedLease;
 try {
   const result = await run({
     question: 'Synthetic durable CSV correction.',
@@ -60,11 +63,24 @@ try {
             ? saved.snapshot.corrections === 1
             : saved.snapshot.proposal?.calls?.[0]?.id === 'first')
         ) {
+          // Hold one genuine uncommitted lease write at this checkpoint. A kill
+          // here can leave a rollback journal, just like interrupting a heartbeat.
+          if (stop === 'result-consumed') {
+            interruptedLease = new DatabaseSync(join(directory, 'session.sqlite'));
+            interruptedLease.exec('BEGIN IMMEDIATE');
+            const write = interruptedLease
+              .prepare(
+                'UPDATE runs SET lease_until = lease_until + 1 WHERE run_id = ? AND fence = ?'
+              )
+              .run(event.runId, saved.fence);
+            if (write.changes !== 1) throw Error('Expected one uncommitted lease write');
+          }
           process.send?.({
             kind: 'stop',
             runId: event.runId,
             phase: event.phase,
             calls,
+            leaseUntil: saved.leaseUntil,
             rootUsage: saved.rootUsage
           });
           await new Promise(() => {});
@@ -74,5 +90,6 @@ try {
   });
   process.send?.({ kind: 'outcome', result, calls });
 } finally {
+  interruptedLease?.close();
   store.close();
 }

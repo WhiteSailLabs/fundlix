@@ -56,9 +56,16 @@ for (const [phase, mode, code, models, tools] of [
         const point = await first.wait('stop'),
           death = await first.close();
         assert.equal(death.signal, 'SIGKILL');
-        store = await openSession({ directory: dir, readOnly: true });
+        if (phase === 'result-consumed')
+          await assert.rejects(openSession({ directory: dir, readOnly: true }), {
+            code: 'SESSION_READ_SIDECAR_UNSUPPORTED'
+          });
+        // A genuine SIGKILL is not a clean shutdown. Only the existing-store
+        // writer may recover an interrupted transaction; never create a new DB.
+        store = await openSession({ directory: dir, existingOnly: true });
         const before = store.inspect(point.runId),
           tick = before.leaseUntil + 1;
+        if (phase === 'result-consumed') assert.equal(before.leaseUntil, point.leaseUntil);
         assert.equal(before.status, 'active');
         assert.equal(before.snapshot.phase, phase);
         assert.equal(before.rootUsage.tool, 0);
