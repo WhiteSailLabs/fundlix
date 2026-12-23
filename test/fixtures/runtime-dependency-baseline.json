@@ -64,6 +64,7 @@
     ["src/runtime/driver.mts","static","src/tools/host.mts"],
     ["src/runtime/observe.mts","static","src/tools/host.mts"],
     ["src/session/owner.mts","dynamic","src/session/sqlite-owner.mts"],
+    ["src/session/owner.mts","require","src/research-project/budget-policy.mts"],
     ["src/session/recovery.mts","static","node:sqlite"],
     ["src/session/sqlite-owner.mts","static","node:sqlite"],
     ["src/session/sqlite-owner.mts","static","src/session/recovery.mts"],

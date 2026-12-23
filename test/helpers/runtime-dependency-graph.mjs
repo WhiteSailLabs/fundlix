@@ -33,6 +33,70 @@ export function edgeKey({ from, to, kind }) {
   return JSON.stringify([from, kind, to]);
 }
 
+// Follow only const loaders derived from Node's createRequire(import.meta.url).
+// Bind symbols locally: a nested parameter with the same spelling is not this loader.
+function localRequireCalls(ast) {
+  const factories = new Set();
+  for (const statement of ast.statements) {
+    if (
+      !ts.isImportDeclaration(statement) ||
+      !ts.isStringLiteral(statement.moduleSpecifier) ||
+      !['node:module', 'module'].includes(statement.moduleSpecifier.text)
+    )
+      continue;
+    const clause = statement.importClause;
+    const bindings = clause?.namedBindings;
+    if (!clause?.isTypeOnly && bindings && ts.isNamedImports(bindings)) {
+      for (const item of bindings.elements)
+        if (!item.isTypeOnly && (item.propertyName ?? item.name).text === 'createRequire')
+          factories.add(item);
+    }
+  }
+  if (!factories.size) return () => false;
+  // No module resolution, libraries or disk input: the checker only supplies lexical binding.
+  const options = { allowJs: true, noResolve: true, noLib: true, types: [] };
+  const checker = ts
+    .createProgram([ast.fileName], options, {
+      ...ts.createCompilerHost(options),
+      getCurrentDirectory: () => '.',
+      getSourceFile: (name) => (name === ast.fileName ? ast : undefined),
+      fileExists: (name) => name === ast.fileName,
+      readFile: () => undefined
+    })
+    .getTypeChecker();
+  const declared = (id) =>
+    ts.isIdentifier(id) && checker.getSymbolAtLocation(id)?.declarations?.[0];
+  function isFactoryCall(node) {
+    if (
+      !node ||
+      !ts.isCallExpression(node) ||
+      node.arguments.length !== 1 ||
+      !factories.has(declared(node.expression))
+    )
+      return false;
+    const base = node.arguments[0];
+    return (
+      ts.isPropertyAccessExpression(base) &&
+      base.name.text === 'url' &&
+      ts.isMetaProperty(base.expression) &&
+      base.expression.keywordToken === ts.SyntaxKind.ImportKeyword &&
+      base.expression.name.text === 'meta'
+    );
+  }
+  return (call) => {
+    if (!ts.isCallExpression(call)) return false;
+    if (isFactoryCall(call.expression)) return true;
+    const value = declared(call.expression);
+    return (
+      value &&
+      ts.isVariableDeclaration(value) &&
+      ts.isVariableDeclarationList(value.parent) &&
+      (value.parent.flags & ts.NodeFlags.Const) !== 0 &&
+      isFactoryCall(value.initializer)
+    );
+  };
+}
+
 export function collectDependencies(files, { terminal = () => false } = {}) {
   const edges = new Map();
   const dynamics = new Map();
@@ -52,18 +116,26 @@ export function collectDependencies(files, { terminal = () => false } = {}) {
       throw new Error(
         from + ': ' + ts.flattenDiagnosticMessageText(ast.parseDiagnostics[0].messageText, '\n')
       );
+    const isLocalRequire = localRequireCalls(ast);
     function add(node, specifier, kind) {
       const { line } = ast.getLineAndCharacterOfPosition(node.getStart(ast));
-      if (kind === 'dynamic' && (!specifier || !ts.isStringLiteralLike(specifier))) {
+      if (kind !== 'static' && (!specifier || !ts.isStringLiteralLike(specifier))) {
         const expression = specifier?.getText(ast) ?? '<missing>';
-        recordDynamic(from, line + 1, 'computed', expression);
+        recordDynamic(
+          from,
+          line + 1,
+          kind === 'require' ? 'require-computed' : 'computed',
+          expression
+        );
         return;
       }
       if (!specifier || !ts.isStringLiteralLike(specifier)) return;
       const name = specifier.text;
       const relative = name.startsWith('./') || name.startsWith('../');
       const to = relative
-        ? posix.normalize(posix.join(posix.dirname(from), name.split(/[?#]/, 1)[0]))
+        ? posix.normalize(
+            posix.join(posix.dirname(from), kind === 'require' ? name : name.split(/[?#]/, 1)[0])
+          )
         : name;
       if (files.has(to) || terminal(to)) {
         const edge = { from, to, kind, line: line + 1 };
@@ -71,6 +143,9 @@ export function collectDependencies(files, { terminal = () => false } = {}) {
         if (!edges.has(key)) edges.set(key, edge);
       } else if (relative || name.startsWith('file:') || name.startsWith('/')) {
         if (kind === 'dynamic') recordDynamic(from, line + 1, 'unresolved', name);
+        else if (kind === 'require') {
+          if (!name.endsWith('.json')) recordDynamic(from, line + 1, 'require-unresolved', name);
+        }
         // JSON imports are data assets, not executable graph nodes.
         else if (!/\.json(?:[?#]|$)/u.test(name))
           unresolved.push({ from, to: name, line: line + 1 });
@@ -95,6 +170,8 @@ export function collectDependencies(files, { terminal = () => false } = {}) {
         node.expression.kind === ts.SyntaxKind.ImportKeyword
       ) {
         add(node, node.arguments[0], 'dynamic');
+      } else if (isLocalRequire(node)) {
+        add(node, node.arguments[0], 'require');
       }
       ts.forEachChild(node, visit);
     }
