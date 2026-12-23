@@ -91,14 +91,14 @@ import {
 } from '../postgres/async-transaction.mts';
 import {
   RESEARCH_DELIVERY_SCHEMA,
-  hasResearchDelivery,
   hasResearchDeliveryTable,
   readResearchDeliveryParts,
   readResearchDeliveryPartsEffects,
   appendResearchDeliveryPart,
   appendResearchDeliveryPartEffects,
   validateResearchDeliveryDatabaseEffects
-} from '../research-project/delivery-parts.mts';
+} from './research-delivery-rows.mts';
+import { hasResearchDelivery } from '../runtime/ordered-delivery-contract.mts';
 import { RESEARCH_CONTROL, DAILY_BRIEF_BUDGET } from '../runtime/product-contract.mts';
 import { createRequire } from 'node:module';
 import {

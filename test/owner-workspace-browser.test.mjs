@@ -225,24 +225,49 @@ test(
       await waitText('#schedule-management-pane', '每个工作日关注黄金与纳指');
       assert.equal(await page.$eval('#owner-memory-page', (node) => node.hidden), true);
       assert.equal(await visiblePrimary('.workspace-page-primary'), true);
-      assert.equal(
-        await page.$eval('.schedule-management-state', (node) => node.textContent),
-        '已启用'
-      );
       await viewportFits('schedule at ' + width);
-      const scheduleRows = await page.$$eval('.schedule-management-row', (rows) =>
-        rows.map((row) => row.innerText)
-      );
-      assert.match(scheduleRows[0], /已启用/);
-      assert.match(scheduleRows[0], /还没有执行记录/);
-      assert.match(scheduleRows[1], /已暂停/);
-      assert.match(scheduleRows[1], /2026-12-09.*已完成/);
-      const badges = await page.$$eval('.schedule-management-state', (nodes) =>
-        nodes.slice(0, 2).map((node) => ({
+      // Editing at 390px adds a real watch to this shared fixture. The next
+      // viewport must still test the seeded tasks, not their old list indices.
+      const rowsByTitle = new Map();
+      for (const row of await page.$$('.schedule-management-row')) {
+        const title = await row.$eval('h2', (heading) => heading.textContent);
+        rowsByTitle.set(title, row);
+      }
+      const activeRow = rowsByTitle.get('每个工作日关注黄金与纳指的增量信息');
+      const pausedRow = rowsByTitle.get('整理当日值得跟进的基金公告');
+      const digestRow = rowsByTitle.get('邮件摘要');
+      assert.ok(activeRow && pausedRow && digestRow, 'seeded tasks are present at ' + width);
+      const rowText = (row) => row.evaluate((node) => node.innerText);
+      const activeText = await rowText(activeRow);
+      const pausedText = await rowText(pausedRow);
+      const digestText = await rowText(digestRow);
+      assert.match(activeText, /已启用/);
+      assert.match(activeText, /09:00 · 北京时间/);
+      assert.match(activeText, /还没有执行记录/);
+      assert.match(pausedText, /已暂停/);
+      assert.match(pausedText, /2026-12-09.*已完成/);
+      assert.match(digestText, /邮件摘要/);
+      assert.match(digestText, /已暂停/);
+      assert.match(digestText, /2026-12-09 · 邮件服务已接收，尚未核实送达/);
+      assert.doesNotMatch(digestText, /已送达|等待更新/);
+      // Scroll the actual receipt into view for the narrow-screen screenshot.
+      if (process.env.GUI_OWNER_PREVIEW_SHOTS === '1') {
+        const receipt = await digestRow.$('.schedule-management-execution');
+        await receipt.scrollIntoView();
+        assert.ok(await receipt.isIntersectingViewport({ threshold: 1 }));
+        await page.screenshot({
+          path: `test-output/owner-workspace-a-${width}-digest-receipt.png`
+        });
+        await page.$eval('#reading-pane', (pane) => pane.scrollTo(0, 0));
+      }
+      const badgeOf = (row) =>
+        row.$eval('.schedule-management-state', (node) => ({
+          label: node.textContent,
           tone: node.dataset.tone,
           color: getComputedStyle(node).backgroundColor
-        }))
-      );
+        }));
+      const badges = await Promise.all([badgeOf(activeRow), badgeOf(pausedRow)]);
+      assert.equal(badges[0].label, '已启用');
       assert.equal(badges[0].tone, 'positive');
       assert.equal(badges[1].tone, 'neutral');
       assert.notEqual(badges[0].color, badges[1].color, 'pause must not look like enabled');

@@ -1,5 +1,128 @@
-import { normalizeChildMethod } from './runner.mts';
 import { normalizeDocumentCatalog, sha256 } from '../artifacts/source.mts';
+
+type LimitKey = 'maxRounds' | 'maxTools' | 'timeoutMs';
+type ReaderName = 'read_page' | 'read_result';
+export type ChildMethod = Readonly<{
+  schemaVersion: 'child-method@1' | 'child-method@2';
+  id: string;
+  version: string;
+  text: string;
+  contentSha256: string;
+  allowedTools: readonly ReaderName[];
+  limits: Readonly<Record<LimitKey, number>>;
+  input: Readonly<{
+    maxQuestionBytes: number;
+    maxDocuments: number;
+    mode?: 'independent-evidence';
+  }>;
+  output: Readonly<{ maxSummaryBytes?: number }>;
+}>;
+// Descriptors are trusted Host configuration, never model arguments. This seam
+// changes a bounded method, not the read-only tool or authority vocabulary.
+export function normalizeChildMethod(method: unknown): ChildMethod {
+  function reject(): never {
+    throw Object.assign(new Error('INVALID_CHILD_METHOD'), { code: 'INVALID_CHILD_METHOD' });
+  }
+  const fields = (value: unknown, keys: readonly string[]): value is Record<string, unknown> =>
+    value !== null &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    Object.keys(value).sort().join(',') === [...keys].sort().join(',');
+  const bounded = (value: unknown, max: number): value is number =>
+    typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 && value <= max;
+  if (
+    !fields(method, [
+      'schemaVersion',
+      'id',
+      'version',
+      'text',
+      'contentSha256',
+      'allowedTools',
+      'limits',
+      'input',
+      'output'
+    ])
+  )
+    reject();
+  const { schemaVersion, id, version, text, contentSha256, allowedTools, limits, input, output } =
+    method;
+  if (
+    (schemaVersion !== 'child-method@1' && schemaVersion !== 'child-method@2') ||
+    typeof id !== 'string' ||
+    !/^[a-z][a-z0-9-]{0,39}$/.test(id) ||
+    typeof version !== 'string' ||
+    !/^[1-9][0-9]{0,5}$/.test(version) ||
+    typeof text !== 'string' ||
+    !text.trim() ||
+    Buffer.byteLength(text) > 8000 ||
+    typeof contentSha256 !== 'string' ||
+    contentSha256 !== sha256(text)
+  )
+    reject();
+  if (
+    !Array.isArray(allowedTools) ||
+    !allowedTools.length ||
+    allowedTools.length > 2 ||
+    new Set(allowedTools).size !== allowedTools.length ||
+    !allowedTools.every(
+      (name: unknown): name is ReaderName => name === 'read_page' || name === 'read_result'
+    )
+  )
+    reject();
+  if (
+    !fields(limits, ['maxRounds', 'maxTools', 'timeoutMs']) ||
+    !bounded(limits.maxRounds, 8) ||
+    !bounded(limits.maxTools, 8) ||
+    !bounded(limits.timeoutMs, 120000)
+  )
+    reject();
+  if (
+    !fields(
+      input,
+      schemaVersion === 'child-method@2'
+        ? ['maxQuestionBytes', 'maxDocuments', 'mode']
+        : ['maxQuestionBytes', 'maxDocuments']
+    ) ||
+    (schemaVersion === 'child-method@2' && input.mode !== 'independent-evidence') ||
+    !bounded(input.maxQuestionBytes, 2000) ||
+    !bounded(input.maxDocuments, 2)
+  )
+    reject();
+  // Legacy values remain exact identity metadata, not an output delivery limit.
+  function outputShape(value: unknown): value is ChildMethod['output'] {
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
+    const keys = Object.keys(value);
+    if (keys.length === 0) return true;
+    return (
+      keys.join(',') === 'maxSummaryBytes' &&
+      'maxSummaryBytes' in value &&
+      bounded(value.maxSummaryBytes, 16000)
+    );
+  }
+  if (!outputShape(output)) reject();
+  return Object.freeze({
+    ...method,
+    schemaVersion,
+    id,
+    version,
+    text,
+    contentSha256,
+    allowedTools: Object.freeze([...allowedTools]),
+    limits: Object.freeze({
+      ...limits,
+      maxRounds: limits.maxRounds,
+      maxTools: limits.maxTools,
+      timeoutMs: limits.timeoutMs
+    }),
+    input: Object.freeze({
+      ...input,
+      maxQuestionBytes: input.maxQuestionBytes,
+      maxDocuments: input.maxDocuments,
+      ...(schemaVersion === 'child-method@2' ? { mode: 'independent-evidence' as const } : {})
+    }),
+    output: Object.freeze({ ...output })
+  });
+}
 
 export type ScopeInput = {
   question?: unknown;

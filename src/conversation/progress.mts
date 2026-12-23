@@ -7,7 +7,7 @@ import {
   classifyResearchRecovery,
   inspectResearchRecovery
 } from '../research-project/recovery.mts';
-import { RESEARCH_DELIVERY_TOOL } from '../research-project/delivery-parts.mts';
+import { RESEARCH_DELIVERY_TOOL } from '../runtime/ordered-delivery-contract.mts';
 import { RESEARCH_CONTROL, evidenceMilestone } from '../research-project/control-policy.mts';
 import { dirname, resolve } from 'node:path';
 import { readTimeline } from '../runtime/observe.mts';

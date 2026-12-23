@@ -66,6 +66,58 @@ function stateTone(state: string) {
   return 'neutral';
 }
 
+// These are transport receipts, not evidence that an inbox received a message.
+const digestReceipts = {
+  pending: ['邮件待处理', 'progress'],
+  accepted: ['邮件服务已接收，尚未核实送达', 'progress'],
+  'not-dispatched': ['邮件未发出', 'error'],
+  unknown: ['发送结果未知，不会自动重发', 'attention'],
+  unavailable: ['无可发送的正文', 'attention'],
+  empty: ['没有纳入摘要的追踪', 'neutral']
+} as const;
+
+function latestExecution(item: ScheduleItem) {
+  if (!item.latest) return { lastRun: '还没有执行记录', lastRunTone: 'neutral' };
+  const { date, state } = item.latest;
+  const [label, lastRunTone] =
+    item.kind === 'daily-digest' && Object.hasOwn(digestReceipts, state)
+      ? digestReceipts[state as keyof typeof digestReceipts]
+      : [stateLabel(state), stateTone(state)];
+  return { lastRun: [date, label].filter(Boolean).join(' · '), lastRunTone };
+}
+
+function scheduleTime(item: ScheduleItem) {
+  const zone = item.timeZone;
+  const zoneLabel = zone === 'Asia/Shanghai' ? '北京时间' : zone;
+  let value = item.localTime ?? item.scheduledAt;
+  // Native one-off tasks expose an absolute ISO instant; account-backed
+  // one-offs and recurring tasks already carry a wall time. Never reinterpret
+  // an unqualified wall time using the browser's own timezone.
+  if (
+    !item.localTime &&
+    value &&
+    zone &&
+    /^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/u.test(value)
+  ) {
+    try {
+      value = new Intl.DateTimeFormat('sv-SE', {
+        timeZone: zone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hourCycle: 'h23'
+      }).format(new Date(value));
+    } catch {
+      // An unknown zone or invalid date must not suggest a conversion succeeded.
+      return value;
+    }
+  }
+  return [value, zoneLabel].filter(Boolean).join(' · ');
+}
+
 export function scheduleRows(view: ScheduleView | null) {
   if (view?.schemaVersion !== 'schedule-management-view@1' || !Array.isArray(view.items)) {
     throw new TypeError('无法读取定时任务');
@@ -80,11 +132,8 @@ export function scheduleRows(view: ScheduleView | null) {
         typeof item.title === 'string' && item.title.trim() ? item.title : kindNames[item.kind],
       stateLabel: stateLabel(item.state),
       stateTone: stateTone(item.state),
-      lastRunTone: item.latest ? stateTone(item.latest.state) : 'neutral',
-      when: [item.localTime ?? item.scheduledAt, item.timeZone].filter(Boolean).join(' · '),
-      lastRun: item.latest
-        ? [item.latest.date, stateLabel(item.latest.state)].filter(Boolean).join(' · ')
-        : '还没有执行记录'
+      when: scheduleTime(item),
+      ...latestExecution(item)
     };
   });
 }

@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { productModules, sharedProjections } from './helpers/agent-product-boundary.mjs';
+import { productModules } from './helpers/agent-product-boundary.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const testRoot = join(root, 'test-output');
@@ -13,13 +13,11 @@ mkdirSync(testRoot, { recursive: true });
 const out = mkdtempSync(join(testRoot, 'agent-boundary-'));
 test.after(() => rmSync(out, { recursive: true, force: true }));
 // An actual load (including a dynamic import) fails rather than merely checking
-// import spellings. These four leaves project needs and already committed
-// delivery parts for the shared Runtime; they don't open a Project or a store.
+// import spellings. There are no permitted Project modules on the pure CLI path.
 const forbidProduct =
   'data:text/javascript,' +
   encodeURIComponent(`
  import { registerHooks } from 'node:module';
- const sharedProjections = new Set(${JSON.stringify(sharedProjections)});
  // The native Session graph currently references pg during import. Don't load
  // its implementation in this test; neither pure CLI path may construct a client.
  const deniedPostgres = 'data:text/javascript,' + encodeURIComponent(
@@ -38,8 +36,7 @@ const forbidProduct =
      throw Error('SQLite module used from pure Agent CLI');
    if (r.url.includes('/node_modules/pg/') || r.url.includes('/node_modules/pg-pool/'))
      throw Error('PostgreSQL package loaded from pure Agent CLI');
-   if (source !== r.url && !sharedProjections.has(source) &&
-       ${productModules}.test(source))
+   if (source !== r.url && ${productModules}.test(source))
      throw Error('Business module imported from Agent CLI: ' + source);
    return r;
  }});
@@ -58,6 +55,14 @@ test('the pure entry guard actually refuses Project ownership and database acces
     [
       "await import('./src/research-project/project.mts')",
       'Business module imported from Agent CLI: research-project/project.mts'
+    ],
+    [
+      "await import('./src/research-project/needs.mts')",
+      'Business module imported from Agent CLI: research-project/needs.mts'
+    ],
+    [
+      "await import('./src/research-project/delivery-parts.mts')",
+      'Business module imported from Agent CLI: research-project/delivery-parts.mts'
     ],
     ["await import('node:sqlite')", 'SQLite module used from pure Agent CLI'],
     [

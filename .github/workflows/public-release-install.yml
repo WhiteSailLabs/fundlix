@@ -46,6 +46,7 @@ jobs:
       - name: Resolve an exact published tag
         id: release
         env:
+          GITHUB_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
           INPUT_TAG: ${{ inputs.tag }}
           PUBLICATION_BRANCH: ${{ github.event.workflow_run.head_branch }}
@@ -55,7 +56,7 @@ jobs:
           set -euo pipefail
           tag=$INPUT_TAG
           if [[ "$EVENT" == pull_request ]]; then
-            curl -qfsSL --proto '=https' --proto-redir '=https' --max-filesize 1048576 \
+            curl -qfsS -H "Authorization: Bearer $GITHUB_TOKEN" --proto '=https' --max-filesize 1048576 \
               'https://api.github.com/repos/hpoenixf/fundlix/releases/latest' \
               -o "$RUNNER_TEMP/stable-release.json"
             jq -e '.draft == false and .prerelease == false' "$RUNNER_TEMP/stable-release.json" >/dev/null
@@ -78,6 +79,7 @@ jobs:
       - name: Install anonymously and verify the official package and offline CLI
         if: steps.release.outputs.tag != ''
         env:
+          GITHUB_TOKEN: ${{ github.token }}
           EXPECTED_PUBLICATION_SHA: ${{ github.event.workflow_run.head_sha }}
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
         run: bash scripts/ci/public-release-install.sh "$RELEASE_TAG" "$RUNNER_TEMP/public-install-receipt"

@@ -1,6 +1,9 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { scheduleManagementView } from '../src/schedule/management-view.mts';
+import {
+  accountOnceScheduleItem,
+  scheduleManagementView
+} from '../src/schedule/management-view.mts';
 
 const once = (id, state) => ({
   definition: {
@@ -107,4 +110,48 @@ test('does not copy question, auth, recipient, raw run, or history payload into 
     /private|raw-run|secret token|example\.com|authorization/
   );
   assert.deepEqual(out.items[1].latest, { date: '2026-11-30', state: 'unknown' });
+});
+
+test('account one-time schedule only reports its actual last occurrence, without private fields', () => {
+  const once = {
+    id: 'synthetic-once',
+    enabled: true,
+    timeZone: 'Asia/Shanghai',
+    localTime: '09:00'
+  };
+  const day = '2027-03-04';
+  for (const status of ['completed', 'failed', 'unknown']) {
+    const item = accountOnceScheduleItem(
+      {
+        ...once,
+        history: [
+          { date: day, status, runId: 'not-a-public-id', baseline: { note: 'private fixture' } }
+        ]
+      },
+      day,
+      day
+    );
+    assert.deepEqual(item.latest, { date: day, state: status });
+    assert.equal(item.state, status);
+    assert.equal(item.capabilities.cancel, false);
+    assert.doesNotMatch(JSON.stringify(item), /not-a-public-id|private fixture/);
+  }
+  for (const [change, today, expected, canCancel] of [
+    [{}, day, 'confirmed', true],
+    [{}, '2027-03-05', 'missed', false],
+    [{ enabled: false }, day, 'cancelled', false],
+    [{ requiresReview: true }, day, 'needs-review', true]
+  ]) {
+    const item = accountOnceScheduleItem({ ...once, ...change, history: [] }, day, today);
+    assert.equal(item.state, expected);
+    assert.equal(item.capabilities.cancel, canCancel);
+    assert.equal(Object.hasOwn(item, 'latest'), false);
+  }
+  const undated = accountOnceScheduleItem(
+    { ...once, history: [{ status: 'completed' }] },
+    day,
+    day
+  );
+  assert.equal(undated.state, 'completed');
+  assert.equal(Object.hasOwn(undated, 'latest'), false);
 });

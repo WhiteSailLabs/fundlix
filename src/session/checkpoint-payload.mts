@@ -1,4 +1,7 @@
-import { validateProtectedHostSnapshot, validateProtectedCsvResult } from '../tools/host.mts';
+import {
+  validateProtectedHostSnapshot,
+  validateProtectedCsvResult
+} from '../tools/host-checkpoint.mts';
 import { canonical, digest, fail, fields } from './codec.mts';
 import type { Call, Checkpoint, Message, ToolResult } from './contracts.mts';
 import { hasProtectedSemantics } from './definition.mts';

@@ -13,6 +13,12 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "files": ["src/schedule-delivery/cli.mjs"],
+  "files": [
+    "src/agent/cli.mjs",
+    "src/portfolio-ledger/verify-export-cli.mjs",
+    "src/research-suite/template-cli.mjs",
+    "src/research-suite/workbench-cli.mjs",
+    "src/schedule-delivery/cli.mjs"
+  ],
   "include": ["src/**/*.mts", "src/data/**/*.mjs", "src/portfolio-ledger/fund-pdf-page.mjs", "test/types/**/*.mts"]
 }

@@ -96,7 +96,16 @@ export async function launchOwnerWorkspacePreview(
     timeZone,
     autorun: true,
     emailAvailable: false,
-    digest: { available: false, enabled: false }
+    digest: {
+      available: false,
+      enabled: false,
+      ...(!firstUse && !memoryOnly
+        ? {
+            localTime: '18:00',
+            history: [{ date: '2026-12-09', status: 'accepted' }]
+          }
+        : {})
+    }
   });
   const signIn = { email: 'owner-fixture@example.test', password: randomUUID() };
   const scope = 'synthetic-preview-scope';

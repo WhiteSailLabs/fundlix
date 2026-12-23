@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createContext, runInContext } from 'node:vm';
+import { createAnswerSources } from '../dist/browser/answer-sources.mjs';
 import { mountOwnerMemory } from '../dist/browser/owner-memory.mjs';
 import {
   mountScheduleManagementPage,
@@ -102,6 +103,7 @@ function boot({ realSelect = false } = {}) {
     }
   };
   const context = createContext({
+    createAnswerSources,
     mountOwnerMemory,
     mountScheduleManagementPage,
     readScheduleManagement,
@@ -995,10 +997,25 @@ test('direct data is scoped to the signed-in catalog and never submits a chat', 
       scope: 'workspace-bound'
     }
   ]);
-  assert.equal(result.children[0].textContent, '已取得数据');
+  const textFor = (cls) =>
+    result.children.find((node) => node.className?.split(' ').includes(cls))?.textContent;
+  assert.equal(textFor('direct-data-name'), 'Fund NAV · 110020.OF · A 类');
+  assert.equal(textFor('direct-data-status'), '已取得数据');
   assert.equal(result.dataset.state, 'available');
-  assert.equal(result.children[1].textContent, '1.234 CNY');
+  assert.equal(textFor('direct-data-value'), '1.234 CNY');
+  assert.equal(textFor('direct-data-dates'), '查询日期：2025-01-03');
   assert.equal(scrollable.scrollTop, 341);
+  run("api=async()=>({status:'available',unit:'CNY',value:'1.234',observedOn:'2025-01-02'})");
+  await query.onclick();
+  assert.equal(textFor('direct-data-dates'), '查询日期：2025-01-03 · 观测日：2025-01-02');
+  run("api=async()=>({status:'available',unit:'CNY',value:'1.234',observedOn:'2025-01-03'})");
+  await query.onclick();
+  assert.equal(textFor('direct-data-dates'), '观测日：2025-01-03');
+  run("api=async()=>({status:'missing',observedOn:null,value:null})");
+  await query.onclick();
+  assert.equal(textFor('direct-data-status'), '指定日期无数据');
+  assert.equal(textFor('direct-data-dates'), '查询日期：2025-01-03');
+  assert.equal(textFor('direct-data-value'), undefined);
   clear.onclick();
   assert.equal(result.children.length, 0);
   assert.equal(result.dataset.state, undefined);
@@ -1022,4 +1039,29 @@ test('direct data is scoped to the signed-in catalog and never submits a chat', 
   run('delete state.workspace.dataSources;configureDataPanel()');
   assert.equal(panel.hidden, true);
   assert.equal(panel.children.length, 0);
+});
+
+test('direct data preserves query months and ranges when the source returns no observation date', async () => {
+  const { get, run } = boot();
+  run(`state.workspace.dataSources=[
+    {title:'CPI',handle:'bls-cpi-u',unit:'index',basis:'month'},
+    {title:'基金收盘价',handle:'wind-close',unit:'CNY',basis:'close',symbol:'fund code'}];
+    state.workspace.usageScope='workspace-bound';configureDataPanel();
+    api=async()=>({status:'missing',observedOn:null,value:null});`);
+  const [, picker, , fields, query, , result] = get('owner-direct-data').children;
+  fields.querySelectorAll = () => fields.children.map((label) => label.children[0]);
+  const dates = () =>
+    result.children.find((node) => node.className?.includes('direct-data-dates')).textContent;
+  fields.querySelectorAll()[0].value = '2025-01';
+  await query.onclick();
+  assert.equal(dates(), '查询月份：2025-01');
+  picker.value = 'wind-close';
+  picker.onchange();
+  const inputs = fields.querySelectorAll();
+  inputs[0].value = '510300.SH';
+  inputs[1].value = '2025-01-02';
+  inputs[2].value = '2025-01-03';
+  await query.onclick();
+  assert.equal(dates(), '查询区间：2025-01-02 至 2025-01-03');
+  assert.equal(result.children[0].textContent, '基金收盘价 · 510300.SH');
 });

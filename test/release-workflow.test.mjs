@@ -83,7 +83,10 @@ test('only main and release branch intent pushes, all four successful same-commi
 test('automatic back-merge checks stay outside the ordinary squash queue', () => {
   const queue = workflow('owner-pr-merge');
   assert.ok(queue.includes("!startsWith(github.event.workflow_run.head_branch, 'release/')"));
-  assert.ok(queue.includes("not p['head']['ref'].startswith('release/')"));
+  const merge = readFileSync(new URL('../scripts/ci/owner_pr_merge.py', import.meta.url), 'utf8');
+  for (const id of ['cli-release-delta', 'product-viewport-evidence'])
+    assert.ok(queue.includes(workflow(id).split('\n')[0].slice(6)));
+  assert.ok(merge.includes('not p["head"]["ref"].startswith("release/")'));
 });
 
 test('automatic installation binds the branch, tag and triggering commit', () => {
@@ -169,11 +172,11 @@ test('build, launcher, pinned proxy and both Compose stages use the same patched
   assert.ok(workflow('compose-tryout').includes(' = v' + selected + '\n'));
 });
 
-// Execute the inline writer itself, not a second implementation of the policy.
-const source = yaml
-  .split("<<'NODE'\n")[1]
-  .split('\n          NODE\n')[0]
-  .replace(/^ +import .+;$/gm, '');
+assert.match(yaml, /publish-approved.mjs\?ref=\$BEFORE/);
+const source = readFileSync(
+  new URL('../scripts/ci/publish-approved.mjs', import.meta.url),
+  'utf8'
+).replace(/^import .+;$/gm, '');
 const encoded = (value) => Buffer.from(JSON.stringify(value));
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const caseIds = [
@@ -190,7 +193,11 @@ const caseIds = [
 ];
 function evalFixtures(options = {}) {
   const plan = {
-    schema: 'fundlix-eval-release-plan@1',
+    schema: 'fundlix-eval-release-plan@2',
+    questionCount: 10,
+    minQualified: 9,
+    minPassRateBps: 9000,
+    caseIds,
     version: '1.1.18',
     candidateSha: candidate,
     evalCommit: 'a00a25dde83b78a0e9b8048b40cf3c569eeeb0d6',
@@ -201,7 +208,7 @@ function evalFixtures(options = {}) {
     schema: 'fundlix-eval-release-receipt@1',
     source: 'owner-attested-live-cli-originals',
     planSha256: digest(encoded(plan)),
-    results: caseIds.map((caseId, index) => ({
+    results: plan.caseIds.map((caseId, index) => ({
       caseId,
       runCommitment: digest(Buffer.from('synthetic run ' + index)),
       originalAnswerCommitment: digest(Buffer.from('synthetic original ' + index)),
@@ -683,20 +690,17 @@ test('explicit Eval gate admits nine of ten v2 originals for an equivalent merge
 
 test('Eval fails closed on off-spec or unapproved evidence before making any publishing writes', async () => {
   const variants = [
-    [{ passes: 8 }, /fewer than nine/],
+    [{ passes: 8 }, /below frozen threshold/],
     [{ missingPlan: true }, /plan.json.*HTTP 404/],
     [{ missingReceipt: true }, /receipt.json.*HTTP 404/],
     [{ oversized: true }, /File too large/],
     [{ headReceipt: { source: 'synthetic-demo' } }, /differs from the approved/],
-    [{ receipt: { source: 'synthetic-demo' } }, /not ten originals/],
-    [{ receipt: { results: [] } }, /not ten originals/],
-    [{ receipt: { planSha256: 'f'.repeat(64) } }, /not ten originals/],
-    [{ plan: { version: '1.1.17' } }, /unsupported pre-registered v2/],
-    [
-      { plan: { evalCommit: '835f25606173fb33803b2909d09a762d53244f2b' } },
-      /unsupported pre-registered v2/
-    ],
-    [{ plan: { casebookSha256: 'f'.repeat(64) } }, /unsupported pre-registered v2/],
+    [{ receipt: { source: 'synthetic-demo' } }, /incomplete originals/],
+    [{ receipt: { results: [] } }, /incomplete originals/],
+    [{ receipt: { planSha256: 'f'.repeat(64) } }, /incomplete originals/],
+    [{ plan: { version: '1.1.17' } }, /unsupported pre-registered/],
+    [{ plan: { evalCommit: 'invalid' } }, /unsupported pre-registered/],
+    [{ plan: { casebookSha256: '0'.repeat(64) } }, /unsupported pre-registered/],
     [
       {
         editResults: (r) => {
@@ -739,7 +743,7 @@ test('Eval fails closed on off-spec or unapproved evidence before making any pub
     ],
     [{ intent: { receiptSha256: 'e'.repeat(64) } }, /differs from the approved/],
     [{ changedPlan: true }, /plan changed in the release merge/],
-    [{ plan: { candidateSha: candidate + '\n' } }, /unsupported pre-registered v2/],
+    [{ plan: { candidateSha: candidate + '\n' } }, /unsupported pre-registered/],
     [
       {
         editResults: (r) => {
@@ -1123,4 +1127,24 @@ test('a stable release missing an approved asset is never mutated or back-merged
   });
   await assert.rejects(backMerge.run(), /Release assets are incomplete/);
   assert.deepEqual(backMerge.posts, []);
+});
+
+test('release checks the frozen cohort and threshold for each tier', async () => {
+  for (const n of [10, 20, 30]) {
+    const plan = {
+      questionCount: n,
+      caseIds: Array.from({ length: n }, (_, i) => 'q' + i),
+      minQualified: n * 0.9
+    };
+    for (const passes of [plan.minQualified, plan.minQualified - 1]) {
+      const f = fixture({ eval: { plan, passes } });
+      if (passes === plan.minQualified) await f.run();
+      else {
+        await assert.rejects(f.run(), /below frozen/);
+        assert.deepEqual(f.posts, []);
+      }
+    }
+    const weak = fixture({ eval: { plan: { ...plan, minQualified: 1 } } });
+    await assert.rejects(weak.run(), /unsupported pre-registered/);
+  }
 });

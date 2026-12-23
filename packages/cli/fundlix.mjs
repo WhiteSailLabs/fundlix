@@ -64,9 +64,39 @@ try {
         })
       );
       break;
-    case 'demo':
-      await main(args.length ? args : ['--case', 'document-compare']);
+    case 'demo': {
+      // This is a product example, not a capability of the pure Agent CLI.
+      const examples = new Map([
+        [
+          'career-break',
+          async () => {
+            if (args.includes('--output'))
+              throw new Error(
+                'career-break prints JSON only; redirect stdout to save the calculation.'
+              );
+            const { careerBreak } = await import('../../src/finance/planning/career-break.mts');
+            const { readFile } = await import('node:fs/promises');
+            const input = JSON.parse(
+              await readFile(
+                new URL('../../fixtures/wealth-life/career-break.json', import.meta.url),
+                'utf8'
+              )
+            );
+            const { status: limit, maxMonths, firstFailure, ...evidence } = careerBreak(input);
+            return {
+              status: 'completed',
+              mode: 'synthetic-calculation',
+              limit,
+              maxMonths,
+              firstFailure,
+              ...evidence
+            };
+          }
+        ]
+      ]);
+      await main(args.length ? args : ['--case', 'document-compare'], examples);
       break;
+    }
     case 'research':
       process.exitCode = await runResearchCli(args);
       break;
@@ -95,6 +125,7 @@ try {
 Try a synthetic example offline (no API key, database or model needed)
   fundlix demo --list
   fundlix demo --case document-compare
+  fundlix demo --case career-break     How long can a fictional household pause work?
 
 Ask can incur charges. Use ETF_OPENAI_API_KEY for the default project.
 Use --key-stdin only with a question file. Research results are JSON by default.`);

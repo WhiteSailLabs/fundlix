@@ -2419,8 +2419,17 @@ test(
     const toggle = page.locator('#history-toggle'),
       search = page.locator('#history-search');
     for (const width of [1440, 390]) {
+      // The first pass leaves this same Page at #focus-second. Navigating only
+      // its fragment does not reopen the first conversation on a fresh mobile UI.
+      await page.goto('about:blank');
       await page.setViewportSize({ width, height: 800 });
       await page.goto(origin + '/#' + first);
+      await page
+        .locator('#workspace-entry-state[data-loading="false"]')
+        .waitFor({ state: 'attached' });
+      await selected(first)
+        .and(page.locator('[aria-current="true"]'))
+        .waitFor({ state: 'attached' });
       await page.locator('#transcript[aria-busy="false"]').waitFor({ state: 'attached' });
       if (!(await search.isVisible())) await toggle.press('Enter');
       await search.fill(second);
@@ -2656,6 +2665,12 @@ test(
     await worker.sweepDaily();
     assert.equal(calls, 1);
     assert.equal((await f.read('/api/daily-watch')).body.items[0].history[0].status, 'completed');
+    const managed = (await f.read('/api/schedule-management')).body.items.find(
+      (item) => item.id === value.requestId
+    );
+    assert.equal(managed.state, 'completed');
+    assert.deepEqual(managed.latest, { date: value.onceOn, state: 'completed' });
+    assert.equal(managed.capabilities.cancel, false);
     await assert.rejects(db.cancelOnce(value.requestId), { code: 'GUI_ONCE_ALREADY_CLAIMED' });
     assert.equal(await db.claim(version), null);
     now += 86400000;

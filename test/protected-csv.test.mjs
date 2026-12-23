@@ -23,10 +23,16 @@ import { saveReport } from '../src/artifacts/report.mts';
 import { createResultStore } from '../src/artifacts/result-store.mts';
 import { initialize, options, bindings } from './protected-runtime-fixture.mjs';
 import { csvGateway, rows } from './protected-csv-fixture.mjs';
-async function fixture(t) {
+const csvLeaseMs = 1000;
+// Attachment/readback cases control lease time; expiry and cold recovery advance it explicitly.
+const fixedLeaseClock =
+  (instant = Date.now()) =>
+  () =>
+    instant;
+async function fixture(t, clock = fixedLeaseClock()) {
   await mkdir('test-output', { recursive: true });
   const directory = await mkdtemp(resolve('test-output/protected-csv-')),
-    store = await openSession({ directory, profile, leaseMs: 1000 });
+    store = await openSession({ directory, profile, clock, leaseMs: csvLeaseMs });
   t.after(async () => {
     store.close();
     await rm(directory, { recursive: true, force: true });
@@ -103,7 +109,7 @@ test('16.5 actual CSV uses original encoder, exact attachment registration and i
   const f = await fixture(t),
     model = csvGateway(),
     outcome = await run(options(f.store, f.outputRoot, model));
-  assert.equal(outcome.status, 'completed');
+  assert.equal(outcome.status, 'completed', outcome.code);
   assert.equal(model.calls, 4);
   const { output, proof } = await proofFor(f, outcome);
   assert.equal(output.schemaVersion, 'protected-output@2');
@@ -206,6 +212,7 @@ test('16.5 standalone CSV is not readable and CSV without acquired Source spends
   });
   const outcome = await run(options(f.store, f.outputRoot, model));
   assert.equal(outcome.status, 'failed');
+  assert.equal(outcome.code, 'SYNTHETIC_STOP');
   assert.ok(orphan);
   assert.equal(f.store.protectedOutput(outcome.runId), null);
   const server = await reader(t, f, outcome);
@@ -260,6 +267,21 @@ test('16.5 standalone CSV is not readable and CSV without acquired Source spends
   assert.equal(denied.status, 'failed');
   assert.equal(denied.rootUsage.tool, 0);
   assert.equal(step, 1);
+});
+test('16.5 an expired writer cannot create the CSV or register an output', async (t) => {
+  let now = Date.now();
+  const f = await fixture(t, () => now),
+    model = csvGateway({
+      before: (call) => {
+        if (call === 2) now += csvLeaseMs + 1;
+      }
+    });
+  const outcome = await run(options(f.store, f.outputRoot, model));
+  assert.equal(outcome.status, 'failed');
+  assert.equal(outcome.code, 'STALE_WRITER');
+  assert.equal(model.calls, 2);
+  assert.equal(outcome.toolsDispatched, 1); // only read_page; create_csv was never dispatched
+  assert.equal(f.store.protectedOutput(outcome.runId), null);
 });
 test('16.5 proof rejects foreign missing attachment payloads and closed checkpoint downgrade', async (t) => {
   const f = await fixture(t);

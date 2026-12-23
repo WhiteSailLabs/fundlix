@@ -1,6 +1,7 @@
 import { sync } from './sync-module-map.mjs';
 // Refresh the reviewed module presentation during normal release builds.
 await sync();
+import { postgresAssets } from './postgres-assets.mjs';
 import { migration as memoryMigration } from './deploy/postgres-owner-memory.mjs';
 import { writeFile, mkdir, readdir, copyFile, lstat, readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
@@ -61,16 +62,13 @@ await copyFile(previewSource,previewTarget);
 // Package the explicit PostgreSQL migration without altering the portfolio preview or worker.
 const deployDirectory = join(workerDirectory, 'deploy');
 await mkdir(deployDirectory, {recursive:true}); await safeDirectory(deployDirectory);
-const memoryTarget = join(deployDirectory, 'postgres-owner-memory.sql');
-try { if ((await lstat(memoryTarget)).isSymbolicLink()) throw new Error('Refuse symlink migration target'); }
-catch (error) { if (error.code !== 'ENOENT') throw error; }
-await writeFile(memoryTarget, memoryMigration);
-for (const migration of ['postgres-runtime.sql', 'postgres-research-delivery.sql', 'postgres-daily-watch.sql', 'postgres-daily-scheduled-grant.sql', 'postgres-jaeger-receipts.sql', 'postgres-research-follow-ups.sql', 'postgres-request-usage.sql', 'postgres-answer-feedback.sql', 'postgres-household.sql']) {
-const migrationSource = join('scripts','deploy',migration);
-const migrationTarget = join(deployDirectory,migration);
-if (!(await lstat(migrationSource)).isFile()) throw new Error('Build accepts an ordinary PostgreSQL migration only');
-try { if ((await lstat(migrationTarget)).isSymbolicLink()) throw new Error('Refuse symlink migration target'); }
-catch (error) { if (error.code !== 'ENOENT') throw error; }
-await copyFile(migrationSource, migrationTarget);
+for (const { id, source, output } of postgresAssets) {
+  const migrationSource = join('scripts', 'deploy', source);
+  const migrationTarget = join(deployDirectory, output);
+  if (!(await lstat(migrationSource)).isFile()) throw new Error('Build accepts an ordinary PostgreSQL migration only');
+  try { if ((await lstat(migrationTarget)).isSymbolicLink()) throw new Error('Refuse symlink migration target'); }
+  catch (error) { if (error.code !== 'ENOENT') throw error; }
+  if (id === 'owner-memory') await writeFile(migrationTarget, memoryMigration);
+  else await copyFile(migrationSource, migrationTarget);
 }
 process.stdout.write(JSON.stringify({ build: 'syntax-checked native ESM copy', directory: resolve('dist'), typescript: 'native type stripping' }) + '\n');

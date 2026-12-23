@@ -36,6 +36,27 @@ fundlix demo --list
 fundlix demo --case document-compare
 ```
 
+### How many months can I take off work? / 转型空窗能留几个月？
+
+```sh
+fundlix demo --case career-break
+```
+
+This fictional household has CNY 60,000 in cash, needs CNY 6,000 a month to live,
+and wants to keep at least CNY 30,000. It can miss at most CNY 12,000 of retirement
+savings. Read `maxMonths` first: **4 months**. Month 5 still meets the cash floor,
+but five missed deposits of CNY 3,000 total CNY 15,000. See `firstFailure.failed`
+and the month-by-month `trials`. The calculation assumes zero returns and inflation.
+
+这个合成家庭的现金有 6 万元，每月净生活费 6,000 元，现金底线是 3 万元；它还希望
+少存的养老金不超过 1.2 万元。答案是 **4 个月**。第 5 个月现金还剩 3 万元，
+但养老少存了 1.5 万元，先触线的是养老储蓄，不是生活费。先看 `maxMonths`，
+再看 `firstFailure` 和逐月明细 `trials`。`Cents` 表示分，`Cny` 表示元。
+
+No key, live model, or personal data. The command prints JSON without writing a Run.
+Redirect stdout to save it. 没有模型调用，不读取个人账本；可将输出重定向到文件。
+If your installed version does not list `career-break` in `demo --list`, it predates this example.
+
 ## Try a reviewed local tarball / 试用本地验收包
 
 Point `FUNDLIX_CLI_TARBALL` at the reviewed file. 先把这个变量设为已核对的本地包绝对路径，不从 npm 选择候选包。

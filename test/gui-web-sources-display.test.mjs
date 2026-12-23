@@ -1,11 +1,7 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { createContext, runInContext } from 'node:vm';
+import { createAnswerSources } from '../dist/browser/answer-sources.mjs';
 
-import { publicPdfNavigationQuery } from '../dist/browser/public-pdf-navigation.mjs';
-
-const source = await readFile(new URL('../dist/browser/gui.mjs', import.meta.url), 'utf8');
 function setup() {
   const calls = [],
     requests = [];
@@ -40,20 +36,23 @@ function setup() {
   const state = {
     workspace: { projectId: 'owner-a' },
     conversation: 'conv',
-    selection: 1,
-    readSources: new Map()
+    selection: 1
   };
   const api = (path) => {
     calls.push(path);
     return new Promise((resolve) => requests.push(resolve));
   };
-  const context = createContext({ make, state, api, URL, publicPdfNavigationQuery });
-  const excerpt = source.slice(
-    source.indexOf('function originalWebLink('),
-    source.indexOf('function render() {')
-  );
-  const details = runInContext(excerpt + '\nreadSourcesDetails', context);
-  return { details, calls, requests, state };
+  const { details, reset } = createAnswerSources({
+    make,
+    read: api,
+    scope: () => ({
+      project: state.workspace.projectId,
+      conversation: state.conversation,
+      selection: state.selection,
+      linkedPdf: false
+    })
+  });
+  return { details, calls, requests, state, reset };
 }
 const web = (url = 'https://example.org/a') => ({
   kind: 'web-original-excerpt',
@@ -75,7 +74,7 @@ const flush = () => new Promise((resolve) => setImmediate(resolve));
 
 test('collapsed per-turn evidence does not fetch; opening shows exact saved excerpt and safe original link', async () => {
   const { details, calls, requests } = setup();
-  const view = details({ id: 'turn' });
+  const view = details('turn');
   assert.equal(view.open, false);
   assert.match(view.children[0].text, /不等于已引用/);
   assert.deepEqual(calls, []);
@@ -107,13 +106,16 @@ test('collapsed per-turn evidence does not fetch; opening shows exact saved exce
 });
 
 test('a stale response from reused turn IDs cannot reach another workspace or conversation', async () => {
-  const { details, calls, requests, state } = setup();
-  const old = details({ id: 'turn' });
+  const { details, calls, requests, state, reset } = setup();
+  const old = details('turn');
   old.toggle(true);
   state.workspace = { projectId: 'owner-b' };
   state.selection++;
-  state.readSources.clear();
-  const newer = details({ id: 'turn' });
+  reset();
+  old.toggle(false);
+  old.toggle(true);
+  assert.equal(calls.length, 1, 'obsolete mount cannot start another request after reset');
+  const newer = details('turn');
   newer.toggle(true);
   requests[0](result([web('https://old-owner.example.org/')]));
   requests[1]({ ...result([], 'owner-b'), availability: 'none' });
@@ -132,7 +134,7 @@ test('a stale response from reused turn IDs cannot reach another workspace or co
 test('credential can rotate before workspace refresh: same conversation and turn IDs never display wrong-project text or cache it', async () => {
   const { details, calls, requests, state } = setup();
   const mountedWorkspace = state.workspace;
-  const view = details({ id: 'turn' });
+  let view = details('turn');
   view.toggle(true);
   // A new credential routed this exact request to another owner, but until
   // workspace refresh all the local selection and cache identities still match.
@@ -142,14 +144,20 @@ test('credential can rotate before workspace refresh: same conversation and turn
   await flush();
   assert.doesNotMatch(JSON.stringify(view.children[1]), /FOREIGN EXCERPT|wrong-owner/);
   assert.match(view.children[1].children[0].text, /无法核对/);
-  assert.equal(state.readSources.get('turn').value.readSources, undefined);
+  // Remounting must not resurrect a foreign response from this message's cache.
+  view = details('turn');
+  assert.doesNotMatch(JSON.stringify(view.children[1]), /FOREIGN EXCERPT|wrong-owner/);
+  assert.match(view.children[1].children[0].text, /无法核对/);
   view.toggle(false);
   view.toggle(true);
   const { projectId, ...noProject } = result([other]);
   requests[1](noProject);
   await flush();
   assert.match(view.children[1].children[0].text, /无法核对/);
-  assert.equal(state.readSources.get('turn').value.readSources, undefined);
+  // Remounting must not resurrect a foreign response from this message's cache.
+  view = details('turn');
+  assert.doesNotMatch(JSON.stringify(view.children[1]), /FOREIGN EXCERPT|wrong-owner/);
+  assert.match(view.children[1].children[0].text, /无法核对/);
   view.toggle(false);
   view.toggle(true);
   requests[2](result([web()]));
@@ -160,7 +168,7 @@ test('credential can rotate before workspace refresh: same conversation and turn
 
 test('PDF pages are grouped and link to the cited physical page without changing web labels', async () => {
   const { details, calls, requests } = setup();
-  const view = details({ id: 'turn' });
+  const view = details('turn');
   view.toggle(true);
   const pdf = {
     ...web('https://example.org/source.pdf'),
@@ -185,7 +193,7 @@ test('queried public PDF preserves exact menu selector, and signed or general UR
   const url =
     'https://www.cnindex.com.cn/zh_information/notices_news/2026/202611/P020261106683336733126.pdf?act_menu=2';
   const { details, requests } = setup();
-  const view = details({ id: 'turn' });
+  const view = details('turn');
   view.toggle(true);
   const row = { ...web(url), kind: 'web-pdf-original-page', page: 1, cited: true };
   requests[0](
@@ -218,7 +226,7 @@ test('inline references bind only to verified same-message PDF results and prese
     webRef = 'WEB:' + 'c'.repeat(64) + ':2';
   const url =
     'https://www.cnindex.com.cn/zh_information/notices_news/2026/202611/P020261106683336733126.pdf?act_menu=2';
-  details({ id: 'turn' }, [
+  details('turn', [
     [good, 'PDF:' + ref, 1],
     [bad, 'PDF:wrong', 2],
     [webSpan, webRef, 3]
@@ -248,7 +256,7 @@ test('inline PDF cell includes its original physical page plus row, column and u
       this.link = node;
     }
   };
-  const view = details({ id: 'turn' }, [[span, 'PDF:' + ref, 1]]);
+  const view = details('turn', [[span, 'PDF:' + ref, 1]]);
   view.toggle(true);
   requests[0](
     result([
