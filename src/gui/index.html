@@ -35,9 +35,12 @@
         <a id="owner-timeline-link" href="/timeline" hidden>对话时间线</a>
       </nav>
       <label for="history-search" class="visually-hidden">搜索会话</label>
-      <input id="history-search" type="search" autocomplete="off" maxlength="120" placeholder="搜索会话">
+      <div class="history-filter">
+        <input id="history-search" type="search" autocomplete="off" maxlength="120" placeholder="搜索会话标题" aria-controls="conversation-list">
+        <button id="history-search-clear" class="secondary" type="button" aria-label="清除会话搜索" hidden>清除</button>
+      </div>
+      <p id="history-empty" class="muted history-feedback" role="status" hidden></p>
       <ul id="conversation-list"></ul>
-      <p id="history-empty" class="muted" role="status" hidden></p>
       <p class="history-footnote muted">会话保存在本地 Project 中。</p>
     </aside>
     <main id="main">
