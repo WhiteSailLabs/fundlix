@@ -504,9 +504,12 @@ export async function runAgentCli(
   )
     process.exitCode = 1;
 }
-export async function main(args: readonly string[]): Promise<void> {
+export async function main(
+  args: readonly string[],
+  extraCases: ReadonlyMap<string, CaseExtension> = new Map()
+): Promise<void> {
   try {
-    await runAgentCli(args);
+    await runAgentCli(args, extraCases);
   } catch (error) {
     process.stderr.write((error instanceof Error ? error.message : String(error)) + '\n');
     process.exitCode = 2;

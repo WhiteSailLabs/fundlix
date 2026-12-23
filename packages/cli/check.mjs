@@ -48,6 +48,13 @@ const optional = 'isolated/lib/node_modules/@fundlix/cli/node_modules/@fundlix/d
 if (existsSync(optional)) renameSync(optional, optional + '.held');
 assert.equal(JSON.parse(run(standalone, 'doctor')).data, false);
 assert.equal(spawnSync(standalone, ['data']).status, 1);
+const career = JSON.parse(run(standalone, 'demo', '--case', 'career-break'));
+assert.equal(career.mode, 'synthetic-calculation');
+assert.equal(career.maxMonths, 4);
+assert.equal(career.firstFailure.months, 5);
+assert.equal(career.firstFailure.remainingCashCny, '30000.00');
+assert.equal(career.firstFailure.gapIncreaseCents, '1500000');
+assert.deepEqual(career.firstFailure.failed, ['retirement-gap']);
 assert.equal(JSON.parse(run(standalone, 'demo', '--case', 'T1')).cases[0].status, 'completed');
 const cli = 'node_modules/.bin/fundlix';
 run('npm', ...install, './' + pack.filename);
@@ -62,9 +69,11 @@ assert(readme.includes('--package="$FUNDLIX_CLI_TARBALL"'));
 for (const guide of [help, readme]) {
   assert.match(guide, /fundlix demo --list/);
   assert.match(guide, /fundlix demo --case document-compare/);
+  assert.match(guide, /fundlix demo --case career-break/);
 }
 const { cases } = json('demo', '--list');
 assert(Array.isArray(cases));
+assert(cases.includes('career-break'));
 const example = cases.find((id) => id === 'document-compare');
 assert(example, 'The documented demo must be listed');
 const selected = json('demo', '--case', example);
