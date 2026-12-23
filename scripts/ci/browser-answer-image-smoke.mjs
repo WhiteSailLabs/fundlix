@@ -298,7 +298,9 @@ async function exercise(browser, root, label, packaged = false) {
     }, chartPng.toString('base64'));
     assert.ok(chartPixels.trusted > 5000);
     assert.equal(chartPixels.unrelated, 0);
-    for (const path of [...requiredModules, '/vendor/marked-16.4.2.mjs'])
+    // The optional previous release predates extraction of this browser module.
+    const modules = label === 'stable' ? requiredModules : [...requiredModules, '/answer-sources.mjs'];
+    for (const path of [...modules, '/vendor/marked-16.4.2.mjs'])
       assert.deepEqual(
         resources.get(path),
         { status: 200, type: 'text/javascript; charset=utf-8' },
@@ -312,7 +314,7 @@ async function exercise(browser, root, label, packaged = false) {
     assert.deepEqual(realErrors, []);
     return {
       label,
-      workspaceModules: requiredModules.length,
+      workspaceModules: modules.length,
       typedUrls,
       markdownDomSha,
       markdownCitations: probe.refs.length,

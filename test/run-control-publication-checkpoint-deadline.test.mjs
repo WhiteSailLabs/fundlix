@@ -6,6 +6,7 @@ import { run } from '../src/composition/runtime.mts';
 import { openSession } from '../src/session/owner.mts';
 import { decideRunControl } from '../src/runtime/run-control.mts';
 
+const timeoutMs = 720;
 const body = '已保存的原始正文。\nOriginal verified body.';
 const bindings = {
   gateway: {
@@ -51,6 +52,8 @@ for (const mode of [
   'lost-fence'
 ])
   test('canonical body and terminal truth: ' + mode, { timeout: 8000 }, async (t) => {
+    // Only the selected checkpoint advances the deadline; runner startup is not the behavior under test.
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
     await mkdir('test-output', { recursive: true });
     const directory = await mkdtemp(resolve('test-output/publication-observer-deadline-'));
     let temporalOffset = 0;
@@ -98,7 +101,7 @@ for (const mode of [
       publication: true,
       signal: command.signal,
       outputRoot: join(directory, 'outputs'),
-      limits: { maxRounds: 2, maxTools: 2, timeoutMs: 720 },
+      limits: { maxRounds: 2, maxTools: 2, timeoutMs },
       gateway: {
         mode: 'fixture',
         async next() {
@@ -128,6 +131,7 @@ for (const mode of [
             temporalOffset = 6000;
             successor = store.claim(event.runId, 'successor');
           }
+          if (mode !== 'persisted-cancel') queueMicrotask(() => t.mock.timers.tick(timeoutMs));
           return new Promise(() => {});
         }
       }
