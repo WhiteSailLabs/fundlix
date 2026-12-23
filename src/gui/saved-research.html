@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>研究成果 · Open ETF Agent</title>
+  <title>研究成果 · Fundlix</title>
   <link rel="stylesheet" href="/gui.css">
   <link rel="stylesheet" href="/saved-research.css">
   <script type="module" src="/saved-research.mjs"></script>
@@ -11,7 +11,7 @@
 <body class="saved-research">
   <header class="saved-header">
     <a href="/">← 返回工作台</a>
-    <span>Open ETF Agent</span>
+    <span>Fundlix</span>
   </header>
   <main class="saved-frame">
     <h1>研究成果</h1>
@@ -35,9 +35,11 @@
       <section class="saved-panel" aria-labelledby="saved-title">
         <h2 id="saved-title" tabindex="-1">原报告</h2>
         <p id="saved-detail-status" class="saved-muted" role="status">从列表选择一份成果。</p>
+        <button id="saved-jump-citations" class="saved-readback" type="button" hidden>查看原文引用</button>
         <article id="saved-report" hidden></article>
         <section id="saved-citations" aria-labelledby="saved-citations-title" hidden>
-          <h3 id="saved-citations-title">引用与原文摘录</h3>
+          <h3 id="saved-citations-title" tabindex="-1">引用与原文摘录</h3>
+          <button id="saved-back-report" class="saved-readback" type="button">返回报告正文</button>
           <ol id="saved-citation-items"></ol>
         </section>
         <details id="saved-integrity" hidden>

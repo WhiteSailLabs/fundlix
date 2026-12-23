@@ -21,6 +21,7 @@ const detailStatus = element('saved-detail-status');
 const report = element('saved-report');
 const citations = element('saved-citations');
 const integrity = element('saved-integrity');
+const jump = element('saved-jump-citations');
 const prefix = '/api/saved-research';
 const validRef = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}~[a-f0-9]{64}$/u;
 const date = new Intl.DateTimeFormat('zh-CN', {
@@ -91,7 +92,7 @@ async function loadDetail(focus = false) {
   const reference = currentRef();
   markSelection();
   report.replaceChildren();
-  report.hidden = citations.hidden = integrity.hidden = true;
+  jump.hidden = report.hidden = citations.hidden = integrity.hidden = true;
   title.textContent = '原报告';
   if (!reference || !validRef.test(reference)) {
     detailStatus.textContent = reference ? '该成果链接已失效。' : '从列表选择一份成果。';
@@ -106,6 +107,8 @@ async function loadDetail(focus = false) {
     report.hidden = false;
     detailStatus.textContent = '';
     citations.hidden = !result.citations.length;
+    jump.hidden = citations.hidden;
+    if (!jump.hidden) jump.textContent = '查看 ' + result.citations.length + ' 条原文引用';
     const items = element('saved-citation-items');
     items.replaceChildren();
     for (const source of result.citations) {
@@ -132,6 +135,18 @@ async function loadDetail(focus = false) {
   }
 }
 
+// The URL fragment is the immutable saved-report reference, not an in-page
+// anchor. Move reading/keyboard position without changing it or rereading.
+function goToHeading(heading: HTMLElement) {
+  heading.focus({ preventScroll: true });
+  heading.scrollIntoView({ block: 'start' });
+}
+jump.addEventListener('click', () => {
+  if (!jump.hidden && !citations.hidden) goToHeading(element('saved-citations-title'));
+});
+element('saved-back-report').addEventListener('click', () => {
+  if (!report.hidden && !citations.hidden) goToHeading(title);
+});
 form.addEventListener('submit', (event) => {
   event.preventDefault();
   query = input.value.trim();

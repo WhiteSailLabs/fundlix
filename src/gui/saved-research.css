@@ -56,3 +56,16 @@ body.saved-research {
 @media (max-width: 740px) {
   .saved-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+.saved-readback:not([hidden]) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-block: .25rem .6rem;
+  padding-inline: .75rem;
+  color: var(--primary);
+  background: var(--paper);
+  border: 1px solid var(--line);
+}
+.saved-readback:hover { background: var(--accent); }
+#saved-title, #saved-citations-title { scroll-margin-top: .6rem; }
