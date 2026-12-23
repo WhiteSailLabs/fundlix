@@ -41,7 +41,10 @@ import { RESEARCH_CONTROL } from './product-contract.mts';
 import { projectTurnTools } from './turn-tools.mts';
 import { finalizeFromOriginals } from './protected-final-originals.mts';
 import { currentOwnerRequest } from '../conversation/owner-context.mts';
-import { readResearchNeeds, researchNeedsInstruction } from '../research-project/needs.mts';
+import {
+  readResearchNeeds,
+  researchNeedsInstruction
+} from '../tools/research-needs-projection.mts';
 import {
   canOfferMidrunIntent,
   readDeepResearchProgress,

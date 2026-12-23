@@ -13,7 +13,7 @@ mkdirSync(testRoot, { recursive: true });
 const out = mkdtempSync(join(testRoot, 'agent-boundary-'));
 test.after(() => rmSync(out, { recursive: true, force: true }));
 // An actual load (including a dynamic import) fails rather than merely checking
-// import spellings. These four leaves project needs and already committed
+// import spellings. The two remaining leaves project already committed
 // delivery parts for the shared Runtime; they don't open a Project or a store.
 const forbidProduct =
   'data:text/javascript,' +
@@ -58,6 +58,10 @@ test('the pure entry guard actually refuses Project ownership and database acces
     [
       "await import('./src/research-project/project.mts')",
       'Business module imported from Agent CLI: research-project/project.mts'
+    ],
+    [
+      "await import('./src/research-project/needs.mts')",
+      'Business module imported from Agent CLI: research-project/needs.mts'
     ],
     ["await import('node:sqlite')", 'SQLite module used from pure Agent CLI'],
     [
