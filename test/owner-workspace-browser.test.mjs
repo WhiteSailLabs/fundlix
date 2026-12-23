@@ -495,3 +495,93 @@ test(
     assert.deepEqual(faults, []);
   }
 );
+
+test(
+  'a temporary initial workspace read can be retried without reloading or submitting',
+  { skip: !process.env.GUI_OWNER_PREVIEW_PUPPETEER },
+  async (t) => {
+    const { launch } = await import(process.env.GUI_OWNER_PREVIEW_PUPPETEER);
+    const app = await launchOwnerWorkspacePreview();
+    t.after(() => app.close());
+    const browser = await launch({
+      executablePath: process.env.GUI_OWNER_PREVIEW_CHROMIUM,
+      headless: true,
+      args: ['--no-sandbox', '--disable-dev-shm-usage']
+    });
+    t.after(() => browser.close());
+    const page = await browser.newPage();
+    await page.setViewport({ width: 390, height: 844, isMobile: true });
+    page.setDefaultTimeout(5000);
+    const writes = [];
+    const faults = [];
+    page.on('pageerror', (error) => faults.push(error.message));
+    let reads = 0;
+    let deny = false;
+    await page.setRequestInterception(true);
+    page.on('request', (request) => {
+      const path = new URL(request.url()).pathname;
+      if (request.method() !== 'GET') writes.push([request.method(), path]);
+      if (path === '/api/workspace' && request.method() === 'GET') {
+        reads++;
+        if (deny || reads === 1)
+          return request.respond({
+            status: deny ? 403 : 503,
+            contentType: 'text/plain',
+            body: 'synthetic fixture'
+          });
+      }
+      return request.continue();
+    });
+    await page.goto(app.origin + '/preview/sign-in');
+    const retry = await page.waitForSelector('#workspace-entry-retry', { visible: true });
+    assert.deepEqual(
+      await page.evaluate(() => ({
+        status: document.querySelector('#workspace-entry-status').textContent,
+        sendDisabled: document.querySelector('#send').disabled,
+        questionDisabled: document.querySelector('#question').disabled,
+        introHidden: document.querySelector('#intro').hidden
+      })),
+      {
+        status: '暂时无法连接工作台。可以重新连接，不会发送问题。',
+        sendDisabled: true,
+        questionDisabled: true,
+        introHidden: true
+      }
+    );
+    assert.equal(reads, 1);
+    let navigations = 0;
+    page.on('framenavigated', (frame) => {
+      if (frame === page.mainFrame()) navigations++;
+    });
+    await retry.click();
+    await page.waitForSelector('#owner-memory-link', { visible: true });
+    assert.deepEqual(
+      await page.evaluate(() => ({
+        retryHidden: document.querySelector('#workspace-entry-state').hidden,
+        sendDisabled: document.querySelector('#send').disabled,
+        questionDisabled: document.querySelector('#question').disabled,
+        title: document.querySelector('#mode-heading').textContent,
+        introHidden: document.querySelector('#intro').hidden
+      })),
+      {
+        retryHidden: true,
+        sendDisabled: false,
+        questionDisabled: false,
+        title: '今天想了解什么？',
+        introHidden: false
+      }
+    );
+    assert.equal(reads, 2);
+    assert.equal(navigations, 0);
+    deny = true;
+    await page.goto(app.origin);
+    await page.waitForFunction(() =>
+      document.querySelector('#workspace-entry-status').textContent.includes('工作区权限')
+    );
+    assert.equal(await page.$eval('#send', (node) => node.disabled), true);
+    assert.equal(await page.$eval('#workspace-entry-retry', (node) => node.hidden), true);
+    assert.equal(reads, 3);
+    assert.deepEqual(writes, []);
+    assert.deepEqual(faults, []);
+  }
+);
