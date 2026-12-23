@@ -15,7 +15,7 @@ export async function postChromeDriver(base, path, body, testSignal) {
   const phase = opening ? 'session creation' : path.replace(/^\/session\/[^/]+/, '');
   const budget = opening ? 18_000 : 10_000;
   const deadline = AbortSignal.timeout(budget);
-  const signal = AbortSignal.any([testSignal, deadline]);
+  const signal = testSignal === undefined ? deadline : AbortSignal.any([testSignal, deadline]);
   try {
     signal.throwIfAborted();
     const res = await fetch(base + path, {
