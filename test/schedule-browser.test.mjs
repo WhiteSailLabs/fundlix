@@ -73,7 +73,8 @@ test(
             svg: 'image/svg+xml'
           }[file.split('.').at(-1)] + '; charset=utf-8'
         );
-        const body = await readFile(new URL('../src/gui/' + file, import.meta.url));
+        const base = file.endsWith('.mjs') ? '../dist/browser/' : '../src/gui/';
+        const body = await readFile(new URL(base + file, import.meta.url));
         res.end(body);
       } catch (error) {
         if (req.url !== '/favicon.ico') unexpected.push(error.message);
