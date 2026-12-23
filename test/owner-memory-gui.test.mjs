@@ -3,7 +3,11 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { mkdir, readFile } from 'node:fs/promises';
 import { once } from 'node:events';
-import { memoryListPresentation, requestOwnerMemory } from '../dist/browser/owner-memory.mjs';
+import {
+  memoryListPresentation,
+  memoryTextMatches,
+  requestOwnerMemory
+} from '../dist/browser/owner-memory.mjs';
 const path = '/api/owner/memories';
 
 test('memory overview distinguishes active, disabled, empty, stale and unavailable states', () => {
@@ -25,6 +29,18 @@ test('memory overview distinguishes active, disabled, empty, stale and unavailab
     overview: '上次读取：已启用 1 条 · 已停用 1 条',
     empty: false
   });
+});
+
+test('local memory text matching keeps row order, enabled state and original Chinese text untouched', () => {
+  const rows = Object.freeze([
+    Object.freeze({ body: '下周查报告', enabled: true }),
+    Object.freeze({ body: 'ＡＢＣ-701 养老偏好', enabled: false })
+  ]);
+  assert.deepEqual(memoryTextMatches(rows, '  abc-701  '), [false, true]);
+  assert.deepEqual(memoryTextMatches(rows, '养老'), [false, true]);
+  assert.deepEqual(memoryTextMatches(rows, '没有这段'), [false, false]);
+  assert.deepEqual(memoryTextMatches(rows, ' '), [true, true]);
+  assert.equal(rows[1].body, 'ＡＢＣ-701 养老偏好');
 });
 
 test('memory client sends only same-origin JSON and understands a 204 delete', async () => {
@@ -225,6 +241,60 @@ test(
         path: 'test-output/owner-workspace-a-390-memory-keyboard-return.png'
       });
     }
+    stores.get('owner-a').set('search-target', {
+      id: 'search-target',
+      body: 'ＡＢＣ-701 养老偏好：先保留应急金',
+      enabled: false,
+      version: 1
+    });
+    await click('refresh');
+    await waitText(status, '共 2 条');
+    const filter = '#owner-memory-query';
+    const match = '[data-memory="list"] li:not([hidden])';
+    const beforeFilter = calls.length;
+    await page.type(filter, 'abc-701');
+    await waitText('[data-memory=filter-status]', '匹配 1 / 2');
+    assert.equal((await page.$$(match)).length, 1);
+    assert.match(await page.$eval(match, (x) => x.textContent), /已停用.*养老偏好/);
+    assert.equal(calls.length, beforeFilter);
+    if (process.env.GUI_OWNER_PREVIEW_SHOTS === '1')
+      await page.screenshot({ path: 'test-output/owner-workspace-a-390-filtered-memory.png' });
+    await page.click(match + ' button');
+    await page.waitForSelector('#owner-memory-body', { visible: true });
+    await click('cancel');
+    assert.ok(await focused(match + ' button'));
+    // Change the matching row on purpose. Never return keyboard focus to
+    // the now-hidden row (or another row with the same array index).
+    await page.click(match + ' button');
+    await page.waitForSelector('#owner-memory-body', { visible: true });
+    await page.$eval('#owner-memory-body', (input) => input.select());
+    await page.type('#owner-memory-body', '新的合成偏好：保留应急金');
+    await click('save');
+    await waitText(status, '已更新记忆');
+    await page.waitForFunction(
+      (s) => document.activeElement === document.querySelector(s),
+      {},
+      filter
+    );
+    assert.ok(await focused(filter));
+    await page.type(filter, '没有这段');
+    await waitText('[data-memory=filter-status]', '没有匹配');
+    assert.equal((await page.$$(match)).length, 0);
+    assert.equal(await page.$eval('[data-memory=empty]', (x) => x.hidden), true);
+    await page.keyboard.press('Escape');
+    assert.ok(await focused(filter));
+    assert.equal((await page.$$(match)).length, 2);
+    assert.deepEqual(
+      calls.slice(beforeFilter).map((x) => [x.method, x.url]),
+      [
+        ['GET', path + '/search-target'],
+        ['GET', path + '/search-target'],
+        ['PATCH', path + '/search-target']
+      ]
+    );
+    stores.get('owner-a').delete('search-target');
+    await click('refresh');
+    await waitText(status, '共 1 条');
     await page.click(entry + ' button');
     await page.waitForSelector('#owner-memory-body', { visible: true });
     const first = stores.get('owner-a').get('first');
