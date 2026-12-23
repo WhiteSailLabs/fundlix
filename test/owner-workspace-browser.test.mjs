@@ -429,6 +429,7 @@ test(
       const scheduleStatus = schedulePane + ' [role="status"]';
       const retry = schedulePane + ' > button:not(.workspace-page-back):not([hidden])';
       await waitText(scheduleStatus, '暂时读不到定时任务');
+      assert.equal(await page.$eval('.schedule-management-empty', (node) => node.hidden), true);
       assert.doesNotMatch(
         await page.$eval(scheduleStatus, (node) => node.textContent),
         /还没有定时任务/
@@ -440,6 +441,16 @@ test(
       app.setScheduleUnavailable(false);
       await page.click(retry);
       await waitText(scheduleStatus, '还没有定时任务');
+      const guidance = await page.$eval('.schedule-management-empty', (node) => ({
+        hidden: node.hidden,
+        text: node.textContent,
+        bounds: node.getBoundingClientRect().toJSON()
+      }));
+      assert.equal(guidance.hidden, false);
+      assert.match(guidance.text, /09:00.*黄金与纳指.*18:00.*基金重要公告/);
+      assert.match(guidance.text, /新建不代表已经执行/);
+      assert.ok(guidance.bounds.x >= 0 && guidance.bounds.right <= width + 1);
+      assert.ok(guidance.bounds.top >= 0 && guidance.bounds.bottom <= (width < 600 ? 844 : 990));
       assert.equal(await page.$(retry), null);
       assert.equal((await page.$$('.schedule-management-row')).length, 0);
       await check(schedulePane, '.workspace-page-primary', 'empty schedule at ' + width);

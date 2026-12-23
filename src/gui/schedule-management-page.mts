@@ -130,16 +130,27 @@ export function mountScheduleManagementPage({
   retry.hidden = true;
   const rows = make('div', '', 'schedule-management-list');
   rows.setAttribute('aria-label', '任务列表');
+  const empty = make('section', '', 'schedule-management-empty');
+  empty.hidden = true;
+  empty.append(
+    make('h2', '让 Fundlix 帮你持续研究'),
+    make('p', '例如每天 09:00 整理黄金与纳指要闻，或每天 18:00 追踪基金重要公告。'),
+    make(
+      'p',
+      '点击上方“新建定时任务”设置问题和时间。新建不代表已经执行，实际执行结果可在任务列表中查看。'
+    )
+  );
   root.classList.add('schedule-management-page');
   const returnButton = button('返回工作台', back);
   returnButton.className += ' workspace-page-back';
-  root.replaceChildren(returnButton, header, status, retry, rows);
+  root.replaceChildren(returnButton, header, status, retry, rows, empty);
   let revision = 0;
   async function refresh() {
     const latest = ++revision;
     create.hidden = !mayCreate();
     status.textContent = '正在加载定时任务…';
     retry.hidden = true;
+    empty.hidden = true;
     rows.setAttribute('aria-busy', 'true');
     try {
       const view = await read();
@@ -147,6 +158,7 @@ export function mountScheduleManagementPage({
       const list = scheduleRows(view);
       rows.replaceChildren();
       status.textContent = list.length ? `共 ${list.length} 项任务` : '还没有定时任务。';
+      empty.hidden = list.length !== 0 || !mayCreate();
       if (view?.detailsUnavailable) status.textContent += ' 暂时无法读取追踪详情。';
       for (const item of list) {
         const row = make('article', '', 'schedule-management-row');
@@ -211,6 +223,7 @@ export function mountScheduleManagementPage({
       rows.replaceChildren();
       status.textContent = '';
       retry.hidden = true;
+      empty.hidden = true;
     }
   };
 }
