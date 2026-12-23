@@ -1,6 +1,6 @@
 import { scheduledIdleTask } from './scheduled-idle.mts';
 import { accountMemory } from '../owner-memory/account.mts';
-import { scheduleManagementView } from '../schedule/management-view.mts';
+import { readScheduleManagement } from './schedule-management-read.mts';
 import { ownerCatalog, ownerDirectRead } from '../data/owner-readonly.mjs';
 import {
   PROFILE as PUBLIC_SOFR_PROFILE,
@@ -2109,69 +2109,18 @@ async function openWorkspace(
         );
       }
       if (pathname === '/api/schedule-management') {
-        if (accountDaily) {
-          if (req.method !== 'GET') reject(405, 'METHOD_NOT_ALLOWED');
-          const items = await accountDaily.list({
-            emailVersion,
-            configVersion: dailyConfigVersion,
-            digestVersion
-          });
-          const digest = await accountDaily.digest.describe(digestVersion);
-          const view = scheduleManagementView({
-            once: { items: [] },
-            watch: {
-              items: items.filter((item) => !item.onceOn),
-              autorun: await accountDaily.workerActive(),
-              timeZone: DAILY_TIME_ZONE,
-              digest: { ...digest, available: !!digestProfile }
-            }
-          });
-          const today = dailySlot(Date.now(), '00:00').date;
-          for (const item of items) {
-            if (!item.onceOn) continue;
-            const last = item.history[0];
-            view.items.push({
-              kind: 'once',
-              id: item.id,
-              timeZone: item.timeZone,
-              scheduledAt: item.onceOn + ' ' + item.localTime,
-              state:
-                last?.status ??
-                (!item.enabled
-                  ? 'cancelled'
-                  : item.requiresReview
-                    ? 'needs-review'
-                    : item.onceOn < today
-                      ? 'missed'
-                      : 'confirmed'),
-              email: 'not-configured',
-              capabilities: { cancel: item.enabled && !last && item.onceOn >= today }
-            });
-          }
-          return send(200, view, undefined, {
-            'cache-control': 'private, no-store',
-            vary: 'Cookie'
-          });
-        }
-        if (!scheduleManagement || !(await scheduleManagementAvailable(req)))
-          reject(404, 'NOT_FOUND');
-        if (req.method !== 'GET') reject(405, 'METHOD_NOT_ALLOWED');
-        const requestHeaders = new Headers();
-        for (const [name, value] of Object.entries(req.headers)) {
-          for (const part of Array.isArray(value) ? value : [value]) {
-            if (part !== undefined) requestHeaders.append(name, part);
-          }
-        }
-        const result = await scheduleManagement.handle(
-          new Request(new URL(target, origin), { headers: requestHeaders })
-        );
-        if (!result) reject(404, 'NOT_FOUND');
-        return send(
-          result.status,
-          Buffer.from(await result.arrayBuffer()),
-          result.headers.get('content-type') ?? 'application/json; charset=utf-8',
-          { 'cache-control': 'private, no-store', vary: 'Cookie' }
-        );
+        const result = await readScheduleManagement(req, target, origin, {
+          accountDaily,
+          scheduleManagement,
+          available: scheduleManagementAvailable,
+          reject,
+          digestAvailable: !!digestProfile,
+          versions: { emailVersion, configVersion: dailyConfigVersion, digestVersion }
+        });
+        return send(result.status, result.body, result.type, {
+          'cache-control': 'private, no-store',
+          vary: 'Cookie'
+        });
       }
       const memoryPath =
         pathname === '/api/owner/memories' || pathname.startsWith('/api/owner/memories/');
