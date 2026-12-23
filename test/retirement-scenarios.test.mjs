@@ -228,3 +228,40 @@ test('the reported window excludes impossible breaks and preserves the dated mov
   assert.equal(result.full.candidates.at(-1).stopAge, 62);
   assert.equal(retirementScenario(load('retirement-stress')).endingCents, '77500000');
 });
+
+test('an optional job outside the search window does not erase eligible stop ages', () => {
+  const search = { ...sample, firstAge: 60, lastAge: 65 };
+  const expected = compareStopAges({ ...search, partTime: undefined, resume: undefined });
+  const none = {
+    lastTestedAge: null,
+    earliestAge: null,
+    atLowerBound: false,
+    previousFailure: null,
+    candidates: []
+  };
+  const result = compareStopAges(search);
+  assert.deepEqual(result.full, expected.full);
+  assert.deepEqual(result.basic, expected.basic);
+  assert.deepEqual(result.ideal, expected.ideal);
+  assert.equal(result.full.earliestAge, 60);
+  assert.deepEqual(result.partTime, none);
+  assert.deepEqual(result.breakPlan, { status: 'temporary-break', ...none });
+  assert.equal(result.yearsEarlier, null);
+
+  // One eligible year immediately before the cutoff is still tested, even when it fails.
+  const last = compareStopAges({
+    ...search,
+    firstAge: 59,
+    plan: { ...search.plan, monthlySpendingCents: 5000000 }
+  });
+  assert.deepEqual(
+    last.partTime.candidates.map((r) => r.stopAge),
+    [59]
+  );
+  assert.equal(last.partTime.lastTestedAge, 59);
+  assert.equal(last.partTime.earliestAge, null);
+
+  // Malformed dates and invalid requests are not empty-but-valid alternatives.
+  assert.throws(() => compareStopAges({ ...search, resume: { ...search.resume, untilAge: 60 } }));
+  assert.throws(() => compareStopAges({ ...search, lastAge: 59 }));
+});
