@@ -36,6 +36,58 @@ qualify_added_case() {
   ' "$tap"
 }
 
+# Exercise the real grant upgrade in the fixture's already-proven empty database.
+# No additional cluster, production entry point, or externally supplied DSN.
+qualify_daily_grant_upgrade() {
+  local target=$1 grant=scripts/deploy/postgres-daily-scheduled-grant.sql
+  local status=0 state before after oid
+  admin_psql -d "$target" -v runtime_role="$role" -f - < scripts/deploy/postgres-daily-watch.sql
+  admin_psql -d "$target" -v runtime_role="$role" <<'SQL'
+SET ROLE :"runtime_role";
+SET open_etf_runtime.scope = 'old-daily-fixture';
+SET search_path = open_etf_runtime, pg_catalog;
+INSERT INTO daily_binding(origin) VALUES ('fresh');
+INSERT INTO daily_watch(id,position,question,local_time,enabled,after_ms,email_enabled,question_revision)
+VALUES ('w' || repeat('1',24),1,'existing watch','09:00',1,1,0,1);
+INSERT INTO daily_occurrence(watch_id,day,instant,question,conversation_id,message_id,run_id,status,email_state)
+VALUES ('w' || repeat('1',24),'2026-01-02',1,'existing question','c1','m1','r1','completed','off');
+SQL
+  # Preserve all old fields, not just row counts, and require the new fields' safe defaults.
+  state="SELECT jsonb_build_array(to_jsonb(b),to_jsonb(w),
+           to_jsonb(o)-'scheduled_grant_id'-'scheduled_grant_ordinal'-'scheduled_grant_dispatched')
+         FROM open_etf_runtime.daily_binding b JOIN open_etf_runtime.daily_watch w USING(scope)
+         JOIN open_etf_runtime.daily_occurrence o ON (o.scope,o.watch_id)=(w.scope,w.id)"
+  before=$(admin_psql -At -d "$target" -c "$state")
+  [[ -n "$before" ]] || return 1
+  # A nonexistent fixture role fails GRANT after CREATE TABLE/INDEX/POLICY inside the asset.
+  admin_psql -d "$target" -v VERBOSITY=verbose -v runtime_role="absent_$suffix" -f - \
+    < "$grant" >"$fixture_dir/upgrade-fault.log" 2>&1 || status=$?
+  [[ $status == 3 ]] && grep -q '42704:' "$fixture_dir/upgrade-fault.log" || {
+    echo 'Expected missing role inside the grant migration' >&2; return 1;
+  }
+  after=$(admin_psql -At -d "$target" -c "$state")
+  [[ "$before" == "$after" &&
+    $(admin_psql -At -d "$target" -c "SELECT to_regclass('open_etf_runtime.daily_scheduled_grant') IS NULL") == t ]] ||
+    { echo 'Failed migration changed the old schema or its data' >&2; return 1; }
+  admin_psql -d "$target" -v runtime_role="$role" -f - < "$grant"
+  oid=$(admin_psql -At -d "$target" -c "SELECT 'open_etf_runtime.daily_scheduled_grant'::regclass::oid")
+  status=0
+  admin_psql -d "$target" -v VERBOSITY=verbose -v runtime_role="$role" -f - \
+    < "$grant" >"$fixture_dir/upgrade-repeat.log" 2>&1 || status=$?
+  # The historical raw SQL refuses duplicates. A future verified no-op is also acceptable.
+  if ((status)); then
+    [[ $status == 3 ]] && grep -q '42P07:' "$fixture_dir/upgrade-repeat.log" || {
+      echo 'Unexpected repeated migration failure' >&2; return 1;
+    }
+  fi
+  after=$(admin_psql -At -d "$target" -c "$state WHERE o.scheduled_grant_id IS NULL
+    AND o.scheduled_grant_ordinal IS NULL AND o.scheduled_grant_dispatched IS FALSE")
+  [[ "$before" == "$after" &&
+    $(admin_psql -At -d "$target" -c "SELECT 'open_etf_runtime.daily_scheduled_grant'::regclass::oid") == "$oid" ]] ||
+    { echo 'Reapplying the grant migration changed the old row or replaced the table' >&2; return 1; }
+  echo 'Daily grant upgrade preserved original rows, rolled back the fault and tolerated safe retry'
+}
+
 restore_project_checkpoint() {
   local project_path="$fixture_dir/project" checkpoint="$fixture_dir/checkpoint"
   local empty_db="empty_$suffix" restored_db="restored_$suffix"
@@ -85,5 +137,6 @@ console.log('Paired restore matched answer SHA-256', state.answer, 'and report S
 console.log('Original receipts and absolute workspace matched;', state.tickets.length,
   'original tickets;', state.usage.model, 'model debits;', state.usage.tool, 'tool debits');
 JS
+  qualify_daily_grant_upgrade "$empty_db"
   return "$extra_status"
 }
