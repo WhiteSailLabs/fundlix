@@ -119,15 +119,21 @@ export async function launchOwnerWorkspacePreview(port = 0, { memoryOnly = false
   const cookieHeader = cookie + '; Path=/; HttpOnly; SameSite=Strict';
   const server = createServer(async (req, res) => {
     try {
-      if (req.url === '/account/login' || req.url === '/account/login.mjs') {
+      if (['/account/login', '/account/login.mjs', '/account/login.css'].includes(req.url)) {
         const html = req.url === '/account/login';
+        const css = req.url === '/account/login.css';
         res.writeHead(200, {
-          'content-type': (html ? 'text/html' : 'text/javascript') + '; charset=utf-8'
+          'content-type':
+            (html ? 'text/html' : css ? 'text/css' : 'text/javascript') + '; charset=utf-8'
         });
         res.end(
           await readFile(
             new URL(
-              html ? '../../src/account-ui/login.html' : '../../dist/browser/login.mjs',
+              html
+                ? '../../src/account-ui/login.html'
+                : css
+                  ? '../../src/account-ui/login.css'
+                  : '../../dist/browser/login.mjs',
               import.meta.url
             )
           )

@@ -468,6 +468,20 @@ function configureDataPanel() {
   submit.type = 'button';
   const clear = make('button', '清除结果', 'secondary');
   clear.type = 'button';
+  const revealResult = () => {
+    const picker = byId('chart-skill-picker');
+    if (!picker.open || !disclosure.open || !result.isConnected) return;
+    const panel = picker.querySelector<HTMLElement>('.tool-catalog');
+    if (!panel) return;
+    // Only scroll this open popover, not the workbench or the focused input.
+    // Start at the result when it is clipped; lengthy responses remain scrollable.
+    const bounds = panel.getBoundingClientRect();
+    const visibleTop = bounds.top + panel.clientTop;
+    const visibleBottom = visibleTop + panel.clientHeight;
+    const answer = result.getBoundingClientRect();
+    if (answer.top < visibleTop || answer.bottom > visibleBottom)
+      panel.scrollTop += answer.top - visibleTop - 8;
+  };
   let revision = 0;
   const reset = () => {
     revision++;
@@ -595,6 +609,7 @@ function configureDataPanel() {
         make('pre', JSON.stringify(value, null, 2))
       );
       result.append(detail);
+      revealResult();
     } catch (error) {
       if (view === revision) {
         result.dataset.state = 'error';
@@ -602,6 +617,7 @@ function configureDataPanel() {
           error instanceof Error && error.message === 'OWNER_DATA_INVALID_QUERY'
             ? '请检查日期、代码和所选数据源的参数。'
             : '未能查询，请检查登录状态和数据源权限。';
+        revealResult();
       }
     } finally {
       submit.disabled = false;

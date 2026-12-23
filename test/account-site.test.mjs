@@ -146,7 +146,14 @@ test('auth is a mandatory backend boundary; only intended public paths are expos
     });
   t.after(() => app.close());
   assert.equal((await send(app, '/')).status, 303);
-  assert.equal((await send(app, '/account/login')).status, 200);
+  const login = await send(app, '/account/login');
+  assert.equal(login.status, 200);
+  assert.match(login.headers['content-security-policy'], /style-src 'self'/);
+  assert.match(login.text, /href="\/account\/login.css"/);
+  const css = await send(app, '/account/login.css');
+  assert.equal(css.status, 200);
+  assert.match(css.headers['content-type'], /^text\/css/);
+  assert.match(css.text, /min-height: 44px/);
   for (const path of [
     '/api/workspace',
     '/gui.mjs',

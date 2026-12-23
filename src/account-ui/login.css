@@ -1,0 +1,101 @@
+:root {
+  color-scheme: light;
+  --base: #faf9f6;
+  --paper: #fff;
+  --ink: #202b27;
+  --muted: #54615b;
+  --line: #dedfd8;
+  --primary: #215f52;
+  --focus: #216b5c;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  color: var(--ink);
+  background: var(--base);
+  font-size: 16px;
+  line-height: 1.5;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; min-width: 0; }
+.login-layout {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.25rem;
+  padding: 2rem 1rem;
+}
+.login-brand {
+  display: flex;
+  gap: .65rem;
+  align-items: center;
+  color: var(--primary);
+  font-weight: 750;
+  font-size: 1.25rem;
+}
+.brand-mark {
+  display: grid;
+  place-items: center;
+  width: 2.35rem;
+  height: 2.35rem;
+  border-radius: .65rem;
+  background: var(--primary);
+  color: var(--paper);
+  font-size: 1.4rem;
+}
+.login-card {
+  width: min(100%, 28rem);
+  min-width: 0;
+  padding: clamp(1rem, 5vw, 2rem);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: var(--paper);
+  box-shadow: 0 .5rem 2rem rgba(23, 56, 45, .06);
+}
+.eyebrow { margin: 0; font-size: .8rem; color: var(--primary); font-weight: 700; }
+h1 { margin: .3rem 0 .45rem; font-size: clamp(1.5rem, 5vw, 1.875rem); line-height: 1.25; }
+.muted { color: var(--muted); font-size: .9rem; margin: 0 0 1.4rem; }
+form, #session { display: grid; gap: .55rem; }
+label { font-weight: 600; font-size: .9rem; }
+input, button, .primary-link {
+  min-width: 0;
+  min-height: 44px;
+  border-radius: .65rem;
+  border: 1px solid var(--line);
+  padding: .65rem .75rem;
+  font: inherit;
+}
+input { width: 100%; color: var(--ink); background: var(--paper); margin-bottom: .45rem; }
+input:focus-visible, button:focus-visible, .primary-link:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+button, .primary-link {
+  display: grid;
+  place-items: center;
+  background: var(--primary);
+  color: var(--paper);
+  border-color: var(--primary);
+  font-weight: 650;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+#logout { color: var(--ink); background: var(--paper); border-color: var(--line); }
+button:disabled { cursor: wait; opacity: .7; }
+#session p { margin: 0 0 .25rem; }
+#status {
+  font-size: .875rem;
+  color: #9b3025;
+  overflow-wrap: anywhere;
+  margin: .75rem 0 0;
+}
+#status:empty { margin: 0; }
+.login-note {
+  margin: 1.1rem 0 0;
+  border-top: 1px solid var(--line);
+  padding-top: .9rem;
+  font-size: .8rem;
+  color: var(--muted);
+}
+@media (max-height: 650px) {
+  .login-layout { justify-content: flex-start; padding-block: 1.25rem; }
+}

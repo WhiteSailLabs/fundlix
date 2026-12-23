@@ -239,7 +239,8 @@ const loginAssets = new Map<string, [string, string]>([
   ['/account/login', ['login.html', 'text/html']],
   ['/account/', ['login.html', 'text/html']],
   ['/account', ['login.html', 'text/html']],
-  ['/account/login.mjs', ['login.mjs', 'text/javascript']]
+  ['/account/login.mjs', ['login.mjs', 'text/javascript']],
+  ['/account/login.css', ['login.css', 'text/css']]
 ]);
 export async function startAccountSite(options: AccountSiteOptions) {
   const canonical = canonicalAccountOrigin(options?.origin);
